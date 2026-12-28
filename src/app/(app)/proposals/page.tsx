@@ -1,10 +1,12 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { after } from "next/server"
 import { PlusIcon } from "lucide-react"
 import { SiteHeader } from "@/components/layout/site-header"
 import { ProposalList, type Row } from "@/components/proposal/proposal-list"
 import { Button } from "@/components/ui/button"
 import { pageUser } from "@/lib/auth"
+import { checkRecentEmails } from "@/lib/email/reports"
 import { listProposals, people } from "@/lib/data"
 import { runProblem, waitingFor } from "@/lib/proposal/status"
 
@@ -12,6 +14,8 @@ export const metadata: Metadata = { title: "Proposals" }
 
 export default async function ProposalsPage() {
   const me = await pageUser()
+  // Nobody has to open the right page for a bounce to be noticed.
+  after(checkRecentEmails)
   const [proposals, names] = await Promise.all([listProposals(), people()])
   const rows: Row[] = proposals.map((p) => ({
     id: p.id, company: p.company_name, client: p.client_name, status: p.status, owner: names[p.owner_id]?.full_name ?? "",

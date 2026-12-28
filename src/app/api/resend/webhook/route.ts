@@ -1,42 +1,31 @@
 import { Resend } from "resend"
-import { alertFailure } from "@/lib/delivery"
-import { env } from "@/lib/env"
-import { adminClient, rpc } from "@/lib/supabase/admin"
+import { recordReport } from "@/lib/email/reports"
 
-const KEEP = new Set(["delivered", "bounced", "failed", "complained", "suppressed", "delivery_delayed"])
-const BAD = new Set(["bounced", "failed", "suppressed"])
-
-/** Resend tells us here what happened after it accepted an email. The signature proves it is Resend. */
+/**
+ * Optional. The app asks Resend about its emails, so this is only for faster reports.
+ * It stays off until RESEND_WEBHOOK_SECRET is set. The signature proves the sender is Resend.
+ */
 export async function POST(request: Request) {
+  const webhookSecret = process.env.RESEND_WEBHOOK_SECRET?.trim()
+  if (!webhookSecret?.startsWith("whsec_")) return Response.json({ error: "Not in use" }, { status: 404 })
+
   const payload = await request.text()
   const id = request.headers.get("svix-id") ?? ""
   let event: { type: string; data: Record<string, unknown> }
   try {
-    event = new Resend(env("RESEND_API_KEY")).webhooks.verify({
+    event = new Resend(process.env.RESEND_API_KEY || "none").webhooks.verify({
       payload,
       headers: { id, timestamp: request.headers.get("svix-timestamp") ?? "", signature: request.headers.get("svix-signature") ?? "" },
-      webhookSecret: env("RESEND_WEBHOOK_SECRET"),
+      webhookSecret,
     }) as unknown as typeof event
   } catch {
     return Response.json({ error: "Bad signature" }, { status: 401 })
   }
 
-  const type = event.type.replace(/^email\./, "")
-  const emailId = String(event.data.email_id ?? "")
-  if (!KEEP.has(type) || !emailId) return Response.json({ ignored: true })
-
   const detail = (event.data.bounce ?? event.data.failed ?? event.data.suppressed) as { message?: string; reason?: string } | undefined
-  const reason = detail?.message ?? detail?.reason ?? null
-  const key = (event.data.tags as Record<string, string> | undefined)?.send_key ?? null
-  const result = await rpc<"unknown" | "repeat" | "recorded">("record_email_event", {
-    p_resend_id: emailId, p_key: key, p_type: type, p_webhook_id: id, p_reason: reason,
+  const result = await recordReport({
+    emailId: String(event.data.email_id ?? ""), type: event.type.replace(/^email\./, ""), reportId: id,
+    key: (event.data.tags as Record<string, string> | undefined)?.send_key, reason: detail?.message ?? detail?.reason,
   })
-  // Alerts and other apps on the same Resend account also report here.
-  if (result === "unknown") return Response.json({ ignored: true })
-  if (result === "recorded" && BAD.has(type)) {
-    const { data } = await adminClient().from("deliveries").select("proposal_id").eq("resend_id", emailId).maybeSingle()
-    const found = data && (await adminClient().from("proposals").select("id,company_name").eq("id", data.proposal_id).maybeSingle()).data
-    if (found) alertFailure(found, null, "Email delivery", `The client did not get the email. ${reason ?? ""}`.trim())
-  }
-  return Response.json({ ok: true })
+  return Response.json(result === "ignored" ? { ignored: true } : { ok: true })
 }

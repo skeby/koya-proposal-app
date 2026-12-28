@@ -82,6 +82,7 @@ export type Delivery = {
   pdf_path: string | null
   pdf_error: string | null
   outcome: "unknown" | "rejected" | "sent" | "bounced" | null
+  resend_id: string | null
   error: string | null
   attempts: number
   first_attempt_at: string | null

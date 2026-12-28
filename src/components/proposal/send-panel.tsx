@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { markSent, retryPdf, sendToClient, setClientLink } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
+import { DeliveryWatch } from "@/components/proposal/delivery-watch"
 import { Ago } from "@/components/time"
 import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -57,7 +58,7 @@ export function SendPanel(p: Props) {
     <div className="grid content-start gap-6">
       {sent && d && (
         <Alert><CircleCheckIcon className="text-success" /><AlertTitle>Sent to {d.to_email}</AlertTitle>
-          <AlertDescription><p><Ago at={d.sent_at!} />. {d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : "Waiting for confirmation that it was delivered."}</p></AlertDescription></Alert>
+          <AlertDescription><p>Sent <Ago at={d.sent_at!} />. {d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : d.resend_id ? <DeliveryWatch proposal={p.id} delivery={d.id} /> : "Marked as sent by hand, so delivery cannot be confirmed here."}</p></AlertDescription></Alert>
       )}
       {(error || p.status === "delivery_failed" || unfinished) && !sent && (
         <Alert variant="destructive"><CircleAlertIcon />

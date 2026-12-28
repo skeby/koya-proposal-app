@@ -20,7 +20,8 @@ If Claude, the PDF, the email or the logging fails, the page says which step fai
 1. Run `supabase/migrations` in order on a new Supabase project. In Authentication settings, turn off public sign-ups.
 2. Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables, with `APP_URL` set to the address of the deployed app.
 3. `pnpm install`, then `pnpm dev`.
-4. In Resend, add a webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`.
+4. Use a Resend key with full access. The app asks Resend whether each email was delivered, and a sending-only key cannot do that. It asks on the Email page after a send, and about recent emails when someone opens the list.
+5. Optional: for faster reports, add a Resend webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`. The webhook stays off until that is set.
 
 ### Accounts
 

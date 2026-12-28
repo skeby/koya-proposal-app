@@ -6,8 +6,9 @@ import { z } from "zod"
 import { ClaudeError, drillError } from "@/lib/ai/client"
 import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
 import { actionUser, getMe } from "@/lib/auth"
-import { getApprovals, getDelivery, getMaterials, getProposal, getSections, sectionText } from "@/lib/data"
+import { getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getSections, sectionText } from "@/lib/data"
 import { alertFailure, createPdf, sendProposal } from "@/lib/delivery"
+import { askResend, type DeliveryCheck } from "@/lib/email/reports"
 import { AppError, messageFor, type Result } from "@/lib/errors"
 import { checkedText, MAX_FILE_BYTES, readFileText } from "@/lib/materials"
 import { cleanText, intakeSchema, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
@@ -310,6 +311,15 @@ export async function sendToClient(id: string, delivery: string, seen: string, f
       refresh()
     }
   })
+}
+
+/** Asks Resend what happened to a sent email. Anyone who can open the proposal may ask. */
+export async function checkDelivery(id: string, delivery: string): Promise<DeliveryCheck> {
+  await actionUser()
+  const found = (await getDeliveries(id)).find((d) => d.id === delivery)
+  if (!found?.resend_id) return "failed"
+  if (found.outcome !== "sent" || found.delivered_at) return "settled"
+  return askResend(found.resend_id)
 }
 
 export async function markSent(id: string, delivery: string): Promise<Result> {

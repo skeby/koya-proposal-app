@@ -73,6 +73,8 @@ http.createServer(async (req, res) => {
       const where = [], values = []
       for (const [k, v] of url.searchParams) {
         if (["select", "order", "limit"].includes(k)) continue
+        if (v === "is.null") { where.push(`${quote(k)} is null`); continue }
+        if (v.startsWith("gt.")) { values.push(v.slice(3)); where.push(`${quote(k)} > $${values.length}`); continue }
         const m = /^eq\.(.*)$/.exec(v)
         if (!m) return reply(res, 500, { message: `stand-in cannot do ${k}=${v}` })
         values.push(m[1]); where.push(`${quote(k)} = $${values.length}`)
@@ -93,7 +95,7 @@ http.createServer(async (req, res) => {
 const state = { claude: "ok", resend: "ok", asked: [], emails: [], keys: {} }
 http.createServer(async (req, res) => {
   const body = await read(req)
-  const j = JSON.parse(body || "{}")
+  const j = JSON.parse(body.length ? body : "{}")
   state.asked.push(j)
   await new Promise((ok) => setTimeout(ok, 400))
   if (state.claude === "overloaded") return reply(res, 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } })
@@ -130,7 +132,12 @@ http.createServer(async (req, res) => {
 http.createServer(async (req, res) => {
   const body = await read(req)
   if (req.url === "/state") { if (req.method === "POST") Object.assign(state, JSON.parse(body)); return reply(res, 200, state) }
-  const j = JSON.parse(body || "{}")
+  const j = JSON.parse(body.length ? body : "{}")
+  const asked = /^\/emails\/([\w-]+)$/.exec(req.url)
+  if (req.method === "GET" && asked) {
+    if (state.lookup === "restricted") return reply(res, 401, { statusCode: 401, name: "restricted_api_key", message: "This API key is restricted to only send emails" })
+    return reply(res, 200, { object: "email", id: asked[1], last_event: state.lookup ?? "sent" })
+  }
   const key = req.headers["idempotency-key"]
   if (state.resend === "down") return req.socket.destroy()
   if (state.resend === "refuse") return reply(res, 422, { statusCode: 422, name: "validation_error", message: "The to address is not valid." })

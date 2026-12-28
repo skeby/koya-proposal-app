@@ -2,7 +2,7 @@
 
 These runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results: 63 database, text and file tests, 76 browser checks and 8 delivery report checks, all passing.
+Results: 63 database, text and file tests, 79 browser checks and 8 webhook checks, all passing.
 
 ## The seven required cases
 

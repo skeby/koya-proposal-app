@@ -119,6 +119,8 @@ with sync_playwright() as pw:
     ok("7 logging failure: the email went out once and the page says so", len(clients()) == 1)
     print("waiting for the unfinished send to settle", flush=True); expect(btn(s, "Finish sending").first).to_be_enabled(timeout=60000); send("Finish sending")
     expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); s.wait_for_timeout(500); s.screenshot(path=S + "19-sent.png")
+    expect(s.get_by_text("Checking with Resend")).to_be_visible(); state(lookup="restricted"); s.reload(); expect(s.get_by_text("its Resend key can only send")).to_be_visible(); ok("a sending-only key is explained, not hidden")
+    state(lookup="delivered"); s.reload(); expect(s.get_by_text(re.compile("Delivered (just now|.*ago)"))).to_be_visible(); state(lookup="sent"); s.screenshot(path=S + "34-delivered.png"); ok("the page confirms the delivery by asking Resend")
     mail = clients(); ok("finishing it logs the send without a second email", len(mail) == 1)
     link = re.search(r"http\S+/p/[0-9a-f]{64}", mail[0]["text"]).group(0)
     ok("replies go to the shared address, in the preview and the email", s.get_by_text("replies@koya.test").count() == 1 and mail[0]["replyTo"] in ("replies@koya.test", ["replies@koya.test"]))
@@ -196,5 +198,13 @@ with sync_playwright() as pw:
             if w == 390: s.screenshot(path=S + f"m-{nm}.png")
     s.set_viewport_size({"width": 1440, "height": 900}); s.goto(f"{B}/proposals/{f}"); s.get_by_role("button", name="Switch between light and dark").click(); s.wait_for_timeout(700); s.screenshot(path=S + "29-light.png"); s.reload(); ok("the theme is remembered", not s.evaluate("document.documentElement.classList.contains('dark')"))
     s.goto(B + "/proposals"); s.wait_for_timeout(300); s.screenshot(path=S + "30-list-light.png")
+    # a bounce is noticed without anyone opening the Email page
+    y = new(company_name="Bounce Ltd"); generate(); submit(); approve(y); toast(a, "Approved"); s.goto(f"{B}/proposals/{y}/email"); send(); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); s.goto(B + "/settings"); state(lookup="bounced")
+    alerts = lambda: sum("Email delivery failed for Bounce Ltd" in e["subject"] for e in state()["emails"]); print("waiting for the once-a-minute check", flush=True)
+    for _ in range(16):
+        s.goto(B + "/proposals"); s.wait_for_timeout(5000)
+        if s.locator("table tr").filter(has_text="Bounce Ltd").get_by_text("Delivery failed").count(): break
+    s.goto(B + "/proposals"); s.wait_for_timeout(500); state(lookup="sent")
+    ok("a bounce shows in the list and sends one alert", s.locator("table tr").filter(has_text="Bounce Ltd").get_by_text("Delivery failed").count() == 1 and alerts() == 1)
     print("console errors:", json.dumps(sorted(set(errors)), indent=1))
 bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None
