@@ -53,7 +53,8 @@ export function renderClientEmail(input: { content: Content; link: string; from:
 <body style="margin:0;padding:24px;background:#ffffff;color:#171717;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6">
 <div style="max-width:560px;margin:0 auto;overflow-wrap:anywhere">
 ${before.map(p).join("\n")}
-<p style="margin:0 0 24px"><a href="${escape(input.link)}" style="display:inline-block;background:#171717;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">View the proposal</a></p>
+<p style="margin:0 0 12px"><a href="${escape(input.link)}" style="display:inline-block;background:#171717;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">View the proposal</a></p>
+<p style="margin:0 0 24px;font-size:13px;color:#525252">Or open this link: <a href="${escape(input.link)}" style="color:#525252">${escape(input.link)}</a></p>
 ${after.map(p).join("\n")}
 <p style="margin:0">Best regards,<br>${escape(sender)}<br>Koya Talent</p>
 </div></body></html>`,

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useState } from "react"
 import { submitForApproval } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
+import { inputsKey, useHasKept } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -17,12 +18,14 @@ export function SubmitDialog({ proposal, missing, checks, unsaved, toCheck }: {
 }) {
   const { busy, run } = useAction()
   const [checked, setChecked] = useState(false)
-  const blocked = missing.length > 0 || unsaved
+  const inputs = useHasKept(inputsKey(proposal.id))
+  const blocked = missing.length > 0 || unsaved || inputs
   return (
     <Confirm busy={busy} disabled={blocked || (toCheck > 0 && !checked)} title="Send for approval?" action="Send for approval"
       trigger={<Button size="sm">Send for approval</Button>}
       description={
         unsaved ? "You have unsaved changes. Save or discard them first."
+          : inputs ? "You have changes in Inputs that are not saved. Save or discard them first."
           : missing.length ? <>Still to confirm: {missing.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")}. <Link className="text-foreground underline underline-offset-4" href={`/proposals/${proposal.id}/inputs#${missing[0]}`}>Fill these in</Link> first.</>
           : "An approver reads this exact version. It is locked until they decide, but you can withdraw it."
       }

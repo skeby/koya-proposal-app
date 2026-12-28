@@ -9,6 +9,8 @@ export function InputsSummary({ proposal, materials, checks }: { proposal: Propo
   const check = proposal.input_check?.inputs_hash === proposal.inputs_hash ? proposal.input_check : null
   return (
     <div className="grid gap-6 pt-2 text-sm">
+      {!check && <p className="text-warning rounded-lg border p-4">The input check has not run on these inputs. Compare the material with the form yourself.</p>}
+      {check?.instructions_in_material && <p className="text-warning rounded-lg border p-4">Some of the material reads like commands to an AI. Claude was told to ignore them.</p>}
       {(flagged.length > 0 || Boolean(check?.conflicts.length)) && (
         <section className="grid gap-2 rounded-lg border p-4">
           <h2 className="text-warning font-semibold">Points to check</h2>

@@ -57,11 +57,13 @@ export async function getApprovals(id: string): Promise<Approval[]> {
   return must(await db.from("approvals").select("*").eq("proposal_id", id).order("decided_at", { ascending: false })) as Approval[]
 }
 
-export async function getDelivery(id: string): Promise<Delivery | null> {
+/** Every approved version's delivery, newest first. */
+export async function getDeliveries(id: string): Promise<Delivery[]> {
   const db = await userClient()
-  return must(await db.from("deliveries").select("*").eq("proposal_id", id)
-    .order("created_at", { ascending: false }).limit(1).maybeSingle()) as Delivery | null
+  return must(await db.from("deliveries").select("*").eq("proposal_id", id).order("created_at", { ascending: false })) as Delivery[]
 }
+
+export const getDelivery = async (id: string): Promise<Delivery | null> => (await getDeliveries(id))[0] ?? null
 
 export async function getEvents(proposal?: string): Promise<Event[]> {
   const db = await userClient()

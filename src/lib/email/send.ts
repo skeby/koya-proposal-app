@@ -20,6 +20,8 @@ export async function sendClientEmail(email: ClientEmail, pdf: Buffer, key: stri
         from: email.from, to: email.to, replyTo: email.replyTo, subject: email.subject,
         text: email.text, html: email.html,
         attachments: [{ filename: email.attachment, content: pdf }],
+        // Comes back in Resend's delivery reports, so a report can be matched to this send.
+        tags: [{ name: "send_key", value: key }],
       },
       { idempotencyKey: key }
     )

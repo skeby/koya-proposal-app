@@ -70,6 +70,10 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
     email = await buildClientEmail(proposal, approval.content, delivery.token)
     if (email.missing.length) throw new AppError(`The email is missing: ${email.missing.join(", ")}. It was not sent.`)
     if (emailFingerprint(email, delivery.pdf_path) !== seen) {
+      await rpc("log_note", {
+        p_id: proposalId, p_actor: actor, p_type: "email.refused", p_summary: "Not sent: the email changed after the preview was opened",
+        p_detail: { step: "checks", code: "preview" }, p_level: "error",
+      })
       throw new AppError("The email changed since you opened the preview, so it was not sent. Check the new preview, then send.")
     }
   }

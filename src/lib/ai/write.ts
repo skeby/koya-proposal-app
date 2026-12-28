@@ -36,6 +36,13 @@ export async function rewriteSection(
   return readSections(raw, [given.section])
 }
 
+/** For when Claude finds the notes too thin but does not say what to ask. */
+const BASIC_QUESTIONS = [
+  { field: "client_needs_summary", question: "What problem should this solve, and who has it?" },
+  { field: "project_scope", question: "What has to be included, and what is out of scope?" },
+  { field: "goals_and_objectives", question: "How will you know it worked?" },
+]
+
 const checkShape = z.object({
   enough_detail: z.boolean(),
   questions: z.array(z.object({ field: z.string(), question: z.string() })),
@@ -50,7 +57,8 @@ export async function checkInputs(who: Who, given: Given): Promise<Omit<InputChe
   const c = parsed.data
   return {
     enough_detail: c.enough_detail,
-    questions: c.questions.slice(0, 5).map((q) => ({ field: q.field, question: tidy(q.question).slice(0, 300) })),
+    questions: (c.enough_detail || c.questions.length ? c.questions : BASIC_QUESTIONS)
+      .slice(0, 5).map((q) => ({ field: q.field, question: tidy(q.question).slice(0, 300) })),
     conflicts: given.materials.length
       ? c.conflicts.slice(0, 5).map((x) => ({
           topic: tidy(x.topic).slice(0, 80), form_says: tidy(x.form_says).slice(0, 200), material_says: tidy(x.material_says).slice(0, 200),

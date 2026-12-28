@@ -1,11 +1,13 @@
 "use client"
 
-import { PencilIcon, SparklesIcon } from "lucide-react"
+import { ListChecksIcon, PencilIcon, SparklesIcon } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect } from "react"
-import { generateProposal, reopenProposal, withdrawProposal } from "@/app/actions"
+import { toast } from "sonner"
+import { checkProposalInputs, generateProposal, reopenProposal, withdrawProposal } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
+import { inputsKey, useHasKept } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -17,14 +19,29 @@ export function GenerateButton({ proposal, anyway = false, label = "Generate pro
 }) {
   const { busy, run } = useAction()
   const router = useRouter()
-  const start = (close?: () => void) =>
+  const unsaved = useHasKept(inputsKey(proposal.id))
+  const start = (close?: () => void) => {
+    if (unsaved) {
+      close?.()
+      return toast.error("You have changes in Inputs that are not saved. Save or discard them first.", { duration: 8000 })
+    }
     run(() => generateProposal(proposal.id, anyway), { then: () => { close?.(); router.push(`/proposals/${proposal.id}`) }, failed: close })
+  }
   const button = (
     <Button size="sm" variant={variant} disabled={busy} onClick={confirm ? undefined : () => start()}>
       {busy ? <Spinner /> : <SparklesIcon />}{busy ? "Claude is writing…" : label}
     </Button>
   )
   return confirm ? <Confirm busy={busy} title={`${label}?`} action={label} description={confirm} trigger={button} onConfirm={start} /> : button
+}
+
+export function CheckButton({ id }: { id: string }) {
+  const { busy, run } = useAction()
+  return (
+    <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => checkProposalInputs(id), { success: "Inputs checked" })}>
+      {busy ? <Spinner /> : <ListChecksIcon />}{busy ? "Checking…" : "Check the inputs"}
+    </Button>
+  )
 }
 
 /** Reloads the page's data while Claude is writing in another tab or after a refresh. */

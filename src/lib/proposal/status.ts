@@ -12,9 +12,15 @@ export const STATUS: Record<Status, { label: string; tone: "neutral" | "warning"
 /** What this person needs to act on. Shown first in the list and counted in the sidebar. */
 export function waitingFor(p: Proposal, role: Role): boolean {
   if (role === "approver") return p.status === "in_review"
-  return p.status === "approved" || p.status === "delivery_failed" || p.status === "sending" || Boolean(p.last_error)
+  return p.status === "approved" || p.status === "delivery_failed" || p.status === "sending" || Boolean(p.returned_at) || runProblem(p) !== null
 }
 
-/** A run or send that has gone quiet for longer than it could take. */
+/** Why the last Claude run left nothing, if it did. A run that went quiet was cut off by the server. */
+export function runProblem(p: Proposal): string | null {
+  if (p.last_error) return p.last_error.message
+  return p.run_id && !runIsLive(p) ? "Claude's last run stopped before it finished, so nothing was saved. Your inputs are safe. Try again." : null
+}
+
+/** False once a run has been quiet for longer than it could take. */
 export const runIsLive = (p: Proposal) =>
   Boolean(p.run_id && p.run_started_at && Date.now() - Date.parse(p.run_started_at) < 4 * 60_000)

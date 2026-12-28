@@ -9,7 +9,7 @@ Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
 1. **Inputs.** The salesperson fills in the form and can paste notes or add PDF, Word (.docx) or text files up to 4 MB.
 2. **Check.** Claude Haiku 5.5 looks for gaps, disagreements between the form and the files, and hidden instructions.
 3. **Draft.** Claude Sonnet 5.6 writes the six sections. The app itself prints names, dates, the timeline and the price, exactly as typed.
-4. **Edit.** Each section can be edited, regenerated on its own, or restored from its history. Figures and promises that are not in the inputs are flagged.
+4. **Edit.** Each section can be edited, regenerated on its own, or restored from its history. Numbers, dates and common promises that are not in the inputs are flagged for a person to check. The check compares words and numbers, so it does not replace reading the text.
 5. **Approve.** An approver reads the proposal and the client email, then approves it or asks for changes. Nobody can approve their own proposal, and any edit removes the approval.
 6. **Send.** The email goes only to addresses an approver has added in Settings. Every step and failure is in the activity log.
 
@@ -18,13 +18,13 @@ If Claude, the PDF, the email or the logging fails, the page says which step fai
 ## Set it up
 
 1. Run `supabase/migrations` in order on a new Supabase project. In Authentication settings, turn off public sign-ups.
-2. Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables.
+2. Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables, with `APP_URL` set to the address of the deployed app.
 3. `pnpm install`, then `pnpm dev`.
 4. In Resend, add a webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`.
 
 ### Accounts
 
-Create people in Supabase (Authentication, Add user). A new account can see nothing until it is given a role in the SQL editor:
+Create people in Supabase (Authentication, Add user) and tick Auto Confirm User. Use mailboxes people read, because client replies go to the salesperson's sign-in address. A new account can see nothing until it is given a role in the SQL editor:
 
 ```sql
 update public.profiles set role = 'salesperson', full_name = 'Tunde Bakare' where email = 'tunde@example.com';
@@ -45,6 +45,7 @@ Signed-in people can only read, and only what the row rules allow: salespeople s
 | Client emails | 25 a day |
 | Supporting material | 5 pieces, 60,000 characters in total |
 | Files | 4 MB, 100 pages, no scans |
+| One Claude run | Stops with a clear message after about 3.5 minutes |
 
 ## Tests
 

@@ -19,7 +19,7 @@ import { buildClientEmail } from "@/lib/delivery"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
 import { checkSections, countToCheck } from "@/lib/proposal/review"
-import { runIsLive } from "@/lib/proposal/status"
+import { runIsLive, runProblem } from "@/lib/proposal/status"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   return { title: (await getProposal((await params).id)).company_name }
@@ -32,6 +32,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const mine = proposal.owner_id === me.id && me.role === "salesperson"
   const written = Object.keys(sections).length === 6
   const live = runIsLive(proposal)
+  const problem = runProblem(proposal)
   const checks = checkSections(proposal.intake, materials, sections, proposal.inputs_hash)
   const last = approvals[0]
   const deciding = me.role === "approver" && proposal.status === "in_review" && proposal.owner_id !== me.id
@@ -40,9 +41,9 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const shell = (children: React.ReactNode, actions?: React.ReactNode) => (
     <ProposalShell proposal={proposal} tab="proposal"
       actions={<ProposalActions proposal={proposal} mine={mine} role={me.role} written={written} page="proposal">{actions ?? <></>}</ProposalActions>}>
-      {mine && proposal.last_error && (
+      {mine && problem && (
         <Alert variant="destructive" className="mb-6"><CircleAlertIcon /><AlertTitle>The last run failed</AlertTitle>
-          <AlertDescription><p>{proposal.last_error.message}</p>{!written && <div className="mt-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /></div>}</AlertDescription></Alert>
+          <AlertDescription><p>{problem}</p>{!written && <div className="mt-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /></div>}</AlertDescription></Alert>
       )}
       {children}
     </ProposalShell>

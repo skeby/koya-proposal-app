@@ -39,8 +39,10 @@ const Runs = ({ runs }: { runs: Run[] }) => (
   <>{runs.map((r, i) => <Text key={i} style={r.bold ? { fontWeight: 600 } : {}}>{plain(r.text)}</Text>)}</>
 )
 
+/** An item stays on one page, unless it is so long that it might not fit on one. */
+const isLong = (runs: Run[]) => runs.reduce((n, r) => n + r.text.length, 0) > 1500
 const Item = ({ runs }: { runs: Run[] }) => (
-  <View style={s.item} wrap={false}><Text style={s.bullet}>•</Text><Text style={{ flex: 1 }}><Runs runs={runs} /></Text></View>
+  <View style={s.item} wrap={isLong(runs)}><Text style={s.bullet}>•</Text><Text style={{ flex: 1 }}><Runs runs={runs} /></Text></View>
 )
 
 /** A heading stays on the same page as the start of what follows it, such as the price box. */
@@ -49,7 +51,7 @@ function Section({ section }: { section: DocSection }) {
   const list = first?.type === "list" ? first : null
   return (
     <View style={s.section}>
-      <View wrap={first?.type === "paragraph"}>
+      <View wrap={first?.type === "paragraph" || Boolean(list && isLong(list.items[0]))}>
         <Text style={s.heading} minPresenceAhead={50}>{section.number}. {section.title}</Text>
         {list ? <Item runs={list.items[0]} /> : first && <PdfBlock block={first} />}
       </View>

@@ -19,6 +19,21 @@ describe("figures and promises nobody gave us", () => {
     expect(flagged("We guarantee this. Our other clients love it, and there is a discount.", "x")).toEqual(expect.arrayContaining(["guarantee", "discount", "Our other clients"]))
     expect(flagged("The 10% discount applies.", "Agreed a 10% discount")).toEqual([])
   })
+  it("compares numbers with their unit and currency", () => {
+    const given = "₦3,200,000, 50% at the start. 6 weeks. 3 hours a day at three clinics. 4 to 8 people."
+    for (const [text, hit] of [
+      ["It costs $3,200,000.", "$3,200,000"], ["Done in 6 months.", "6 months"], ["Ready in 3 days.", "3 days"], ["Ready in three days.", "three days"],
+      ["Expect 50% fewer no-shows.", "50% fewer"], ["We start in May.", "in May"], ["We cut no-shows in half.", "in half"],
+      ["We helped dozens of dental groups.", "dozens of"], ["We helped clinics like yours.", "clinics like yours"],
+      ["Our proven track record helps.", "proven track record"], ["Training is complimentary.", "complimentary"], ["It has a warranty.", "warranty"], ["Support is 24/7.", "24/7"],
+    ]) expect(flagged(text, given), text).toContain(hit)
+    for (const text of [
+      "₦3.2 million over 6 weeks.", "The 6-week plan covers three clinics.", "NGN 3,200,000 in total.", "It saves 3 hours a day.",
+      "We may use GPT-4 for this.", "You may start when ready.", "Pay 50 percent first.", "For 4-8 people.",
+    ]) expect(flagged(text, given), text).toEqual([])
+    expect(flagged("Allow 4 to 6 weeks, or 4-6 weeks.", "4 to 6 weeks")).toEqual([])
+    expect(flagged("Allow 4 to 6 weeks.", "4 to 6 months")).toEqual(["4 to 6 weeks", "6 weeks"])
+  })
   it("ignores list numbering and ordinary words", () => {
     expect(flagged("1. Sign\n2. Start\nOne team, first step, someone.", "x")).toEqual([])
   })

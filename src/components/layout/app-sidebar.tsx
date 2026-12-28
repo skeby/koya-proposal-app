@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
 import { signOut } from "@/app/actions"
+import { forgetAll } from "@/components/unsaved"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
@@ -85,7 +86,7 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
                   <div className="text-muted-foreground truncate text-xs">{me.email}</div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => signOut()}><LogOutIcon />Sign out</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { forgetAll(); signOut() }}><LogOutIcon />Sign out</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </SidebarMenuItem>

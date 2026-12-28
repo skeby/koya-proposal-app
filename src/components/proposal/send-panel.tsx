@@ -4,7 +4,7 @@ import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CopyIcon, ExternalL
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { retryPdf, sendToClient, setClientLink } from "@/app/actions"
+import { markSent, retryPdf, sendToClient, setClientLink } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
 import { Ago } from "@/components/time"
 import { useAction } from "@/components/use-action"
@@ -17,6 +17,8 @@ import { cn } from "@/lib/utils"
 type Props = {
   id: string; status: Status; mine: boolean; approver: boolean; approvedBy: string | null
   delivery: Delivery | null; to: string; allowed: boolean; missing: string[]; seen: string | null; link: string | null
+  /** Links from versions sent before this one. They keep working until someone turns them off. */
+  earlier: { id: string; on: boolean; link: string; at: string }[]
 }
 
 function Check({ ok, children }: { ok: boolean | null; children: React.ReactNode }) {
@@ -59,10 +61,10 @@ export function SendPanel(p: Props) {
       )}
       {(error || p.status === "delivery_failed" || unfinished) && !sent && (
         <Alert variant="destructive"><CircleAlertIcon />
-          <AlertTitle>{unfinished ? "This send is unfinished" : p.status === "delivery_failed" ? (d?.outcome === "bounced" ? "The client did not get the email" : "The email was not sent") : "Not sent"}</AlertTitle>
+          <AlertTitle>{unfinished ? "This send is unfinished" : unknown ? "It is not clear whether the email went out" : p.status === "delivery_failed" ? (d?.outcome === "bounced" ? "The client did not get the email" : "The email was not sent") : "Not sent"}</AlertTitle>
           <AlertDescription>
-            <p>{error ?? d?.error ?? (unfinished ? "The app stopped before it could save the result." : "Open Activity for the reason.")}</p>
-            {(unfinished || unknown) && !tooOld && !error && <p>Finishing it is safe. If the email already went out, Resend will not send it twice.</p>}
+            <p>{error ?? (tooOld ? "Resend never confirmed the last attempt." : d?.error) ?? (unfinished ? "The app stopped before it could save the result." : "Open Activity for the reason.")}</p>
+            {unfinished && !tooOld && !error && <p>Finishing it is safe. If the email already went out, Resend will not send it twice.</p>}
             {d?.outcome === "bounced" && <p>Check the address with the client. To change it, choose Edit proposal; the new version needs approval.</p>}
           </AlertDescription></Alert>
       )}
@@ -86,9 +88,17 @@ export function SendPanel(p: Props) {
       {p.mine && !sent && (
         <div className="grid gap-2">
           {tooOld ? (
-            <Confirm busy={busy} title="Did you check in Resend?" action="It did not go out, send it" disabled={!p.seen}
-              description={`The earlier attempt is more than 23 hours old, so sending again could give ${p.to} the email twice. Look for it in Resend first.`}
-              trigger={<Button className="justify-self-start" disabled={busy || !ready}><SendIcon />Send again</Button>} onConfirm={send(true)} />
+            <div className="grid gap-3">
+              <p className="text-sm">This attempt is more than 23 hours old, so the app cannot retry it safely. Look for the email to {p.to} in Resend, then choose what you found.</p>
+              <div className="flex flex-wrap gap-2">
+                <Confirm busy={busy} title="Mark it as sent?" action="Mark as sent" description={`Use this if Resend shows that the email to ${p.to} went out. Nothing is sent again.`}
+                  trigger={<Button disabled={busy}><CircleCheckIcon />It went out</Button>}
+                  onConfirm={(close) => run(() => markSent(p.id, d!.id), { success: "Marked as sent", then: close, failed: close })} />
+                <Confirm busy={busy} title="Send it again?" action="Send again" disabled={!p.seen}
+                  description={`Use this only if Resend has no email to ${p.to}. If it did go out, they would get it twice.`}
+                  trigger={<Button variant="outline" disabled={busy || !ready}><SendIcon />It did not go out</Button>} onConfirm={send(true)} />
+              </div>
+            </div>
           ) : (
             <Confirm busy={busy} title={`${label === "Finish sending" ? "Finish sending" : "Send"} to ${p.to}?`} action={label} disabled={!p.seen}
               description="The client gets the email exactly as shown here, with the private link and the PDF. This cannot be undone."
@@ -114,6 +124,24 @@ export function SendPanel(p: Props) {
                 trigger={<Button size="sm" variant="ghost">Turn off</Button>} onConfirm={(close) => run(() => setClientLink(d.id, false), { success: "Link turned off", then: close })} />
             ) : <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setClientLink(d.id, true), { success: "Link turned on" })}>Turn on</Button>)}
           </div>
+        </section>
+      )}
+
+      {p.earlier.length > 0 && (
+        <section aria-labelledby="earlier-links" className="grid gap-3 border-t pt-6">
+          <h2 id="earlier-links" className="font-semibold">Links to earlier versions</h2>
+          <p className="text-muted-foreground text-sm">The client can still open these. Turn one off if it should no longer be read.</p>
+          <ul className="divide-y rounded-lg border text-sm">
+            {p.earlier.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span>Sent <Ago at={e.at} />{!e.on && <span className="text-muted-foreground"> (off)</span>}</span>
+                <span className="flex gap-1">
+                  {e.on && <Button asChild size="sm" variant="ghost"><a href={e.link} target="_blank" rel="noreferrer">Open</a></Button>}
+                  {(p.mine || p.approver) && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setClientLink(e.id, !e.on), { success: e.on ? "Link turned off" : "Link turned on" })}>{e.on ? "Turn off" : "Turn on"}</Button>}
+                </span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </div>

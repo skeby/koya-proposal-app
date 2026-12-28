@@ -6,7 +6,7 @@ import { ProposalList, type Row } from "@/components/proposal/proposal-list"
 import { Button } from "@/components/ui/button"
 import { pageUser } from "@/lib/auth"
 import { listProposals, people } from "@/lib/data"
-import { waitingFor } from "@/lib/proposal/status"
+import { runProblem, waitingFor } from "@/lib/proposal/status"
 
 export const metadata: Metadata = { title: "Proposals" }
 
@@ -15,7 +15,8 @@ export default async function ProposalsPage() {
   const [proposals, names] = await Promise.all([listProposals(), people()])
   const rows: Row[] = proposals.map((p) => ({
     id: p.id, company: p.company_name, client: p.client_name, status: p.status, owner: names[p.owner_id]?.full_name ?? "",
-    updated: p.updated_at, submitted: p.submitted_at, waiting: waitingFor(p, me.role), failure: p.last_error?.message ?? null,
+    updated: p.updated_at, submitted: p.submitted_at, waiting: waitingFor(p, me.role), failure: runProblem(p),
+    returned: Boolean(p.returned_at),
   }))
   // Whatever needs this person comes first; for approvers, the longest wait on top.
   rows.sort((a, b) => Number(b.waiting) - Number(a.waiting) ||

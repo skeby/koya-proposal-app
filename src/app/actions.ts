@@ -45,6 +45,7 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
     if (error) {
       failed = error.status === 429
         ? "Too many attempts. Wait a minute, then try again."
+        : error.code === "email_not_confirmed" ? "This account has not been confirmed yet. Ask whoever runs the app to confirm it in Supabase."
         : error.status && error.status < 500 ? "That email and password do not match an account." : "Sign-in is not available right now. Try again in a minute."
     } else if (!(await getMe())) {
       await (await userClient()).auth.signOut()
@@ -137,7 +138,7 @@ type RunOutcome = "written" | "questions"
 
 /** One run at a time. If it fails, the inputs and existing sections stay as they were. */
 async function claudeRun(
-  id: string, kind: "draft" | SectionKey, instruction: string,
+  id: string, kind: "draft" | "check" | SectionKey,
   work: (run: string, me: { id: string }) => Promise<RunOutcome>
 ): Promise<RunOutcome> {
   const me = await actionUser("salesperson")
@@ -165,7 +166,7 @@ async function claudeRun(
 /** Checks the notes, then writes all six sections. Stops for questions if the notes are too vague. */
 export async function generateProposal(id: string, anyway: boolean): Promise<Result<RunOutcome>> {
   return attempt(() =>
-    claudeRun(id, "draft", "", async (run, me) => {
+    claudeRun(id, "draft", async (run, me) => {
       const [proposal, materials] = await Promise.all([getProposal(id), getMaterials(id)])
       const who = { actor: me.id, proposal: id }
       const given = { intake: proposal.intake, materials }
@@ -191,11 +192,24 @@ export async function generateProposal(id: string, anyway: boolean): Promise<Res
   )
 }
 
+/** Runs only the check, for when it failed during a draft or the inputs changed since. */
+export async function checkProposalInputs(id: string): Promise<Result<RunOutcome>> {
+  return attempt(() =>
+    claudeRun(id, "check", async (run, me) => {
+      const [proposal, materials] = await Promise.all([getProposal(id), getMaterials(id)])
+      const check = await checkInputs({ actor: me.id, proposal: id }, { intake: proposal.intake, materials })
+      await rpc("save_check", { p_actor: me.id, p_id: id, p_run: run, p_check: check })
+      await rpc("pause_run", { p_actor: me.id, p_id: id, p_run: run })
+      return "questions"
+    })
+  )
+}
+
 export async function regenerateSection(id: string, section: string, instruction: string): Promise<Result<RunOutcome>> {
   return attempt(() => {
     const key = sectionKey.parse(section)
     const ask = cleanText(instruction).slice(0, 1000)
-    return claudeRun(id, key, ask, async (run, me) => {
+    return claudeRun(id, key, async (run, me) => {
       const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
       if (!sections[key]) throw new AppError("Generate the proposal first.")
       const text = await rewriteSection(
@@ -295,6 +309,14 @@ export async function sendToClient(id: string, delivery: string, seen: string, f
     } finally {
       refresh()
     }
+  })
+}
+
+export async function markSent(id: string, delivery: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    await rpc("mark_sent", { p_actor: me.id, p_id: id, p_delivery: delivery })
+    refresh()
   })
 }
 

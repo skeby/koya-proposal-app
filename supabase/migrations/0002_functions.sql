@@ -1,5 +1,24 @@
 -- Every change to the data goes through a function here. See 0001 for how access works.
 
+-- Set when an approver asks for changes, cleared when it is sent for approval again.
+alter table public.proposals add column returned_at timestamptz;
+
+-- Taking away someone's role also ends their access to their own proposals.
+create or replace function private.can_see(p_proposal uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.my_role() is not null and exists (
+    select 1 from public.proposals p
+    where p.id = p_proposal
+      and (p.owner_id = (select auth.uid()) or private.my_role() = 'approver')
+  )
+$$;
+alter policy "own proposals, or all for approvers" on public.proposals
+  using ((select private.my_role()) = 'approver'
+    or ((select private.my_role()) is not null and owner_id = (select auth.uid())));
+alter policy "own calls, or all for approvers" on public.ai_calls
+  using ((select private.my_role()) = 'approver'
+    or ((select private.my_role()) is not null and actor_id = (select auth.uid())));
+
 -- ---------- helpers ----------
 
 create function private.fail(p_message text) returns void
@@ -73,6 +92,18 @@ language sql stable set search_path = '' as $$
       select string_agg(m.id::text, ',' order by m.id)
       from public.materials m where m.proposal_id = p.id), ''), 'UTF8')), 'hex')
   from public.proposals p where p.id = p_id
+$$;
+
+create function private.newest_delivery(p_id uuid) returns uuid
+language sql stable set search_path = '' as $$
+  select id from public.deliveries where proposal_id = p_id order by created_at desc, id desc limit 1
+$$;
+
+-- One key per attempt that could reach the client. Resend sends a key once at most, and
+-- the email carries it as a tag, so a later report can be matched to its attempt.
+create function private.send_key(d public.deliveries, p_no integer) returns text
+language sql immutable set search_path = '' as $$
+  select format('proposal-%s-%s', d.id, p_no)
 $$;
 
 create function private.touch(p_id uuid) returns void
@@ -264,13 +295,19 @@ begin
     jsonb_build_object('step', p_step, 'kind', v.run_kind, 'raw', left(p_raw, 500)), 'error');
 end $$;
 
--- Ends a run because the input check wants answers first. Not a failure.
+-- Ends a run that wrote nothing on purpose: the notes need answers first, or only the
+-- check was asked for. Not a failure.
 create function public.pause_run(p_actor uuid, p_id uuid, p_run uuid) returns void
 language plpgsql security definer set search_path = '' as $$
+declare v public.proposals;
 begin
-  perform private.live_run(p_actor, p_id, p_run);
+  v := private.live_run(p_actor, p_id, p_run);
   update public.proposals set run_id = null, run_kind = null, run_started_at = null where id = p_id;
-  perform private.log(p_id, p_actor, 'check.questions', 'The input check found questions to answer first');
+  if v.run_kind = 'check' then
+    perform private.log(p_id, p_actor, 'check.done', 'Checked the inputs');
+  else
+    perform private.log(p_id, p_actor, 'check.questions', 'The input check found questions to answer first');
+  end if;
 end $$;
 
 create function public.save_check(p_actor uuid, p_id uuid, p_run uuid, p_check jsonb) returns void
@@ -357,7 +394,7 @@ begin
   if (select count(*) from public.current_sections where proposal_id = p_id) <> 6 then
     perform private.fail('Generate all six sections first.');
   end if;
-  update public.proposals set status = 'in_review', submitted_at = now(), updated_at = now() where id = p_id;
+  update public.proposals set status = 'in_review', submitted_at = now(), returned_at = null, updated_at = now() where id = p_id;
   perform private.log(p_id, p_actor, 'approval.requested', 'Sent for approval',
     jsonb_build_object('revision', v.revision, 'warnings_checked', p_warnings));
 end $$;
@@ -417,7 +454,7 @@ begin
     perform private.log(p_id, p_actor, 'approval.approved', 'Approved the proposal',
       jsonb_build_object('revision', v.revision, 'comment', nullif(btrim(p_comment), '')));
   else
-    update public.proposals set status = 'draft', submitted_at = null, updated_at = now() where id = p_id;
+    update public.proposals set status = 'draft', submitted_at = null, returned_at = now(), updated_at = now() where id = p_id;
     perform private.log(p_id, p_actor, 'approval.changes_requested', 'Asked for changes',
       jsonb_build_object('revision', v.revision, 'comment', btrim(p_comment)));
   end if;
@@ -432,7 +469,7 @@ begin
   v := private.own_proposal(p_actor, p_id);
   if v.status = 'draft' then return; end if;
   if v.status = 'in_review' then perform private.fail('Withdraw it from approval first.'); end if;
-  select * into d from public.deliveries where proposal_id = p_id order by created_at desc limit 1;
+  select * into d from public.deliveries where id = private.newest_delivery(p_id);
   if v.status = 'sending' or d.outcome = 'unknown' then
     perform private.fail('An email may already be on its way. Finish or retry that send before editing.');
   end if;
@@ -466,9 +503,12 @@ create function public.begin_send(p_actor uuid, p_id uuid, p_delivery uuid, p_fo
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v public.proposals; d public.deliveries; a public.approvals; v_code text; v_message text; v_key integer;
+  v_old boolean;
 begin
   v := private.own_proposal(p_actor, p_id);
-  select * into d from public.deliveries where proposal_id = p_id order by created_at desc limit 1 for update;
+  select * into d from public.deliveries where id = private.newest_delivery(p_id) for update;
+  -- Resend forgets a send key after 24 hours, so a blind retry could then send twice.
+  v_old := d.outcome = 'unknown' and d.first_attempt_at < now() - interval '23 hours';
   select * into a from public.approvals where id = d.approval_id;
 
   if v.status in ('draft', 'in_review') or d.id is null or a.decision is distinct from 'approved' then
@@ -490,8 +530,7 @@ begin
   elsif (select count(*) from public.events
          where type = 'email.attempt' and created_at > now() - interval '1 day') >= 25 then
     v_code := 'limit'; v_message := 'The app has reached its limit of 25 emails a day.';
-  elsif d.outcome = 'unknown' and d.first_attempt_at < now() - interval '23 hours' and not p_force then
-    -- Resend forgets a send key after 24 hours, so a blind retry could send twice.
+  elsif v_old and not p_force then
     v_code := 'check_resend';
     v_message := 'An earlier attempt never reported back, and it is too old to retry safely. Check in Resend whether the email went out.';
   end if;
@@ -505,9 +544,10 @@ begin
   end if;
 
   -- Same key while the outcome is unknown, so Resend sends it once at most. A new
-  -- key only after a definite refusal or bounce, or when someone checked by hand.
+  -- key only after a definite refusal or bounce, or when the attempt is too old to
+  -- retry and someone checked in Resend that it never went out.
   v_key := case when d.outcome is null then d.key_no
-                when d.outcome = 'unknown' and not p_force then d.key_no
+                when d.outcome = 'unknown' and not v_old then d.key_no
                 else d.key_no + 1 end;
   update public.deliveries
   set outcome = 'unknown', error = null, attempts = attempts + 1, key_no = v_key,
@@ -517,47 +557,96 @@ begin
   update public.proposals set status = 'sending', updated_at = now() where id = p_id;
   perform private.log(p_id, p_actor, 'email.attempt', format('Started sending to %s', d.to_email),
     jsonb_build_object('attempt', d.attempts + 1));
-  return jsonb_build_object('ok', true, 'key', format('proposal-%s-%s', d.id, v_key));
+  return jsonb_build_object('ok', true, 'key', private.send_key(d, v_key));
 end $$;
 
+-- Saves how a send ended. A saved "sent" is never replaced by a slower attempt that
+-- got no clear answer. The proposal is locked first, in the same order as begin_send.
 create function public.finish_send(p_actor uuid, p_delivery uuid, p_outcome text, p_resend_id text, p_error text, p_raw text)
 returns void language plpgsql security definer set search_path = '' as $$
 declare d public.deliveries;
 begin
+  perform 1 from public.proposals
+  where id = (select proposal_id from public.deliveries where id = p_delivery) for update;
+  select * into d from public.deliveries where id = p_delivery for update;
+  if not found then perform private.fail('This delivery does not exist.'); end if;
+  if d.outcome in ('sent', 'bounced') and p_outcome <> 'sent' then return; end if;
+  if d.outcome = 'bounced' then return; end if;
   update public.deliveries
   set outcome = p_outcome, error = p_error, resend_id = coalesce(p_resend_id, resend_id),
     sent_at = case when p_outcome = 'sent' then coalesce(sent_at, now()) else sent_at end
-  where id = p_delivery returning * into d;
-  if not found then perform private.fail('This delivery does not exist.'); end if;
+  where id = p_delivery;
   update public.proposals
   set status = case when p_outcome = 'sent' then 'sent' else 'delivery_failed' end, updated_at = now()
-  where id = d.proposal_id;
+  where id = d.proposal_id and status in ('sending', 'delivery_failed', 'sent')
+    and p_delivery = private.newest_delivery(d.proposal_id);
   if p_outcome = 'sent' then
-    perform private.log(d.proposal_id, p_actor, 'email.sent', format('Sent the proposal to %s', d.to_email),
-      jsonb_build_object('resend_id', p_resend_id));
+    if d.outcome is distinct from 'sent' then
+      perform private.log(d.proposal_id, p_actor, 'email.sent', format('Sent the proposal to %s', d.to_email),
+        jsonb_build_object('resend_id', p_resend_id));
+    end if;
   else
     perform private.log(d.proposal_id, p_actor, 'email.failed', p_error,
       jsonb_build_object('step', 'email', 'outcome', p_outcome, 'raw', left(p_raw, 500)), 'error');
   end if;
 end $$;
 
--- What Resend reports after accepting the email. 'unknown' means the email is not on
--- record yet, so the webhook can ask Resend to try again later. 'repeat' means this
--- report was already handled, so nobody is alerted twice.
-create function public.record_email_event(p_resend_id text, p_type text, p_webhook_id text, p_reason text)
-returns text language plpgsql security definer set search_path = '' as $$
-declare d public.deliveries; v_bad boolean := p_type in ('bounced', 'failed', 'complained', 'suppressed');
+-- For an unfinished send that is too old to retry, when someone finds in Resend that it did go out.
+create function public.mark_sent(p_actor uuid, p_id uuid, p_delivery uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare d public.deliveries;
 begin
-  select * into d from public.deliveries where resend_id = p_resend_id for update;
-  if not found then return 'unknown'; end if;
+  perform private.own_proposal(p_actor, p_id);
+  select * into d from public.deliveries where id = private.newest_delivery(p_id) for update;
+  if d.id is distinct from p_delivery or d.outcome is distinct from 'unknown' then
+    perform private.fail('This send has already been settled. Reload the page.');
+  end if;
+  if d.first_attempt_at >= now() - interval '23 hours' then
+    perform private.fail('Choose Finish sending instead. It is safe, and records the send for you.');
+  end if;
+  update public.deliveries set outcome = 'sent', error = null, sent_at = last_attempt_at where id = d.id;
+  update public.proposals set status = 'sent', updated_at = now() where id = p_id;
+  perform private.log(p_id, p_actor, 'email.marked_sent', format('Marked as sent to %s after a check in Resend', d.to_email));
+end $$;
+
+-- What Resend reports after accepting the email. 'unknown' means it is not one of ours,
+-- such as an alert. 'repeat' means this report was already handled, so nobody is alerted
+-- twice. Every client email is tagged with its send key, so a report also settles a send
+-- that went out but was never recorded.
+create function public.record_email_event(
+  p_resend_id text, p_key text, p_type text, p_webhook_id text, p_reason text
+) returns text language plpgsql security definer set search_path = '' as $$
+declare
+  d public.deliveries; v_id uuid; v_bad boolean := p_type in ('bounced', 'failed', 'complained', 'suppressed');
+begin
+  select id into v_id from public.deliveries where resend_id = p_resend_id;
+  if v_id is null then
+    select x.id into v_id from public.deliveries x
+    where x.outcome = 'unknown' and private.send_key(x, x.key_no) = p_key;
+  end if;
+  if v_id is null then return 'unknown'; end if;
+  perform 1 from public.proposals
+  where id = (select proposal_id from public.deliveries where id = v_id) for update;
+  select * into d from public.deliveries where id = v_id for update;
   if exists (select 1 from public.events where detail ->> 'webhook_id' = p_webhook_id) then return 'repeat'; end if;
+
+  if d.outcome = 'unknown' and (not v_bad or p_type = 'complained') then
+    update public.deliveries set outcome = 'sent', error = null, resend_id = p_resend_id,
+      sent_at = coalesce(sent_at, last_attempt_at) where id = d.id;
+    update public.proposals set status = 'sent', updated_at = now()
+    where id = d.proposal_id and status in ('sending', 'delivery_failed') and d.id = private.newest_delivery(d.proposal_id);
+    perform private.log(d.proposal_id, null, 'email.sent',
+      format('Resend confirmed that the proposal went out to %s', d.to_email), jsonb_build_object('resend_id', p_resend_id));
+  end if;
+
   if p_type = 'delivered' then
     update public.deliveries set delivered_at = coalesce(delivered_at, now()) where id = d.id;
   elsif v_bad and p_type <> 'complained' then
-    update public.deliveries set outcome = 'bounced',
+    update public.deliveries set outcome = 'bounced', resend_id = p_resend_id,
       error = coalesce(p_reason, 'The email could not be delivered.') where id = d.id;
+    -- A late bounce of an older version says nothing about the newer one.
     update public.proposals set status = 'delivery_failed', updated_at = now()
-    where id = d.proposal_id and status = 'sent';
+    where id = d.proposal_id and status in ('sent', 'sending') and d.id = private.newest_delivery(d.proposal_id);
   end if;
   perform private.log(d.proposal_id, null, 'email.' || p_type,
     case p_type

@@ -1,5 +1,5 @@
 import "server-only"
-import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError } from "@anthropic-ai/sdk"
+import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from "@anthropic-ai/sdk"
 import { env } from "@/lib/env"
 import { rpc } from "@/lib/supabase/admin"
 
@@ -23,11 +23,20 @@ export class ClaudeError extends Error {
 export const drillError = () =>
   new ClaudeError("Claude could not be reached (failure drill). Your inputs are saved. Try again.", "failure drill")
 
+const tookTooLong = (error: unknown) => error instanceof APIConnectionTimeoutError || error instanceof APIUserAbortError
+
+/**
+ * How long one try and the whole call may take. Together a check and a draft stay under
+ * 4 minutes, when the app treats a run as dead, and under Vercel's limit of 5.
+ */
+const LIMITS: Record<string, { retries: number; perTry: number; total: number }> = {
+  [WRITER]: { retries: 2, perTry: 85_000, total: 175_000 },
+  [CHECKER]: { retries: 1, perTry: 15_000, total: 32_000 },
+}
+
 function explain(error: unknown): ClaudeError {
   const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-  if (error instanceof APIConnectionTimeoutError) {
-    return new ClaudeError("Claude took too long to answer, three times. Your inputs are saved. Try again in a minute.", raw)
-  }
+  if (tookTooLong(error)) return new ClaudeError("Claude took too long to answer. Your inputs are saved. Try again in a minute.", raw)
   if (error instanceof APIConnectionError) {
     return new ClaudeError("Claude could not be reached. Your inputs are saved. Try again in a minute.", raw)
   }
@@ -60,11 +69,12 @@ type Ask = {
 }
 
 /**
- * One Claude call with a fixed answer format. The SDK retries twice, with a wait,
- * on timeouts, rate limits and server errors. Every call is logged with its cost.
+ * One Claude call with a fixed answer format. The SDK retries with a wait on
+ * timeouts, rate limits and server errors. Every call is logged with its cost.
  */
 export async function askClaude(ask: Ask): Promise<unknown> {
   const started = Date.now()
+  const limit = LIMITS[ask.model]
   let usage = { input: 0, output: 0 }
   const log = (ok: boolean, error: string | null) =>
     rpc("log_ai_call", {
@@ -79,7 +89,7 @@ export async function askClaude(ask: Ask): Promise<unknown> {
       apiKey: env("ANTHROPIC_API_KEY"),
       // Only the app's own key: never a login token that happens to be on the machine.
       authToken: null,
-      maxRetries: 2, timeout: 70_000,
+      maxRetries: limit.retries, timeout: limit.perTry,
     })
     const answer = await client.messages.create({
       model: ask.model,
@@ -93,7 +103,7 @@ export async function askClaude(ask: Ask): Promise<unknown> {
         ...(ask.model === WRITER ? { effort: "medium" as const } : {}),
         format: { type: "json_schema", schema: ask.schema },
       },
-    })
+    }, { signal: AbortSignal.timeout(limit.total) })
     usage = { input: answer.usage.input_tokens, output: answer.usage.output_tokens }
     const reason = answer.stop_reason as string
     if (reason !== "end_turn") {
@@ -110,6 +120,8 @@ export async function askClaude(ask: Ask): Promise<unknown> {
     return parsed
   } catch (error) {
     const known = error instanceof ClaudeError ? error : explain(error)
+    // A call we gave up on may still be charged, so count the most it could cost.
+    if (tookTooLong(error)) usage = { input: Math.ceil((ask.system.length + ask.user.length) / 3), output: ask.maxTokens }
     await log(false, known.raw)
     throw known
   }

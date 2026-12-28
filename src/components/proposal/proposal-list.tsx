@@ -13,7 +13,7 @@ import type { Role, Status } from "@/lib/types"
 
 export type Row = {
   id: string; company: string; client: string; status: Status; owner: string
-  updated: string; submitted: string | null; waiting: boolean; failure: string | null
+  updated: string; submitted: string | null; waiting: boolean; failure: string | null; returned: boolean
 }
 
 const FILTERS: { key: string; label: string; match: (r: Row) => boolean }[] = [
@@ -27,6 +27,7 @@ const FILTERS: { key: string; label: string; match: (r: Row) => boolean }[] = [
 
 function Note({ row }: { row: Row }) {
   if (row.failure) return <span className="text-destructive">Last run failed: {row.failure}</span>
+  if (row.returned) return <span className="text-warning">Changes requested</span>
   if (row.status === "delivery_failed") return <span className="text-destructive">Open it to see why and retry</span>
   if (row.status === "sending") return <span className="text-warning">Unfinished send</span>
   if (row.status === "in_review" && row.submitted) return <span>Waiting since <Ago at={row.submitted} /></span>

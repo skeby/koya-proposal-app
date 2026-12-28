@@ -6,10 +6,11 @@ import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import { regenerateSection, restoreSection, saveSection } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
-import { GenerateButton } from "@/components/proposal/actions"
+import { CheckButton, GenerateButton } from "@/components/proposal/actions"
 import { Paper } from "@/components/proposal/paper"
 import { SubmitDialog } from "@/components/proposal/submit-dialog"
 import { Ago } from "@/components/time"
+import { getKept, keep, sectionsKey } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -34,7 +35,8 @@ const SOURCE = { draft: "First draft", regenerate: "Regenerated", edit: "Edited"
 
 export function Editor({ proposal, sections, versions, materials, names, me, feedback }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)
-  const [edits, setEdits] = useState<Partial<Record<SectionKey, string>>>({})
+  const memory = sectionsKey(proposal.id)
+  const [edits, setEdits] = useState<Partial<Record<SectionKey, string>>>(() => getKept(memory) ?? {})
   const [view, setView] = useState("sections")
 
   const live = useMemo(() => {
@@ -55,12 +57,7 @@ export function Editor({ proposal, sections, versions, materials, names, me, fee
   const missing = missingFields(proposal.intake)
   const dirty = Object.keys(edits).length > 0
 
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener("beforeunload", warn)
-    return () => removeEventListener("beforeunload", warn)
-  }, [dirty])
+  useEffect(() => keep(memory, dirty ? edits : undefined), [memory, dirty, edits])
 
   function show(key: SectionKey) {
     setView("sections")
@@ -126,13 +123,18 @@ function Attention({ missing, check, checks, proposal, onOpen }: {
   const count = missing.length + flagged.length + stale.length + (check?.conflicts.length ?? 0)
   const link = (key: SectionKey) => <button type="button" className="underline underline-offset-4" onClick={() => onOpen(key)}>{SECTIONS.find((s) => s.key === key)!.title}</button>
   const questions = check?.questions ?? []
-  if (!count && !questions.length && !check?.instructions_in_material) {
-    return <p className="text-success flex items-center gap-2 rounded-lg border px-4 py-3 text-sm"><CircleCheckIcon className="size-4" />Nothing is missing, and every figure in the text is in your inputs.</p>
+  if (check && !count && !questions.length && !check.instructions_in_material) {
+    return <p className="flex items-center gap-2 rounded-lg border px-4 py-3 text-sm"><CircleCheckIcon className="text-success size-4 shrink-0" />Nothing is missing, and no figure or claim was flagged. Read it through before you send it for approval.</p>
   }
   const inputs = `/proposals/${proposal.id}/inputs`
   return (
     <section aria-label="Before approval" className="grid gap-4 rounded-lg border p-4 text-sm">
       <h2 className="font-semibold">Before approval</h2>
+      {!check && (
+        <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">The input check has not run on these inputs</h3>
+          <p>Nothing has looked for disagreements between the form and the material yet, or for hidden instructions.</p></div>
+          <CheckButton id={proposal.id} /></div>
+      )}
       {missing.length > 0 && (
         <div><h3 className="text-warning font-medium">To confirm with the client</h3>
           <p>{missing.map((f) => FIELD_LABEL[f]).join(", ")}. <Link href={`${inputs}#${missing[0]}`} className="underline underline-offset-4">Add in Inputs</Link></p></div>

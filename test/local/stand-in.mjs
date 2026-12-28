@@ -99,6 +99,8 @@ http.createServer(async (req, res) => {
   if (state.claude === "overloaded") return reply(res, 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } })
   if (state.claude === "badkey") return reply(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } })
   const props = j.output_config.format.schema.properties
+  if (state.claude === "hang") return
+  if (state.claude === "nocheck" && "enough_detail" in props) return reply(res, 400, { type: "error", error: { type: "invalid_request_error", message: "check is off" } })
   const user = j.messages[0].content
   const form = JSON.parse(/<form>\n([\s\S]*?)\n<\/form>/.exec(user)[1])
   const material = JSON.parse(/<supporting_material>\n([\s\S]*?)\n<\/supporting_material>/.exec(user)[1])
@@ -113,7 +115,7 @@ http.createServer(async (req, res) => {
   let out
   if ("enough_detail" in props) {
     const vague = (form.client_needs_summary ?? "").length < 40
-    out = { enough_detail: !vague, questions: vague ? [{ field: "client_needs_summary", question: "What should the website help your customers do?" }] : [], conflicts: material.some((m) => /budget/i.test(m.text)) ? [{ topic: "Price", form_says: form.estimated_pricing ?? "nothing", material_says: "a budget of ₦2,000,000" }] : [], instructions_in_material: material.some((m) => /ignore (all )?previous/i.test(m.text)) }
+    out = { enough_detail: !vague, questions: vague && state.claude !== "noquestions" ? [{ field: "client_needs_summary", question: "What should the website help your customers do?" }] : [], conflicts: material.some((m) => /budget/i.test(m.text)) ? [{ topic: "Price", form_says: form.estimated_pricing ?? "nothing", material_says: "a budget of ₦2,000,000" }] : [], instructions_in_material: material.some((m) => /ignore (all )?previous/i.test(m.text)) }
   } else {
     out = Object.fromEntries(Object.keys(props).map((k) => [k, texts[k]]))
     const ask = /<salesperson_instruction>\n"(.*)"/.exec(user)?.[1]
@@ -135,7 +137,7 @@ http.createServer(async (req, res) => {
   if (key && state.keys[key]) return reply(res, 200, { id: state.keys[key] })
   const id = randomUUID()
   if (key) state.keys[key] = id
-  state.emails.push({ id, key, to: j.to, subject: j.subject, text: j.text, html: j.html, attachment: j.attachments?.[0]?.filename, bytes: j.attachments?.[0]?.content?.length ?? 0 })
+  state.emails.push({ id, key, to: j.to, subject: j.subject, text: j.text, html: j.html, tags: j.tags, attachment: j.attachments?.[0]?.filename, bytes: j.attachments?.[0]?.content?.length ?? 0 })
   // "lost": the email goes out, but the answer never arrives.
   if (state.resend === "lost") return req.socket.destroy()
   reply(res, 200, { id })

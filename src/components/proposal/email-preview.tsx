@@ -10,7 +10,8 @@ export function EmailPreview({ email, note }: { email: ClientEmail; note?: strin
         {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2"><dt className="text-muted-foreground">{k}</dt><dd className="[overflow-wrap:anywhere]">{v}</dd></div>)}
         <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2"><dt className="text-muted-foreground">Attached</dt><dd className="flex items-center gap-1.5"><PaperclipIcon className="size-3.5 shrink-0" aria-hidden />{email.attachment}</dd></div>
       </dl>
-      <iframe title="The email the client will get" sandbox="" srcDoc={email.html} className="block h-[34rem] w-full bg-white" />
+      {/* Links aim at a new tab, which the sandbox blocks, so a click cannot blank the preview. */}
+      <iframe title="The email the client will get" sandbox="" srcDoc={email.html.replace("<head>", '<head><base target="_blank">')} className="block h-[34rem] w-full bg-white" />
       {note && <p className="text-muted-foreground border-t p-4 text-xs">{note}</p>}
     </section>
   )

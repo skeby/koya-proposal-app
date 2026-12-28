@@ -36,6 +36,7 @@ export type Proposal = {
   run_started_at: string | null
   last_error: RunError | null
   submitted_at: string | null
+  returned_at: string | null
   created_at: string
   updated_at: string
 }

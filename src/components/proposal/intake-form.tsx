@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { createProposal, saveInputs } from "@/app/actions"
+import { getKept, inputsKey, keep } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -39,18 +40,17 @@ export function IntakeForm({ proposal, salesperson, today, allowed, readOnly = f
   salesperson: string; today: string; allowed: string[]; readOnly?: boolean
 }) {
   const start: Intake = proposal?.intake ?? { ...EMPTY_INTAKE, salesperson_name: salesperson, date_of_call: today }
-  const [values, setValues] = useState<Intake>(start)
+  const memory = inputsKey(proposal?.id)
+  const [values, setValues] = useState<Intake>(() => (readOnly ? start : { ...start, ...getKept<Partial<Intake>>(memory) }))
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
   const { busy, error, run } = useAction()
   const router = useRouter()
 
-  const dirty = FIELDS.some((f) => values[f.key] !== start[f.key])
-  useEffect(() => {
-    if (!dirty || busy) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener("beforeunload", warn)
-    return () => removeEventListener("beforeunload", warn)
-  }, [dirty, busy])
+  // Only the changed fields are kept, so a value saved in another tab is not undone.
+  const changed = Object.fromEntries(FIELDS.filter((f) => values[f.key] !== start[f.key]).map((f) => [f.key, values[f.key]]))
+  const dirty = !readOnly && Object.keys(changed).length > 0
+  const typed = JSON.stringify(changed)
+  useEffect(() => keep(memory, dirty ? JSON.parse(typed) : undefined), [memory, dirty, typed])
 
   function set(key: FieldKey, value: string) {
     setValues((v) => ({ ...v, [key]: value }))
@@ -67,8 +67,8 @@ export function IntakeForm({ proposal, salesperson, today, allowed, readOnly = f
       document.getElementById(Object.keys(found)[0])?.focus()
       return
     }
-    if (proposal) run(() => saveInputs(proposal.id, proposal.revision, parsed.data), { success: "Inputs saved" })
-    else run(() => createProposal(parsed.data), { then: (id) => router.push(`/proposals/${id}/inputs`) })
+    if (proposal) run(() => saveInputs(proposal.id, proposal.revision, parsed.data), { success: "Inputs saved", then: () => { setValues(parsed.data); keep(memory, undefined) } })
+    else run(() => createProposal(parsed.data), { then: (id) => { keep(memory, undefined); router.push(`/proposals/${id}/inputs`) } })
   }
 
   const email = values.client_email.trim().toLowerCase()
@@ -118,7 +118,7 @@ export function IntakeForm({ proposal, salesperson, today, allowed, readOnly = f
       {!readOnly && (!proposal || dirty) && (
         <div className="bg-background/95 sticky bottom-0 -mx-4 flex items-center gap-3 border-t px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">
           <Button type="submit" disabled={busy}>{busy && <Spinner />}{proposal ? "Save changes" : "Save and continue"}</Button>
-          {proposal && <Button type="button" variant="ghost" disabled={busy} onClick={() => { setValues(start); setErrors({}) }}>Discard</Button>}
+          {dirty && <Button type="button" variant="ghost" disabled={busy} onClick={() => { setValues(start); setErrors({}) }}>Discard</Button>}
         </div>
       )}
     </form>
