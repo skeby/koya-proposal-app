@@ -35,6 +35,11 @@ export function buildFill(r: Reading, sources: Source[], ctx: { today: string; s
   const notes = sources.map((s) => s.text).join("\n\n")
   const fill: Fill = { about: r.about_a_client_project, instructions: r.instructions_in_notes, fields: {}, left: {} }
   if (!fill.about) return fill
+  // The timeline and price are printed for the client as they stand, so "after they pay" reads wrong.
+  const wording = (value: string) => {
+    const word = /\b(?:they|them|their|she|her|he|him|his)\b/i.exec(value)?.[0]
+    return word ? [`“${word}” will be printed as it stands. Reword it for the client.`] : []
+  }
   const put = (key: FieldKey, value: string, copied: boolean, { line = null, cut = false, extra = [] }: { line?: string | null; cut?: boolean; extra?: string[] } = {}) => {
     if (copied && value.length > MAX[key]) fill.left[key] = { why: "What your notes say is too long for this field. Type a shorter version.", options: [] }
     else fill.fields[key] = { value, copied, line: line && !same(line, value) ? line : null, cut, notes: extra }
@@ -75,7 +80,7 @@ export function buildFill(r: Reading, sources: Source[], ctx: { today: string; s
   })
   if (!time.length) leave("proposed_timeline", NOT_THERE)
   else if (time.some((t) => !t)) leave("proposed_timeline", "Your notes mention a timeline, but it could not be copied word for word. Type it.")
-  else put("proposed_timeline", time.map((t) => t!.text).join(", "), true, from(time))
+  else put("proposed_timeline", time.map((t) => t!.text).join(", "), true, { ...from(time), extra: wording(time.map((t) => t!.text).join(", ")) })
 
   const amounts = amountsIn(notes)
   if (!price.length && !amounts.length) leave("estimated_pricing", NOT_THERE)
@@ -88,7 +93,7 @@ export function buildFill(r: Reading, sources: Source[], ctx: { today: string; s
     if (!value) leave("estimated_pricing", options.length ? "Your notes mention money, but not clearly the price. Choose or type it." : "Your notes mention a price, but it could not be copied word for word. Type it.", options)
     else if (amounts.length > 1) leave("estimated_pricing", `Your notes mention ${amounts.length} amounts. Choose the price for the client.`, options)
     else if (r.price_in_doubt) leave("estimated_pricing", `Your notes discuss a price but do not say it is the one to offer: “${from(price).line}”`, options)
-    else put("estimated_pricing", value, true, from(price))
+    else put("estimated_pricing", value, true, { ...from(price), extra: wording(value) })
   }
 
   for (const key of ["client_needs_summary", "project_scope", "goals_and_objectives", "recommended_services"] as const) {

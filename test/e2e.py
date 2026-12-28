@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     r = o.goto(f"{B}/proposals/{pid}"); ok("another salesperson cannot open it", "Nothing to show here" in o.inner_text("body"))
     a.goto(B + "/proposals"); a.screenshot(path=S + "10-approver-list.png"); a.get_by_role("link", name="Palmgrove Dental").first.click(); expect(btn(a, "Approve")).to_be_visible()
     a.wait_for_timeout(400); a.screenshot(path=S + "11-review.png"); a.get_by_role("tab", name="Client email").click(); a.wait_for_timeout(300); a.screenshot(path=S + "12-review-email.png")
-    btn(a, "Request changes").click(); a.fill("#comment", "Mention the training session earlier."); btn(a, "Send back").click(); toast(a, "Sent back")
+    btn(a, "Request changes").click(); expect(a.locator("#comment")).to_be_focused(); a.fill("#comment", "Mention the training session earlier."); btn(a, "Send back").click(); toast(a, "Sent back")
     s.goto(B + "/proposals"); ok("the list says changes were requested", s.locator("table tr").nth(1).get_by_text("Changes requested").count() == 1)
     s.goto(f"{B}/proposals/{pid}"); expect(s.get_by_text("Mention the training session earlier.")).to_be_visible(); ok("the approver's comment reaches the salesperson"); s.screenshot(path=S + "13-feedback.png")
     def submit(p=s):

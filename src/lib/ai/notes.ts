@@ -23,7 +23,7 @@ Quotes. For these fields, copy the words exactly as they stand in the notes, cha
 
 Your own words. For these fields, put what the notes say into plain, complete sentences in English. Arrange, do not add. Write every number exactly as the notes do. In a transcript, tell apart what the client asked for and what the salesperson only suggested.
 - client_needs_summary: the problem the client wants solved, and what it costs them today.
-- project_scope: what will be built or delivered, and what the notes say is left out.
+- project_scope: what will be built or delivered, and what the notes say is left out. What the client asked us to build or do for them counts, such as "they want the photos filed by order number".
 - goals_and_objectives: what the client wants to be true afterwards. Only if the notes say it; do not turn the needs around into goals.
 - recommended_services: the separate things the client will get, one per line, no bullets. If the notes only describe what will be built, list its parts.
 Leave out of these: margins, costs, how low we would go on price, opinions about the client or their staff, competitors, phone numbers, and remarks between colleagues. Do not mention the price or the timeline in them, not even that a price was too high or is still open.

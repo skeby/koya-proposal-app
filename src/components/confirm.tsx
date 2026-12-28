@@ -16,7 +16,11 @@ export function Confirm({ trigger, title, description, action, busy, disabled, o
   return (
     <AlertDialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
-      <AlertDialogContent>
+      {/* If there is something to type, start there and not on Cancel. */}
+      <AlertDialogContent onOpenAutoFocus={(e) => {
+        const field = (e.currentTarget as HTMLElement).querySelector("textarea")
+        if (field) { e.preventDefault(); field.focus() }
+      }}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild><div>{description}</div></AlertDialogDescription>

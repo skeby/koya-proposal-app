@@ -2,7 +2,7 @@
 
 These runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version: 107 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
+Results on the current version: 108 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -106,6 +106,23 @@ On 28 December 2026 at 22:00, with the six notes in `test/live-notes.md` and one
 | "Three million naira" was called a price that could not be copied | A price in words is offered as a choice |
 | "Good morning" was taken for the date of the call | Greetings are skipped |
 | With ₦1,200,000 and ₦1 in the notes, only the first was offered | Amounts are compared by value, not by their letters |
+
+All six notes were run again on the deployed fix the same evening, and each fix held. In notes 5 and 6 the scope came back empty, because the client only said what they want. Claude is now told that this counts as scope; still to be checked live.
+
+## Sample proposals, run through the live app
+
+On 28 December 2026 from 22:26 to 22:33: Kora Schools, Harbour Foods, Bluewave Logistics, Tee's Kitchen and Stride House Gym were made from notes, and Adire House from a PDF. The companies are made up, and nothing was backdated.
+
+| What | Result |
+| --- | --- |
+| Drafts | 7 to 12 seconds each. No figure in the text was missing from the notes |
+| Client asked if ₦3m would cover it, with no answer given | Price left empty and marked "To confirm" in the draft |
+| Email in the form changed after the notes gave another one | The input check found it. The salesperson had to tick it, and the approver saw it |
+| Approver asked for changes | Back to Draft, with the comment first on the salesperson's dashboard |
+| Two emails to Resend's test addresses | Each sent once, and confirmed as delivered within 15 seconds |
+| Errors in the server log | None |
+
+Noticed on the way and fixed: "4 weeks after they give us access" would have been printed for the client as it stands, so the form now points out words like "they"; and the Request changes box now has the cursor in it when it opens.
 
 Tests that failed first while adding pages to Activity:
 
