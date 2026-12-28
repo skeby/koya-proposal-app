@@ -1,0 +1,121 @@
+import type { Metadata } from "next"
+import Link from "next/link"
+import { CircleAlertIcon, SparklesIcon } from "lucide-react"
+import { GenerateButton, ProposalActions } from "@/components/proposal/actions"
+import { Decision } from "@/components/proposal/decision"
+import { Editor } from "@/components/proposal/editor"
+import { EmailPreview } from "@/components/proposal/email-preview"
+import { InputsSummary } from "@/components/proposal/inputs-summary"
+import { Paper } from "@/components/proposal/paper"
+import { ProposalShell } from "@/components/proposal/shell"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { pageUser } from "@/lib/auth"
+import { contentOf, getApprovals, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
+import { buildClientEmail } from "@/lib/delivery"
+import { buildDocument, missingFields } from "@/lib/proposal/document"
+import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
+import { checkSections, countToCheck } from "@/lib/proposal/review"
+import { runIsLive } from "@/lib/proposal/status"
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  return { title: (await getProposal((await params).id)).company_name }
+}
+
+export default async function ProposalPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
+  const [sections, materials, versions, approvals, names] = await Promise.all([getSections(id), getMaterials(id), getVersions(id), getApprovals(id), people()])
+  const mine = proposal.owner_id === me.id && me.role === "salesperson"
+  const written = Object.keys(sections).length === 6
+  const live = runIsLive(proposal)
+  const checks = checkSections(proposal.intake, materials, sections, proposal.inputs_hash)
+  const last = approvals[0]
+  const deciding = me.role === "approver" && proposal.status === "in_review" && proposal.owner_id !== me.id
+  const base = `/proposals/${id}`
+
+  const shell = (children: React.ReactNode, actions?: React.ReactNode) => (
+    <ProposalShell proposal={proposal} tab="proposal"
+      actions={<ProposalActions proposal={proposal} mine={mine} role={me.role} written={written} page="proposal">{actions ?? <></>}</ProposalActions>}>
+      {mine && proposal.last_error && (
+        <Alert variant="destructive" className="mb-6"><CircleAlertIcon /><AlertTitle>The last run failed</AlertTitle>
+          <AlertDescription><p>{proposal.last_error.message}</p>{!written && <div className="mt-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /></div>}</AlertDescription></Alert>
+      )}
+      {children}
+    </ProposalShell>
+  )
+
+  if (live && !written) {
+    return shell(
+      <div className="mx-auto grid max-w-2xl gap-4 py-8" role="status">
+        <p className="font-medium">Claude is writing the proposal</p>
+        <p className="text-muted-foreground text-sm">It checks your notes, then writes all six sections. You can leave this page; the draft will be here when you come back.</p>
+        <Skeleton className="mt-4 h-8 w-2/3" />{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-20" />)}
+      </div>
+    )
+  }
+
+  if (!written) {
+    const check = proposal.input_check?.inputs_hash === proposal.inputs_hash ? proposal.input_check : null
+    const needed = NEEDED_TO_WRITE.filter((f) => isBlank(proposal.intake[f]))
+    if (mine && check && !check.enough_detail) {
+      return shell(
+        <section className="mx-auto grid max-w-2xl gap-4 py-6">
+          <h2 className="text-lg font-semibold">These notes are too thin to write from</h2>
+          <p className="text-muted-foreground text-sm">Claude would have to make things up. Answer what you can, or ask the client:</p>
+          <ul className="list-disc space-y-2 rounded-lg border py-4 pr-4 pl-8 text-sm">{check.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ul>
+          <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`${base}/inputs`}>Add the answers</Link></Button><GenerateButton proposal={proposal} anyway label="Write it anyway" variant="outline" /></div>
+        </section>
+      )
+    }
+    return shell(
+      <Empty className="border">
+        <EmptyHeader><EmptyMedia variant="icon"><SparklesIcon /></EmptyMedia><EmptyTitle>No draft yet</EmptyTitle>
+          <EmptyDescription>{!mine ? "The salesperson has not generated this proposal yet."
+            : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "Claude writes six sections from your inputs. You can edit every one of them."}</EmptyDescription></EmptyHeader>
+        {mine && <EmptyContent>{needed.length ? <Button asChild size="sm"><Link href={`${base}/inputs`}>Go to Inputs</Link></Button> : <GenerateButton proposal={proposal} />}</EmptyContent>}
+      </Empty>
+    )
+  }
+
+  if (mine && proposal.status === "draft") {
+    return shell(
+      <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} me={me.id}
+        names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))}
+        feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by]?.full_name ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
+    )
+  }
+
+  const content = contentOf(proposal, sections)
+  const doc = buildDocument(content)
+  if (deciding) {
+    const email = await buildClientEmail(proposal, content, null)
+    return shell(
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} className="p-6 sm:p-8" /></div>
+        <Tabs defaultValue="inputs" className="min-w-0">
+          <TabsList><TabsTrigger value="inputs">Inputs</TabsTrigger><TabsTrigger value="email">Client email</TabsTrigger></TabsList>
+          <TabsContent value="inputs"><InputsSummary proposal={proposal} materials={materials} checks={checks} /></TabsContent>
+          <TabsContent value="email"><EmailPreview email={email} note="The private link is created when you approve. The rest is exactly what the client will get." /></TabsContent>
+        </Tabs>
+      </div>,
+      <Decision proposal={proposal} warnings={countToCheck(checks)} />
+    )
+  }
+
+  const approver = last?.decision === "approved" ? names[last.decided_by]?.full_name : null
+  return shell(
+    <div className="mx-auto max-w-3xl">
+      <p className="text-muted-foreground mb-4 text-sm">
+        {proposal.status === "in_review" ? "Waiting for an approver. The text is locked until they decide."
+          : proposal.status === "draft" ? "The salesperson is still working on this."
+          : `Approved by ${approver ?? "an approver"}. This is the version the client gets.`}
+        {proposal.status === "draft" && missingFields(proposal.intake).length > 0 && " Some details are still to confirm."}
+      </p>
+      <div className="overflow-hidden rounded-lg border"><Paper doc={doc} className="p-6 sm:p-10" /></div>
+    </div>
+  )
+}

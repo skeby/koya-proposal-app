@@ -1,0 +1,270 @@
+"use client"
+
+import { ChevronDownIcon, CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, HistoryIcon, SparklesIcon } from "lucide-react"
+import Link from "next/link"
+import { useEffect, useMemo, useState } from "react"
+import { createPortal } from "react-dom"
+import { regenerateSection, restoreSection, saveSection } from "@/app/actions"
+import { Confirm } from "@/components/confirm"
+import { GenerateButton } from "@/components/proposal/actions"
+import { Paper } from "@/components/proposal/paper"
+import { SubmitDialog } from "@/components/proposal/submit-dialog"
+import { Ago } from "@/components/time"
+import { useAction } from "@/components/use-action"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
+import { Spinner } from "@/components/ui/spinner"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import { buildDocument, missingFields } from "@/lib/proposal/document"
+import { FIELD_LABEL, SECTION_NEEDS, SECTIONS, type SectionKey } from "@/lib/proposal/fields"
+import { checkSections, countToCheck, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
+import type { Material, Proposal, SectionVersion } from "@/lib/types"
+import { cn } from "@/lib/utils"
+
+type Props = {
+  proposal: Proposal; sections: CurrentSections; versions: SectionVersion[]; materials: Material[]
+  names: Record<string, string>; me: string; feedback: { name: string; comment: string; at: string } | null
+}
+
+const SOURCE = { draft: "First draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored" }
+
+export function Editor({ proposal, sections, versions, materials, names, me, feedback }: Props) {
+  const [open, setOpen] = useState<SectionKey | null>(null)
+  const [edits, setEdits] = useState<Partial<Record<SectionKey, string>>>({})
+  const [view, setView] = useState("sections")
+
+  const live = useMemo(() => {
+    const merged: CurrentSections = {}
+    for (const { key } of SECTIONS) {
+      const saved = sections[key]
+      if (saved) merged[key] = edits[key] === undefined ? saved : { ...saved, content: edits[key], instruction: null }
+    }
+    return merged
+  }, [sections, edits])
+  const doc = useMemo(
+    () => buildDocument({ intake: proposal.intake, sections: Object.fromEntries(Object.entries(live).map(([k, v]) => [k, v!.content])) }),
+    [proposal.intake, live]
+  )
+  // What is saved decides whether it can go for approval; what is typed only changes the preview.
+  const saved = useMemo(() => checkSections(proposal.intake, materials, sections, proposal.inputs_hash), [proposal, materials, sections])
+  const shown = useMemo(() => checkSections(proposal.intake, materials, live, proposal.inputs_hash), [proposal, materials, live])
+  const missing = missingFields(proposal.intake)
+  const dirty = Object.keys(edits).length > 0
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    addEventListener("beforeunload", warn)
+    return () => removeEventListener("beforeunload", warn)
+  }, [dirty])
+
+  function show(key: SectionKey) {
+    setView("sections")
+    setOpen(key)
+    requestAnimationFrame(() => document.getElementById(`section-${key}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }))
+  }
+  const setEdit = (key: SectionKey, value: string | undefined) =>
+    setEdits((e) => {
+      const next = { ...e }
+      if (value === undefined || value === sections[key]?.content) delete next[key]
+      else next[key] = value
+      return next
+    })
+
+  // The navbar holds the main action on wide screens; phones have it above the sections.
+  const [navbar, setNavbar] = useState<HTMLElement | null>(null)
+  useEffect(() => setNavbar(document.getElementById("page-action")), [])
+  const submit = <SubmitDialog proposal={proposal} missing={missing} checks={saved} unsaved={dirty} toCheck={countToCheck(saved)} />
+
+  const check = proposal.input_check
+  const current = check && check.inputs_hash === proposal.inputs_hash ? check : null
+
+  return (
+    <Tabs value={view} onValueChange={setView}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <TabsList className="lg:hidden"><TabsTrigger value="sections">Sections</TabsTrigger><TabsTrigger value="preview">Preview</TabsTrigger></TabsList>
+        <p className="text-muted-foreground hidden text-sm lg:block">Open a section to edit it. The preview updates as you type.</p>
+        <div className="ml-auto lg:hidden">{submit}</div>
+        {navbar && createPortal(submit, navbar)}
+      </div>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <TabsContent value="sections" forceMount className="mt-0 grid min-w-0 gap-4 data-[state=inactive]:hidden lg:data-[state=inactive]:grid">
+          {feedback && (
+            <Alert><CircleAlertIcon /><AlertDescription>
+              <p className="text-foreground font-medium">{feedback.name} asked for changes <span className="text-muted-foreground font-normal"><Ago at={feedback.at} /></span></p>
+              <p className="whitespace-pre-line">{feedback.comment}</p>
+            </AlertDescription></Alert>
+          )}
+          <Attention missing={missing} check={current} checks={shown} proposal={proposal} onOpen={show} />
+          <ol className="divide-y rounded-lg border">
+            {SECTIONS.map(({ key, title }, i) => (
+              <SectionRow key={key} number={i + 1} title={title} sectionKey={key} proposal={proposal}
+                saved={sections[key]!} text={edits[key]} check={shown.find((c) => c.key === key)!}
+                gap={(SECTION_NEEDS[key] ?? []).filter((f) => missing.includes(f)).map((f) => FIELD_LABEL[f])}
+                open={open === key} onToggle={() => setOpen(open === key ? null : key)} onEdit={(v) => setEdit(key, v)}
+                versions={versions.filter((v) => v.section === key)} names={names} me={me} />
+            ))}
+          </ol>
+        </TabsContent>
+        <TabsContent value="preview" forceMount className="mt-0 min-w-0 data-[state=inactive]:hidden lg:sticky lg:top-17 lg:data-[state=inactive]:block">
+          <div className="overflow-auto rounded-lg border lg:max-h-[calc(100svh-6rem)]"><Paper doc={doc} active={open} className="p-6 sm:p-8" /></div>
+        </TabsContent>
+      </div>
+    </Tabs>
+  )
+}
+
+function Attention({ missing, check, checks, proposal, onOpen }: {
+  missing: ReturnType<typeof missingFields>; check: Proposal["input_check"]; checks: SectionCheck[]; proposal: Proposal; onOpen: (k: SectionKey) => void
+}) {
+  const flagged = checks.filter((c) => c.warnings.length)
+  const stale = checks.filter((c) => c.stale)
+  const count = missing.length + flagged.length + stale.length + (check?.conflicts.length ?? 0)
+  const link = (key: SectionKey) => <button type="button" className="underline underline-offset-4" onClick={() => onOpen(key)}>{SECTIONS.find((s) => s.key === key)!.title}</button>
+  const questions = check?.questions ?? []
+  if (!count && !questions.length && !check?.instructions_in_material) {
+    return <p className="text-success flex items-center gap-2 rounded-lg border px-4 py-3 text-sm"><CircleCheckIcon className="size-4" />Nothing is missing, and every figure in the text is in your inputs.</p>
+  }
+  const inputs = `/proposals/${proposal.id}/inputs`
+  return (
+    <section aria-label="Before approval" className="grid gap-4 rounded-lg border p-4 text-sm">
+      <h2 className="font-semibold">Before approval</h2>
+      {missing.length > 0 && (
+        <div><h3 className="text-warning font-medium">To confirm with the client</h3>
+          <p>{missing.map((f) => FIELD_LABEL[f]).join(", ")}. <Link href={`${inputs}#${missing[0]}`} className="underline underline-offset-4">Add in Inputs</Link></p></div>
+      )}
+      {check && check.conflicts.length > 0 && (
+        <div><h3 className="text-warning font-medium">The form and the material disagree</h3>
+          <ul className="mt-1 grid gap-1">{check.conflicts.map((c, i) => <li key={i}><span className="font-medium">{c.topic}:</span> the form says “{c.form_says}”, the material says “{c.material_says}”.</li>)}</ul>
+          <p className="text-muted-foreground mt-1">The proposal follows the form.</p></div>
+      )}
+      {check?.instructions_in_material && (
+        <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like commands to an AI. Claude was told to ignore them. Check where the file came from.</p></div>
+      )}
+      {flagged.length > 0 && (
+        <div><h3 className="text-warning font-medium">Check in the text</h3>
+          <ul className="mt-1 grid gap-1">
+            {flagged.flatMap((c) => c.warnings.map((w) => <li key={c.key + w.text}>{link(c.key)}: “{w.text}”. {w.reason}</li>))}
+          </ul></div>
+      )}
+      {stale.length > 0 && (
+        <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">Written before the inputs changed</h3>
+          <p>{stale.map((c, i) => <span key={c.key}>{i > 0 && ", "}{link(c.key)}</span>)}. Regenerate them, or open one and choose Keep as it is.</p></div>
+          {stale.length > 1 && <GenerateButton proposal={proposal} anyway label="Rewrite all six" variant="outline"
+            confirm="Claude writes every section again from the current inputs. The text you have now stays in each section's history." />}</div>
+      )}
+      {questions.length > 0 && (
+        <div><h3 className="font-medium">Worth asking the client</h3><ul className="mt-1 list-disc space-y-1 pl-4">{questions.map((q, i) => <li key={i}>{q.question}</li>)}</ul></div>
+      )}
+    </section>
+  )
+}
+
+function SectionRow({ number, title, sectionKey, proposal, saved, text, check, gap, open, onToggle, onEdit, versions, names, me }: {
+  number: number; title: string; sectionKey: SectionKey; proposal: Proposal; saved: SectionVersion; text: string | undefined
+  check: SectionCheck; gap: string[]; open: boolean; onToggle: () => void; onEdit: (v: string | undefined) => void
+  versions: SectionVersion[]; names: Record<string, string>; me: string
+}) {
+  const saving = useAction()
+  const writing = useAction()
+  const [instruction, setInstruction] = useState("")
+  const busy = saving.busy || writing.busy
+  const changed = text !== undefined
+  const attention = check.warnings.length > 0 || check.stale
+  const by = saved.author_kind === "claude" ? "Claude" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
+  const state = gap.length ? { Icon: CircleDashedIcon, tone: "text-warning", label: `To confirm: ${gap.join(", ").toLowerCase()}` }
+    : attention ? { Icon: CircleAlertIcon, tone: "text-warning", label: check.stale ? "Inputs changed" : "Check figures" }
+    : { Icon: CircleCheckIcon, tone: "text-success", label: "Ready" }
+
+  const rewrite = (close?: () => void) =>
+    writing.run(() => regenerateSection(proposal.id, sectionKey, instruction), {
+      success: `${title} rewritten`, then: () => { setInstruction(""); onEdit(undefined); close?.() },
+    })
+
+  return (
+    <li id={`section-${sectionKey}`} className="scroll-mt-20">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="hover:bg-muted/50 flex w-full items-center gap-3 px-4 py-3 text-left">
+        {writing.busy ? <Spinner className="size-4 shrink-0" /> : <state.Icon className={cn("size-4 shrink-0", state.tone)} aria-hidden />}
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{number}. {title}</span>
+          <span className="text-muted-foreground block truncate text-xs">
+            {writing.busy ? "Claude is rewriting this section" : <>{state.label}<span aria-hidden> · </span>{by}, <Ago at={saved.created_at} />{changed && <span className="text-warning"> (unsaved changes)</span>}</>}
+          </span>
+        </span>
+        <ChevronDownIcon className={cn("text-muted-foreground size-4 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && (
+        <div className="grid gap-4 px-4 pb-4">
+          <div className="grid gap-2">
+            <Label htmlFor={`text-${sectionKey}`} className="sr-only">{title} text</Label>
+            <Textarea id={`text-${sectionKey}`} value={text ?? saved.content} disabled={busy} onChange={(e) => onEdit(e.target.value)} className="field-sizing-content max-h-[50svh] min-h-32 leading-relaxed" />
+            <p className="text-muted-foreground text-xs">Start a line with “- ” for a list or “### ” for a subheading. Put ** around words to make them bold.
+              {(sectionKey === "timeline" || sectionKey === "pricing") && ` The ${sectionKey === "pricing" ? "price" : "timeline"} itself comes from Inputs.`}</p>
+          </div>
+          {saving.error && <Alert variant="destructive"><AlertDescription>{saving.error}</AlertDescription></Alert>}
+          {(changed || check.stale) && (
+            <div className="flex gap-2">
+              <Button size="sm" disabled={busy || !(text ?? saved.content).trim()}
+                onClick={() => saving.run(() => saveSection(proposal.id, sectionKey, saved.version, text ?? saved.content), { success: `${title} saved`, then: () => onEdit(undefined) })}>
+                {saving.busy && <Spinner />}{changed ? "Save" : "Keep as it is"}
+              </Button>
+              {changed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(undefined)}>Discard</Button>}
+            </div>
+          )}
+          <div className="grid gap-2 border-t pt-4">
+            <Label htmlFor={`ask-${sectionKey}`}>Ask Claude to rewrite this section</Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input id={`ask-${sectionKey}`} value={instruction} maxLength={1000} disabled={busy} placeholder="Shorter, and mention the pilot clinic" onChange={(e) => setInstruction(e.target.value)} />
+              {saved.author_kind === "person" || changed ? (
+                <Confirm busy={writing.busy} title={`Rewrite ${title.toLowerCase()}?`} action="Rewrite"
+                  description={changed ? "Your unsaved changes here will be lost. Save them first if you want them in the history." : "This section has edits made by hand. They stay in the history, so you can restore them."}
+                  trigger={<Button size="sm" variant="outline" className="h-9" disabled={busy}><SparklesIcon />Regenerate</Button>} onConfirm={rewrite} />
+              ) : (
+                <Button size="sm" variant="outline" className="h-9" disabled={busy} onClick={() => rewrite()}>{writing.busy ? <Spinner /> : <SparklesIcon />}Regenerate</Button>
+              )}
+            </div>
+            {writing.error && <Alert variant="destructive"><AlertDescription>{writing.error} The section was not changed.</AlertDescription></Alert>}
+          </div>
+          <History title={title} proposal={proposal} current={saved} versions={versions} names={names} me={me} disabled={busy || changed} />
+        </div>
+      )}
+    </li>
+  )
+}
+
+function History({ title, proposal, current, versions, names, me, disabled }: {
+  title: string; proposal: Proposal; current: SectionVersion; versions: SectionVersion[]; names: Record<string, string>; me: string; disabled: boolean
+}) {
+  const { busy, run } = useAction()
+  const [open, setOpen] = useState(false)
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild><Button variant="ghost" size="sm" className="justify-self-start"><HistoryIcon />History ({versions.length})</Button></SheetTrigger>
+      <SheetContent className="w-full gap-0 sm:max-w-lg">
+        <SheetHeader className="border-b"><SheetTitle>{title} history</SheetTitle><SheetDescription>Restoring adds the old text as a new version. Nothing is deleted.</SheetDescription></SheetHeader>
+        <ol className="grid gap-4 overflow-auto p-4">
+          {versions.map((v) => (
+            <li key={v.id} className="rounded-lg border p-4 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div><p className="font-medium">Version {v.version}{v.version === current.version && " (current)"}</p>
+                  <p className="text-muted-foreground text-xs">{SOURCE[v.source]} by {v.author_kind === "claude" ? "Claude" : v.author_id === me ? "you" : names[v.author_id]}, <Ago at={v.created_at} /></p></div>
+                {v.version !== current.version && (
+                  <Button size="sm" variant="outline" disabled={busy || disabled} title={disabled ? "Save or discard your changes first" : undefined}
+                    onClick={() => run(() => restoreSection(proposal.id, v.section, current.version, v.version), { success: `Version ${v.version} restored`, then: () => setOpen(false) })}>
+                    {busy && <Spinner />}Restore
+                  </Button>
+                )}
+              </div>
+              {v.instruction && <p className="text-muted-foreground mt-2 text-xs">Asked for: “{v.instruction}”</p>}
+              <p className="mt-3 max-h-48 overflow-auto leading-relaxed break-words whitespace-pre-wrap">{v.content}</p>
+            </li>
+          ))}
+        </ol>
+      </SheetContent>
+    </Sheet>
+  )
+}

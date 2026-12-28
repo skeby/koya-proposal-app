@@ -1,0 +1,31 @@
+import type { Metadata } from "next"
+import Link from "next/link"
+import { PlusIcon } from "lucide-react"
+import { SiteHeader } from "@/components/layout/site-header"
+import { ProposalList, type Row } from "@/components/proposal/proposal-list"
+import { Button } from "@/components/ui/button"
+import { pageUser } from "@/lib/auth"
+import { listProposals, people } from "@/lib/data"
+import { waitingFor } from "@/lib/proposal/status"
+
+export const metadata: Metadata = { title: "Proposals" }
+
+export default async function ProposalsPage() {
+  const me = await pageUser()
+  const [proposals, names] = await Promise.all([listProposals(), people()])
+  const rows: Row[] = proposals.map((p) => ({
+    id: p.id, company: p.company_name, client: p.client_name, status: p.status, owner: names[p.owner_id]?.full_name ?? "",
+    updated: p.updated_at, submitted: p.submitted_at, waiting: waitingFor(p, me.role), failure: p.last_error?.message ?? null,
+  }))
+  // Whatever needs this person comes first; for approvers, the longest wait on top.
+  rows.sort((a, b) => Number(b.waiting) - Number(a.waiting) ||
+    (a.waiting && a.submitted && b.submitted ? a.submitted.localeCompare(b.submitted) : b.updated.localeCompare(a.updated)))
+  return (
+    <>
+      <SiteHeader title="Proposals">
+        {me.role === "salesperson" && <Button asChild size="sm"><Link href="/proposals/new"><PlusIcon />New proposal</Link></Button>}
+      </SiteHeader>
+      <div className="flex-1 p-4 lg:p-6"><ProposalList rows={rows} role={me.role} /></div>
+    </>
+  )
+}

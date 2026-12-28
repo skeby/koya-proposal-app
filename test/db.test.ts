@@ -1,0 +1,331 @@
+import { readdirSync, readFileSync } from "node:fs"
+import pg from "pg"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+/** The rules in the migration, on a real Postgres. Needs one on port 54329. */
+const base = process.env.TEST_PG ?? "postgres://postgres@localhost:54329"
+let db: pg.Client
+let sales: string, other: string, boss: string, boss2: string, stranger: string
+
+const intake = {
+  client_name: "Amara Nwosu", client_email: " Amara@Example.com ", company_name: "Palmgrove", date_of_call: "2026-12-28", salesperson_name: "Tunde",
+  client_needs_summary: "They need reminders for three clinics.", project_scope: "SMS", goals_and_objectives: "Fewer no-shows",
+  recommended_services: "Workflow", proposed_timeline: "6 weeks", estimated_pricing: "₦3,200,000",
+}
+const SIX = { introduction: "a", proposed_solution: "b", deliverables: "c", timeline: "d", pricing: "e", next_steps: "f" }
+
+const call = async (fn: string, ...args: unknown[]) =>
+  (await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(",")}) as out`,
+    args.map((a) => (a && typeof a === "object" ? JSON.stringify(a) : a)))).rows[0].out
+const row = async (sql: string, ...args: unknown[]) => (await db.query(sql, args)).rows[0]
+const refuses = (work: Promise<unknown>, message: RegExp) => expect(work).rejects.toThrow(message)
+
+async function draft(values: object = intake) {
+  const id = await call("create_proposal", sales, values)
+  const run = await call("begin_run", sales, id, "draft")
+  await call("save_run", sales, id, run, SIX, null)
+  return id as string
+}
+const rev = async (id: string) => (await row("select revision from proposals where id=$1", id)).revision
+const submit = async (id: string) => call("submit_proposal", sales, id, await rev(id), 0)
+const decide = async (id: string, decision = "approved", comment = "", who = boss) => call("decide_proposal", who, id, await rev(id), decision, comment)
+async function approved() {
+  const id = await draft()
+  await submit(id)
+  const delivery = await decide(id)
+  await call("set_pdf", delivery, boss, "x.pdf", null)
+  return { id, delivery }
+}
+const allow = () => call("add_recipient", boss, "amara@example.com")
+
+beforeAll(async () => {
+  const admin = new pg.Client(`${base}/postgres`)
+  await admin.connect()
+  await admin.query("drop database if exists koya_test")
+  await admin.query("create database koya_test")
+  await admin.end()
+  db = new pg.Client(`${base}/koya_test`)
+  await db.connect()
+  await db.query(readFileSync("test/local/supabase-stub.sql", "utf8"))
+  for (const file of readdirSync("supabase/migrations").sort()) await db.query(readFileSync(`supabase/migrations/${file}`, "utf8"))
+  const user = async (email: string) => (await row("insert into auth.users(email, raw_user_meta_data) values ($1, $2) returning id", email, { full_name: email.split("@")[0] })).id
+  sales = await user("sales@koya.test"); other = await user("other@koya.test"); boss = await user("boss@koya.test"); boss2 = await user("boss2@koya.test")
+  stranger = await user("stranger@koya.test")
+  await db.query("update profiles set role='approver' where id in ($1,$2)", [boss, boss2])
+  await db.query("update profiles set role='salesperson' where id in ($1,$2)", [sales, other])
+})
+afterAll(() => db.end())
+beforeEach(() => db.query("truncate proposals, allowed_recipients, ai_calls, events, failure_drills cascade"))
+
+describe("reading and writing directly", () => {
+  const as = async (who: string | null, sql: string) => {
+    await db.query("begin")
+    try {
+      await db.query(`set local role ${who ? "authenticated" : "anon"}`)
+      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: who })])
+      return (await db.query(sql)).rows
+    } finally { await db.query("rollback") }
+  }
+  it("lets a salesperson read only their own proposals, and approvers all", async () => {
+    await draft()
+    expect(await as(sales, "select id from proposals")).toHaveLength(1)
+    expect(await as(other, "select id from proposals")).toHaveLength(0)
+    expect(await as(other, "select id from section_versions")).toHaveLength(0)
+    expect(await as(other, "select id from events")).toHaveLength(0)
+    expect(await as(boss, "select id from proposals")).toHaveLength(1)
+  })
+  it("gives an account without a role nothing at all", async () => {
+    await draft()
+    for (const t of ["profiles", "proposals", "section_versions", "allowed_recipients", "events", "ai_calls", "deliveries"]) expect(await as(stranger, `select 1 from ${t}`)).toHaveLength(0)
+    await refuses(call("create_proposal", stranger, intake), /no role yet/)
+    await refuses(call("add_recipient", stranger, "a@b.co"), /no role yet/)
+  })
+  it("blocks signed-out visitors from every table", async () => {
+    for (const t of ["profiles", "proposals", "materials", "section_versions", "current_sections", "approvals", "deliveries", "allowed_recipients", "ai_calls", "events", "failure_drills"]) {
+      await refuses(as(null, `select * from ${t}`), /permission denied/)
+    }
+  })
+  it("blocks signed-in people from changing anything or calling the functions", async () => {
+    const id = await draft()
+    await refuses(as(sales, `update proposals set status='approved' where id='${id}'`), /permission denied/)
+    await refuses(as(sales, `update profiles set role='approver'`), /permission denied/)
+    await refuses(as(sales, `insert into allowed_recipients values ('a@b.co','${sales}')`), /permission denied/)
+    await refuses(as(sales, `select decide_proposal('${boss}','${id}',1,'approved','')`), /permission denied/)
+    await refuses(as(sales, `select client_page('x')`), /permission denied/)
+    await refuses(as(sales, `select private.snapshot('${id}')`), /permission denied/)
+  })
+  it("leaves no public function open to browsers", async () => {
+    const { rows } = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public' and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute'))`)
+    expect(rows).toEqual([])
+  })
+})
+
+describe("writing", () => {
+  it("keeps other sections untouched when one is regenerated, and restores old text", async () => {
+    const id = await draft()
+    const before = (await db.query("select section, content, version from current_sections where proposal_id=$1 and section<>'timeline' order by section", [id])).rows
+    const run = await call("begin_run", sales, id, "timeline")
+    await call("save_run", sales, id, run, { timeline: "new" }, "shorter")
+    const after = (await db.query("select section, content, version from current_sections where proposal_id=$1 and section<>'timeline' order by section", [id])).rows
+    expect(after).toEqual(before)
+    expect((await row("select content, version from current_sections where proposal_id=$1 and section='timeline'", id))).toEqual({ content: "new", version: 2 })
+    await call("restore_section", sales, id, "timeline", 2, 1)
+    expect((await row("select content, version from current_sections where proposal_id=$1 and section='timeline'", id))).toEqual({ content: "d", version: 3 })
+  })
+  it("refuses a rewrite that returns the wrong section", async () => {
+    const id = await draft()
+    const run = await call("begin_run", sales, id, "timeline")
+    await refuses(call("save_run", sales, id, run, { pricing: "x" }, null), /different section/)
+    await refuses(call("save_run", sales, id, run, { timeline: "x", pricing: "y" }, null), /different section/)
+  })
+  it("allows one run at a time, and drops text from a replaced run", async () => {
+    const id = await call("create_proposal", sales, intake)
+    const first = await call("begin_run", sales, id, "draft")
+    await refuses(call("begin_run", sales, id, "draft"), /Claude is writing/)
+    await refuses(call("update_intake", sales, id, { ...intake, company_name: "X" }, 1), /Claude is writing/)
+    await db.query("update proposals set run_started_at = now() - interval '5 minutes' where id=$1", [id])
+    await call("begin_run", sales, id, "draft")
+    await refuses(call("save_run", sales, id, first, SIX, null), /replaced by a newer one/)
+  })
+  it("keeps inputs and sections when a run fails", async () => {
+    const id = await draft()
+    const run = await call("begin_run", sales, id, "draft")
+    await call("fail_run", sales, id, run, "claude", "Claude is busy", "529")
+    const p = await row("select status, run_id, last_error from proposals where id=$1", id)
+    expect(p.run_id).toBeNull()
+    expect(p.last_error.message).toBe("Claude is busy")
+    expect((await row("select count(*)::int n from current_sections where proposal_id=$1", id)).n).toBe(6)
+    expect((await row("select level from events where type='claude.failed'")).level).toBe("error")
+  })
+  it("needs the basics before Claude starts, and stops at the daily limits", async () => {
+    const id = await call("create_proposal", sales, { ...intake, client_needs_summary: " " })
+    await refuses(call("begin_run", sales, id, "draft"), /summary of their needs/)
+    const ok = await call("create_proposal", sales, intake)
+    await db.query("insert into ai_calls(actor_id,purpose,model,ok) select $1,'draft','m',true from generate_series(1,60)", [sales])
+    await refuses(call("begin_run", sales, ok, "draft"), /limit of 60/)
+    await db.query("truncate ai_calls")
+    await db.query("insert into ai_calls(actor_id,purpose,model,ok,cost_usd) values ($1,'draft','m',true,5)", [other])
+    await refuses(call("begin_run", sales, ok, "draft"), /daily Claude limit/)
+  })
+  it("refuses an edit made over someone else's newer version", async () => {
+    const id = await draft()
+    await call("edit_section", sales, id, "pricing", 1, "mine")
+    await refuses(call("edit_section", sales, id, "pricing", 1, "stale tab"), /changed since you opened it/)
+    await refuses(call("update_intake", sales, id, { ...intake, company_name: "X" }, 1), /another tab/)
+  })
+  it("marks sections as out of date when the inputs change", async () => {
+    const id = await draft()
+    const h = async () => (await row("select p.inputs_hash = c.inputs_hash as same from proposals p join current_sections c on c.proposal_id=p.id where p.id=$1 and section='pricing'", id)).same
+    expect(await h()).toBe(true)
+    await call("update_intake", sales, id, { ...intake, estimated_pricing: "₦1" }, await rev(id))
+    expect(await h()).toBe(false)
+    const m = crypto.randomUUID()
+    await call("update_intake", sales, id, intake, await rev(id))
+    expect(await h()).toBe(true)
+    await call("add_material", sales, id, m, "paste", "Notes", null, "some notes", null)
+    expect(await h()).toBe(false)
+    await refuses(call("add_material", sales, id, crypto.randomUUID(), "paste", "Big", null, "x".repeat(60000), null), /limit is 60,000/)
+  })
+})
+
+describe("approval", () => {
+  it("lists what is still to confirm and blocks approval", async () => {
+    const id = await draft({ ...intake, estimated_pricing: "", proposed_timeline: "  " })
+    await refuses(submit(id), /Still to confirm: timeline, pricing/)
+  })
+  it("locks the text while it is being reviewed", async () => {
+    const id = await draft()
+    await submit(id)
+    await refuses(call("edit_section", sales, id, "pricing", 1, "x"), /with the approver/)
+    await refuses(call("update_intake", sales, id, { ...intake, estimated_pricing: "₦1" }, await rev(id)), /with the approver/)
+    await call("withdraw_proposal", sales, id)
+    await call("edit_section", sales, id, "pricing", 1, "x")
+  })
+  it("refuses a salesperson, and an approver on their own proposal", async () => {
+    const id = await draft()
+    await submit(id)
+    await refuses(decide(id, "approved", "", sales), /Only an approver/)
+    await db.query("update profiles set role='approver' where id=$1", [sales])
+    await refuses(decide(id, "approved", "", sales), /cannot approve your own/)
+    await db.query("update profiles set role='salesperson' where id=$1", [sales])
+  })
+  it("counts the first decision when two approvers act", async () => {
+    const id = await draft()
+    await submit(id)
+    const r = await rev(id)
+    await call("decide_proposal", boss, id, r, "approved", "")
+    await refuses(call("decide_proposal", boss2, id, r, "changes_requested", "no"), /boss already approved/)
+    await refuses(call("withdraw_proposal", sales, id), /already decided/)
+  })
+  it("needs a comment to ask for changes, and returns it to draft", async () => {
+    const id = await draft()
+    await submit(id)
+    await refuses(decide(id, "changes_requested", " "), /what needs to change/)
+    await decide(id, "changes_requested", "Shorter please")
+    expect((await row("select status from proposals where id=$1", id)).status).toBe("draft")
+  })
+  it("needs the approval again after any edit", async () => {
+    const { id, delivery } = await approved()
+    await allow()
+    await refuses(call("edit_section", sales, id, "pricing", 1, "x"), /Edit proposal first/)
+    await call("reopen_proposal", sales, id)
+    expect((await call("begin_send", sales, id, delivery, false)).code).toBe("not_approved")
+  })
+})
+
+describe("sending", () => {
+  it("refuses without approval, off the list, or without a PDF, and logs each refusal", async () => {
+    const id = await draft()
+    expect((await call("begin_send", sales, id, crypto.randomUUID(), false)).code).toBe("not_approved")
+    const a = await approved()
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("recipient")
+    await allow()
+    await db.query("update deliveries set pdf_path=null where id=$1", [a.delivery])
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("pdf")
+    expect((await row("select count(*)::int n from events where type='email.refused' and level='error'")).n).toBe(3)
+    expect((await row("select status from proposals where id=$1", a.id)).status).toBe("approved")
+  })
+  it("matches addresses whatever the capitals or spaces", async () => {
+    await call("add_recipient", boss, "  AMARA@example.COM ")
+    const a = await approved()
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).ok).toBe(true)
+  })
+  it("refuses an address removed after approval", async () => {
+    await allow()
+    const a = await approved()
+    await call("remove_recipient", boss, "amara@example.com")
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("recipient")
+  })
+  it("refuses if the content no longer matches what was approved", async () => {
+    await allow()
+    const a = await approved()
+    await db.query("update proposals set intake = intake || '{\"estimated_pricing\":\"₦1\"}' where id=$1", [a.id])
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("changed")
+  })
+  it("blocks a second send while one is running, and keeps the key if the result is unknown", async () => {
+    await allow()
+    const a = await approved()
+    const one = await call("begin_send", sales, a.id, a.delivery, false)
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("in_progress")
+    await db.query("update deliveries set last_attempt_at = now() - interval '1 minute' where id=$1", [a.delivery])
+    const two = await call("begin_send", sales, a.id, a.delivery, false)
+    expect(two.key).toBe(one.key)
+    await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("already_sent")
+  })
+  it("uses a new key after a definite refusal", async () => {
+    await allow()
+    const a = await approved()
+    const one = await call("begin_send", sales, a.id, a.delivery, false)
+    await call("finish_send", sales, a.delivery, "rejected", null, "Refused", "422")
+    expect((await row("select status from proposals where id=$1", a.id)).status).toBe("delivery_failed")
+    const two = await call("begin_send", sales, a.id, a.delivery, false)
+    expect(two.ok).toBe(true)
+    expect(two.key).not.toBe(one.key)
+  })
+  it("asks for a manual check when an unknown send is older than Resend remembers", async () => {
+    await allow()
+    const a = await approved()
+    const one = await call("begin_send", sales, a.id, a.delivery, false)
+    await db.query("update deliveries set first_attempt_at = now() - interval '2 days', last_attempt_at = now() - interval '2 days' where id=$1", [a.delivery])
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("check_resend")
+    const forced = await call("begin_send", sales, a.id, a.delivery, true)
+    expect(forced.key).not.toBe(one.key)
+  })
+  it("will not let anyone edit while an email may be on its way", async () => {
+    await allow()
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery, false)
+    await refuses(call("reopen_proposal", sales, a.id), /may already be on its way/)
+  })
+  it("stops at 25 emails a day", async () => {
+    await allow()
+    const a = await approved()
+    await db.query("insert into events(type,summary) select 'email.attempt','x' from generate_series(1,25)")
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("limit")
+  })
+  it("records a bounce once, even if Resend reports it twice", async () => {
+    await allow()
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery, false)
+    expect(await call("record_email_event", "re_9", "bounced", "wh_1", "No such user")).toBe("unknown")
+    await call("finish_send", sales, a.delivery, "sent", "re_9", null, null)
+    expect(await call("record_email_event", "re_9", "bounced", "wh_1", "No such user")).toBe("recorded")
+    expect(await call("record_email_event", "re_9", "bounced", "wh_1", "No such user")).toBe("repeat")
+    expect((await row("select count(*)::int n from events where type='email.bounced'")).n).toBe(1)
+    expect((await row("select status from proposals where id=$1", a.id)).status).toBe("delivery_failed")
+  })
+})
+
+describe("the client link", () => {
+  it("works only after a send, only while it is on, and keeps showing the approved version", async () => {
+    await allow()
+    const a = await approved()
+    const { token } = await row("select token from deliveries where id=$1", a.delivery)
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(await call("client_page", token)).toBeNull()
+    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
+    expect((await call("client_page", token)).content.sections.pricing).toBe("e")
+    await call("reopen_proposal", sales, a.id)
+    await call("edit_section", sales, a.id, "pricing", 1, "changed later")
+    expect((await call("client_page", token)).content.sections.pricing).toBe("e")
+    await refuses(call("set_link", other, a.delivery, false), /someone else/)
+    await call("set_link", boss, a.delivery, false)
+    expect(await call("client_page", token)).toBeNull()
+  })
+})
+
+describe("settings", () => {
+  it("is for approvers, checks addresses and refuses duplicates", async () => {
+    await refuses(call("add_recipient", sales, "a@b.co"), /Only an approver/)
+    await refuses(call("add_recipient", boss, "not an email"), /full email address/)
+    await allow()
+    await refuses(allow(), /already on the list/)
+    await refuses(call("set_drill", sales, "email", true), /Only an approver/)
+    await call("set_drill", boss, "email", true)
+    expect(await call("take_drill", "email")).toBe(true)
+    expect(await call("take_drill", "email")).toBe(false)
+  })
+})

@@ -1,0 +1,121 @@
+"use client"
+
+import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CopyIcon, ExternalLinkIcon, SendIcon } from "lucide-react"
+import Link from "next/link"
+import { useEffect, useState } from "react"
+import { toast } from "sonner"
+import { retryPdf, sendToClient, setClientLink } from "@/app/actions"
+import { Confirm } from "@/components/confirm"
+import { Ago } from "@/components/time"
+import { useAction } from "@/components/use-action"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import type { Delivery, Status } from "@/lib/types"
+import { cn } from "@/lib/utils"
+
+type Props = {
+  id: string; status: Status; mine: boolean; approver: boolean; approvedBy: string | null
+  delivery: Delivery | null; to: string; allowed: boolean; missing: string[]; seen: string | null; link: string | null
+}
+
+function Check({ ok, children }: { ok: boolean | null; children: React.ReactNode }) {
+  const Icon = ok === null ? CircleDashedIcon : ok ? CircleCheckIcon : CircleAlertIcon
+  return (
+    <li className="flex gap-2.5"><Icon className={cn("mt-0.5 size-4 shrink-0", ok === null ? "text-muted-foreground" : ok ? "text-success" : "text-destructive")} aria-hidden />
+      <div className="min-w-0 [overflow-wrap:anywhere]"><span className="sr-only">{ok === null ? "Not done: " : ok ? "Done: " : "Problem: "}</span>{children}</div></li>
+  )
+}
+
+export function SendPanel(p: Props) {
+  const { busy, error, run } = useAction()
+  const d = p.delivery
+  const live = p.status !== "draft" && p.status !== "in_review" && d
+  const sent = p.status === "sent"
+  const unfinished = p.status === "sending"
+  const unknown = d?.outcome === "unknown"
+
+  // A send blocks a second one for 45 seconds. After that the page offers to finish it.
+  const [now, setNow] = useState(0)
+  const settled = !unfinished || !d?.last_attempt_at || Date.parse(d.last_attempt_at) + 46_000 <= now
+  useEffect(() => {
+    setNow(Date.now())
+    if (settled) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [settled])
+
+  const tooOld = unknown && d?.first_attempt_at && now - Date.parse(d.first_attempt_at) > 23 * 3600_000
+  const ready = Boolean(live && p.mine && !sent && p.allowed && d.pdf_path && p.missing.length === 0 && settled)
+  const label = unfinished || unknown ? "Finish sending" : p.status === "delivery_failed" ? "Send again" : "Send to client"
+  const send = (force: boolean) => (close: () => void) =>
+    run(() => sendToClient(p.id, d!.id, p.seen!, force), { success: `Sent to ${p.to}`, quiet: true, then: close, failed: close })
+
+  return (
+    <div className="grid content-start gap-6">
+      {sent && d && (
+        <Alert><CircleCheckIcon className="text-success" /><AlertTitle>Sent to {d.to_email}</AlertTitle>
+          <AlertDescription><p><Ago at={d.sent_at!} />. {d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : "Waiting for confirmation that it was delivered."}</p></AlertDescription></Alert>
+      )}
+      {(error || p.status === "delivery_failed" || unfinished) && !sent && (
+        <Alert variant="destructive"><CircleAlertIcon />
+          <AlertTitle>{unfinished ? "This send is unfinished" : p.status === "delivery_failed" ? (d?.outcome === "bounced" ? "The client did not get the email" : "The email was not sent") : "Not sent"}</AlertTitle>
+          <AlertDescription>
+            <p>{error ?? d?.error ?? (unfinished ? "The app stopped before it could save the result." : "Open Activity for the reason.")}</p>
+            {(unfinished || unknown) && !tooOld && !error && <p>Finishing it is safe. If the email already went out, Resend will not send it twice.</p>}
+            {d?.outcome === "bounced" && <p>Check the address with the client. To change it, choose Edit proposal; the new version needs approval.</p>}
+          </AlertDescription></Alert>
+      )}
+
+      <section aria-labelledby="checks">
+        <h2 id="checks" className="mb-3 font-semibold">Before it goes out</h2>
+        <ul className="grid gap-2.5 text-sm">
+          <Check ok={live ? true : null}>{live ? `Approved by ${p.approvedBy ?? "an approver"}` : p.status === "in_review" ? "Waiting for approval" : "Needs approval first"}</Check>
+          <Check ok={p.allowed}>
+            {p.allowed ? `${p.to} is on the allowed list` : <>{p.to} is not on the allowed list. {p.approver ? <Link href="/settings" className="underline underline-offset-4">Add it in Settings</Link> : "Ask an approver to add it in Settings."}</>}
+          </Check>
+          <Check ok={live ? (d.pdf_path ? true : d.pdf_error ? false : null) : null}>
+            {!live ? "The PDF is made on approval" : d.pdf_path ? <>PDF ready. <a href={`/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open it</a></>
+              : <>{d.pdf_error ? "The PDF could not be created. " : "The PDF is not ready. "}
+                <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy} onClick={() => run(() => retryPdf(p.id), { success: "PDF created" })}>{busy && <Spinner />}Create the PDF again</Button></>}
+          </Check>
+          <Check ok={p.missing.length === 0}>{p.missing.length ? `The email is missing: ${p.missing.join(", ")}` : "Every detail in the email is filled in"}</Check>
+        </ul>
+      </section>
+
+      {p.mine && !sent && (
+        <div className="grid gap-2">
+          {tooOld ? (
+            <Confirm busy={busy} title="Did you check in Resend?" action="It did not go out, send it" disabled={!p.seen}
+              description={`The earlier attempt is more than 23 hours old, so sending again could give ${p.to} the email twice. Look for it in Resend first.`}
+              trigger={<Button className="justify-self-start" disabled={busy || !ready}><SendIcon />Send again</Button>} onConfirm={send(true)} />
+          ) : (
+            <Confirm busy={busy} title={`${label === "Finish sending" ? "Finish sending" : "Send"} to ${p.to}?`} action={label} disabled={!p.seen}
+              description="The client gets the email exactly as shown here, with the private link and the PDF. This cannot be undone."
+              trigger={<Button className="justify-self-start" disabled={busy || !ready}>{busy ? <Spinner /> : <SendIcon />}{label}</Button>} onConfirm={send(false)} />
+          )}
+          {unfinished && !settled && <p className="text-muted-foreground text-xs">You can finish this in under a minute.</p>}
+        </div>
+      )}
+
+      {live && p.link && (
+        <section aria-labelledby="client-link" className="grid gap-3 border-t pt-6">
+          <h2 id="client-link" className="font-semibold">Client link</h2>
+          <p className="text-muted-foreground text-sm">
+            {!d.link_enabled ? "The link is off. Anyone who opens it sees that the proposal is not available."
+              : d.first_attempt_at ? "Anyone with this link can read the approved version. Search engines are told to skip it."
+              : "The link starts working when you send the email."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {d.link_enabled && d.first_attempt_at && <Button asChild size="sm" variant="outline"><a href={p.link} target="_blank" rel="noreferrer"><ExternalLinkIcon />Open</a></Button>}
+            {d.link_enabled && d.first_attempt_at && <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(p.link!).then(() => toast.success("Link copied"), () => toast.error("Your browser blocked copying. Open the link instead."))}><CopyIcon />Copy</Button>}
+            {(p.mine || p.approver) && d.first_attempt_at && (d.link_enabled ? (
+              <Confirm busy={busy} title="Turn off the client link?" action="Turn off" description="The client will no longer be able to open the proposal online. They keep the PDF from the email. You can turn it back on."
+                trigger={<Button size="sm" variant="ghost">Turn off</Button>} onConfirm={(close) => run(() => setClientLink(d.id, false), { success: "Link turned off", then: close })} />
+            ) : <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setClientLink(d.id, true), { success: "Link turned on" })}>Turn on</Button>)}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}

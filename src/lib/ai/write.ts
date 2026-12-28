@@ -1,0 +1,61 @@
+import "server-only"
+import { z } from "zod"
+import { cleanText, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
+import type { InputCheck, Intake, Material, Sections } from "@/lib/types"
+import { askClaude, CHECKER, ClaudeError, WRITER } from "./client"
+import { checkPrompt, draftPrompt, sectionPrompt } from "./prompts"
+
+type Who = { actor: string; proposal: string }
+type Given = { intake: Intake; materials: Pick<Material, "name" | "content">[] }
+
+const tidy = (s: string) => cleanText(s).replace(/\s*—\s*/g, ", ")
+
+/** The answer format is fixed, but its content is still checked before it is saved. */
+function readSections(raw: unknown, keys: readonly SectionKey[]): Sections {
+  const parsed = z.object(Object.fromEntries(keys.map((k) => [k, z.string()]))).safeParse(raw)
+  if (!parsed.success) throw new ClaudeError("Claude's answer was missing a section, so nothing was saved. Try again.", parsed.error.message)
+  const out: Sections = {}
+  for (const key of keys) {
+    const value = tidy((parsed.data as Record<string, string>)[key])
+    if (value.length < 20) throw new ClaudeError("Claude left a section empty, so nothing was saved. Try again.", `short section: ${key}`)
+    if (value.length > 12_000) throw new ClaudeError("Claude's answer was far too long, so nothing was saved. Try again.", `long section: ${key}`)
+    out[key] = value
+  }
+  return out
+}
+
+export async function writeDraft(who: Who, given: Given): Promise<Sections> {
+  const raw = await askClaude({ ...who, ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000 })
+  return readSections(raw, SECTION_KEYS)
+}
+
+export async function rewriteSection(
+  who: Who, given: Given & { sections: Sections; section: SectionKey; instruction: string }
+): Promise<Sections> {
+  const raw = await askClaude({ ...who, ...sectionPrompt(given), purpose: `section:${given.section}`, model: WRITER, maxTokens: 6_000 })
+  return readSections(raw, [given.section])
+}
+
+const checkShape = z.object({
+  enough_detail: z.boolean(),
+  questions: z.array(z.object({ field: z.string(), question: z.string() })),
+  conflicts: z.array(z.object({ topic: z.string(), form_says: z.string(), material_says: z.string() })),
+  instructions_in_material: z.boolean(),
+})
+
+export async function checkInputs(who: Who, given: Given): Promise<Omit<InputCheck, "inputs_hash" | "at">> {
+  const raw = await askClaude({ ...who, ...checkPrompt(given), purpose: "input_check", model: CHECKER, maxTokens: 1_500 })
+  const parsed = checkShape.safeParse(raw)
+  if (!parsed.success) throw new ClaudeError("The input check gave an unusable answer.", parsed.error.message)
+  const c = parsed.data
+  return {
+    enough_detail: c.enough_detail,
+    questions: c.questions.slice(0, 5).map((q) => ({ field: q.field, question: tidy(q.question).slice(0, 300) })),
+    conflicts: given.materials.length
+      ? c.conflicts.slice(0, 5).map((x) => ({
+          topic: tidy(x.topic).slice(0, 80), form_says: tidy(x.form_says).slice(0, 200), material_says: tidy(x.material_says).slice(0, 200),
+        }))
+      : [],
+    instructions_in_material: given.materials.length > 0 && c.instructions_in_material,
+  }
+}

@@ -1,0 +1,80 @@
+import { z } from "zod"
+
+/** The 11 intake fields from Koya's form, in order. `gap` names what is missing in the proposal. */
+export const FIELDS = [
+  { key: "client_name", label: "Client name", max: 120, hint: "The person who will receive the proposal." },
+  { key: "client_email", label: "Client email", max: 254, hint: "The proposal is sent here after approval." },
+  { key: "company_name", label: "Company", max: 160, hint: "" },
+  { key: "date_of_call", label: "Date of call", max: 10, hint: "" },
+  { key: "salesperson_name", label: "Salesperson", max: 120, hint: "Shown on the proposal and in the email." },
+  { key: "client_needs_summary", label: "What the client needs", max: 4000, hint: "The problem they want solved, in their words where you can." },
+  { key: "project_scope", label: "Project scope", max: 4000, hint: "What will be built or delivered, and what is left out." },
+  { key: "goals_and_objectives", label: "Goals", max: 3000, hint: "What the client wants to be true afterwards." },
+  { key: "recommended_services", label: "Services or deliverables", max: 3000, hint: "One per line works well." },
+  { key: "proposed_timeline", label: "Timeline", max: 600, hint: "Printed exactly as you type it." },
+  { key: "estimated_pricing", label: "Price", max: 600, hint: "Printed exactly as you type it, with the currency." },
+] as const
+
+export type FieldKey = (typeof FIELDS)[number]["key"]
+export const FIELD_LABEL = Object.fromEntries(FIELDS.map((f) => [f.key, f.label])) as Record<FieldKey, string>
+
+/** Claude cannot start without these. The rest can be marked "To confirm" in the draft. */
+export const NEEDED_TO_WRITE: FieldKey[] = ["client_name", "client_email", "company_name", "client_needs_summary"]
+
+export const SECTIONS = [
+  { key: "introduction", title: "Introduction" },
+  { key: "proposed_solution", title: "Proposed solution" },
+  { key: "deliverables", title: "Deliverables" },
+  { key: "timeline", title: "Timeline" },
+  { key: "pricing", title: "Pricing" },
+  { key: "next_steps", title: "Next steps" },
+] as const
+
+export type SectionKey = (typeof SECTIONS)[number]["key"]
+export const SECTION_KEYS = SECTIONS.map((s) => s.key) as SectionKey[]
+export const SECTION_TITLE = Object.fromEntries(SECTIONS.map((s) => [s.key, s.title])) as Record<SectionKey, string>
+
+/** Which missing field leaves a gap in which section. */
+export const SECTION_NEEDS: Partial<Record<SectionKey, FieldKey[]>> = {
+  introduction: ["goals_and_objectives"],
+  proposed_solution: ["project_scope"],
+  deliverables: ["recommended_services"],
+  timeline: ["proposed_timeline"],
+  pricing: ["estimated_pricing"],
+}
+
+/** Postgres cannot store the NUL character, and pasted text sometimes carries it. */
+export const cleanText = (s: string) =>
+  s.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim()
+
+const text = (max: number, label: string) =>
+  z.string().transform(cleanText).pipe(z.string().max(max, `${label} can be up to ${max.toLocaleString("en")} characters.`))
+
+const oneLine = (max: number, label: string) =>
+  z.string().transform((s) => cleanText(s).replace(/\s+/g, " "))
+    .pipe(z.string().max(max, `${label} can be up to ${max} characters.`))
+
+const byKey = Object.fromEntries(FIELDS.map((f) => [f.key, f])) as Record<FieldKey, (typeof FIELDS)[number]>
+const line = (k: FieldKey) => oneLine(byKey[k].max, byKey[k].label)
+const area = (k: FieldKey) => text(byKey[k].max, byKey[k].label)
+
+/** Client name, email and company are required to save. Everything else can wait. */
+export const intakeSchema = z.object({
+  client_name: line("client_name").pipe(z.string().min(1, "Enter the client's name.")),
+  client_email: line("client_email").pipe(
+    z.string().min(1, "Enter the client's email.").regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, "Enter a full email address, such as ada@example.com.")
+  ),
+  company_name: line("company_name").pipe(z.string().min(1, "Enter the company name.")),
+  date_of_call: line("date_of_call").pipe(z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Choose a date.")),
+  salesperson_name: line("salesperson_name"),
+  client_needs_summary: area("client_needs_summary"),
+  project_scope: area("project_scope"),
+  goals_and_objectives: area("goals_and_objectives"),
+  recommended_services: area("recommended_services"),
+  proposed_timeline: area("proposed_timeline"),
+  estimated_pricing: area("estimated_pricing"),
+})
+
+export const EMPTY_INTAKE = Object.fromEntries(FIELDS.map((f) => [f.key, ""])) as Record<FieldKey, string>
+
+export const isBlank = (v: string | undefined | null) => !v || v.trim() === ""

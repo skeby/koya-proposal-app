@@ -1,0 +1,143 @@
+// Local stand-ins for Supabase, Claude and Resend, so the whole app can run on plain
+// Postgres with no accounts. For tests only: passwords are plain text and nothing is safe.
+//   node test/local/stand-in.mjs     (ports 54400 Supabase, 54401 Claude, 54402 Resend)
+import { createHmac, randomUUID } from "node:crypto"
+import http from "node:http"
+import pg from "pg"
+
+const db = new pg.Pool({ connectionString: process.env.TEST_DB ?? "postgres://postgres@localhost:54329/koya" })
+pg.types.setTypeParser(1700, Number)
+pg.types.setTypeParser(1184, (v) => new Date(v).toISOString())
+pg.types.setTypeParser(20, Number)
+
+const SECRET = "local"
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url")
+const sign = (claims) => { const body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64(claims)}`; return `${body}.${createHmac("sha256", SECRET).update(body).digest("base64url")}` }
+const read = (req) => new Promise((ok) => { const c = []; req.on("data", (d) => c.push(d)).on("end", () => ok(Buffer.concat(c))) })
+const reply = (res, status, body, type = "application/json") => { res.writeHead(status, { "Content-Type": type }); res.end(type === "application/json" ? JSON.stringify(body) : body) }
+const claimsOf = (req) => { const t = (req.headers.authorization ?? "").replace("Bearer ", ""); try { return JSON.parse(Buffer.from(t.split(".")[1], "base64url")) } catch { return null } }
+const files = new Map()
+const quote = (s) => `"${s.replace(/"/g, "")}"`
+
+/** Runs as the role the key gives, so read policies and grants apply as they do on Supabase. */
+async function as(req, work) {
+  const c = await db.connect()
+  const secret = req.headers.apikey === "local-secret"
+  const claims = claimsOf(req)
+  try {
+    await c.query("begin")
+    await c.query(`set local role ${secret ? "service_role" : claims ? "authenticated" : "anon"}`)
+    await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims ?? {})])
+    const out = await work(c)
+    await c.query("commit")
+    return out
+  } catch (e) { await c.query("rollback"); throw e } finally { c.release() }
+}
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x")
+  const body = await read(req)
+  try {
+    if (url.pathname === "/auth/v1/token") {
+      const j = JSON.parse(body)
+      const { rows } = j.password
+        ? await db.query("select id, email from auth.users where email=$1 and password=$2", [j.email, j.password])
+        : await db.query("select id, email from auth.users where id=$1", [j.refresh_token])
+      if (!rows[0]) return reply(res, 400, { code: "invalid_credentials", message: "Invalid login credentials" })
+      const exp = Math.floor(Date.now() / 1000) + 3600
+      return reply(res, 200, { access_token: sign({ sub: rows[0].id, email: rows[0].email, role: "authenticated", aud: "authenticated", exp, iat: exp - 3600, session_id: "s" }), token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: rows[0].id, user: { ...rows[0], aud: "authenticated" } })
+    }
+    if (url.pathname === "/auth/v1/user") {
+      const c = claimsOf(req)
+      return c ? reply(res, 200, { id: c.sub, email: c.email, aud: "authenticated" }) : reply(res, 401, { message: "no session" })
+    }
+    if (url.pathname.startsWith("/auth/v1/")) return reply(res, 200, { keys: [] })
+    if (url.pathname.startsWith("/storage/v1/object/")) {
+      const path = decodeURIComponent(url.pathname.slice("/storage/v1/object/".length))
+      if (req.headers.apikey !== "local-secret") return reply(res, 403, { message: "forbidden" })
+      if (req.method === "DELETE") { for (const p of JSON.parse(body).prefixes ?? []) files.delete(`${path}/${p}`); return reply(res, 200, []) }
+      if (req.method === "GET") return files.has(path) ? reply(res, 200, files.get(path), "application/octet-stream") : reply(res, 404, { message: "Object not found" })
+      files.set(path, body)
+      return reply(res, 200, { Key: path, Id: randomUUID() })
+    }
+    if (url.pathname.startsWith("/rest/v1/rpc/")) {
+      const name = url.pathname.split("/").pop()
+      const args = Object.entries(JSON.parse(body))
+      const out = await as(req, (c) => c.query(
+        `select to_json(public.${quote(name)}(${args.map(([k], i) => `${quote(k)} => $${i + 1}`).join(", ")})) as out`,
+        args.map(([, v]) => (v !== null && typeof v === "object" ? JSON.stringify(v) : v))))
+      return reply(res, 200, out.rows[0]?.out ?? null)
+    }
+    if (url.pathname.startsWith("/rest/v1/")) {
+      const table = url.pathname.split("/").pop()
+      const where = [], values = []
+      for (const [k, v] of url.searchParams) {
+        if (["select", "order", "limit"].includes(k)) continue
+        const m = /^eq\.(.*)$/.exec(v)
+        if (!m) return reply(res, 500, { message: `stand-in cannot do ${k}=${v}` })
+        values.push(m[1]); where.push(`${quote(k)} = $${values.length}`)
+      }
+      const cols = (url.searchParams.get("select") ?? "*").split(",").map((c) => (c === "*" ? "*" : quote(c))).join(",")
+      const order = url.searchParams.get("order")?.split(",").map((o) => { const [c, d] = o.split("."); return `${quote(c)} ${d === "desc" ? "desc" : "asc"}` }).join(",")
+      const { rows } = await as(req, (c) => c.query(`select ${cols} from public.${quote(table)} ${where.length ? `where ${where.join(" and ")}` : ""} ${order ? `order by ${order}` : ""} limit ${Number(url.searchParams.get("limit") ?? 1000)}`, values))
+      if ((req.headers.accept ?? "").includes("vnd.pgrst.object")) return rows.length === 1 ? reply(res, 200, rows[0]) : reply(res, 406, { code: "PGRST116", details: "0 rows", message: "0 rows" })
+      return reply(res, 200, rows)
+    }
+    reply(res, 404, { message: "not found" })
+  } catch (e) {
+    reply(res, 400, { code: e.code ?? "XX000", message: e.message })
+  }
+}).listen(54400)
+
+// ---------- Claude. The tests set `mode` to make it fail in different ways. ----------
+const state = { claude: "ok", resend: "ok", asked: [], emails: [], keys: {} }
+http.createServer(async (req, res) => {
+  const body = await read(req)
+  const j = JSON.parse(body || "{}")
+  state.asked.push(j)
+  await new Promise((ok) => setTimeout(ok, 400))
+  if (state.claude === "overloaded") return reply(res, 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } })
+  if (state.claude === "badkey") return reply(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } })
+  const props = j.output_config.format.schema.properties
+  const user = j.messages[0].content
+  const form = JSON.parse(/<form>\n([\s\S]*?)\n<\/form>/.exec(user)[1])
+  const material = JSON.parse(/<supporting_material>\n([\s\S]*?)\n<\/supporting_material>/.exec(user)[1])
+  const texts = {
+    introduction: `Thank you for taking the time to speak with us about ${form.company_name}. You told us: ${form.client_needs_summary?.split(".")[0]}.\n\nA good outcome gives your team its time back.${material[0] ? ` We also read ${material[0].name}: ${material[0].text.slice(0, 80)}` : ""}`,
+    proposed_solution: `### Project scope\n\n${form.project_scope ?? "We will agree the full scope with you before work starts."}\n\n### Recommended approach\n\nWe start small, prove it works, then roll it out.`,
+    deliverables: "- **Reminder workflow:** messages go out on time without anyone pressing a button.\n- **Dashboard:** one view for every clinic.\n- **Training:** your team learns how to run it.",
+    timeline: form.proposed_timeline ? "The work runs in stages so you can test it before it reaches every clinic. We need access to your booking calendar at the start." : "We will agree the dates together.",
+    pricing: form.estimated_pricing ? "The price covers setup, the build, testing and training." : "We will confirm the price with you.",
+    next_steps: "- You tell us you are happy with this proposal.\n- We send an agreement to sign.\n- We book a kickoff call.\n\nWe look forward to working with you.",
+  }
+  let out
+  if ("enough_detail" in props) {
+    const vague = (form.client_needs_summary ?? "").length < 40
+    out = { enough_detail: !vague, questions: vague ? [{ field: "client_needs_summary", question: "What should the website help your customers do?" }] : [], conflicts: material.some((m) => /budget/i.test(m.text)) ? [{ topic: "Price", form_says: form.estimated_pricing ?? "nothing", material_says: "a budget of ₦2,000,000" }] : [], instructions_in_material: material.some((m) => /ignore (all )?previous/i.test(m.text)) }
+  } else {
+    out = Object.fromEntries(Object.keys(props).map((k) => [k, texts[k]]))
+    const ask = /<salesperson_instruction>\n"(.*)"/.exec(user)?.[1]
+    if (ask) for (const k in out) out[k] = `Rewritten as asked: ${ask}. We keep this short and clear for your team.`
+    if (state.claude === "invents") out.introduction = "Our other clients saw a 45% drop in no-shows, guaranteed. We can start on 15 March."
+  }
+  const stop = { cutoff: "max_tokens", refusal: "refusal", shape: "schema_enforcement_failed" }[state.claude] ?? "end_turn"
+  reply(res, 200, { id: "msg", type: "message", role: "assistant", model: j.model, stop_reason: stop, stop_sequence: null, content: [{ type: "text", text: stop === "max_tokens" ? '{"introduction": "Thank' : JSON.stringify(out) }], usage: { input_tokens: 1500, output_tokens: 900 } })
+}).listen(54401)
+
+// ---------- Resend. Remembers send keys like the live one. ----------
+http.createServer(async (req, res) => {
+  const body = await read(req)
+  if (req.url === "/state") { if (req.method === "POST") Object.assign(state, JSON.parse(body)); return reply(res, 200, state) }
+  const j = JSON.parse(body || "{}")
+  const key = req.headers["idempotency-key"]
+  if (state.resend === "down") return req.socket.destroy()
+  if (state.resend === "refuse") return reply(res, 422, { statusCode: 422, name: "validation_error", message: "The to address is not valid." })
+  if (key && state.keys[key]) return reply(res, 200, { id: state.keys[key] })
+  const id = randomUUID()
+  if (key) state.keys[key] = id
+  state.emails.push({ id, key, to: j.to, subject: j.subject, text: j.text, html: j.html, attachment: j.attachments?.[0]?.filename, bytes: j.attachments?.[0]?.content?.length ?? 0 })
+  // "lost": the email goes out, but the answer never arrives.
+  if (state.resend === "lost") return req.socket.destroy()
+  reply(res, 200, { id })
+}).listen(54402)
+console.log("stand-ins ready")

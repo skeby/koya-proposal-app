@@ -1,0 +1,113 @@
+import "server-only"
+import { after } from "next/server"
+import { appUrl, env } from "@/lib/env"
+import { getApprovals, getDelivery, getProposal, people } from "@/lib/data"
+import { emailFingerprint, renderClientEmail, type ClientEmail } from "@/lib/email/render"
+import { sendAlert, sendClientEmail } from "@/lib/email/send"
+import { AppError } from "@/lib/errors"
+import { buildDocument } from "@/lib/proposal/document"
+import { adminClient, rpc } from "@/lib/supabase/admin"
+import type { Approval, Content, Delivery, Proposal } from "@/lib/types"
+
+export const clientLink = (token: string) => `${appUrl()}/p/${token}`
+
+/** Emails whoever runs the app, after the response has gone out. If that fails too, Activity says so. */
+export function alertFailure(proposal: Pick<Proposal, "id" | "company_name">, actor: string | null, step: string, message: string) {
+  after(async () => {
+    const problem = await sendAlert({ company: proposal.company_name, step, message, link: `${appUrl()}/proposals/${proposal.id}` })
+    if (problem) {
+      await rpc("log_note", {
+        p_id: proposal.id, p_actor: actor, p_type: "alert.failed", p_summary: "The alert email about this failure could not be sent",
+        p_detail: { step: "alert", raw: problem.slice(0, 500) }, p_level: "error",
+      }).catch((e) => console.error("[alert log]", e))
+    }
+  })
+}
+
+/** Draws the approved version as a PDF and stores it. Safe to repeat. */
+export async function createPdf(proposal: Proposal, approval: Approval, delivery: Delivery, actor: string): Promise<string | null> {
+  try {
+    if (await rpc<boolean>("take_drill", { p_step: "pdf" })) throw new Error("failure drill")
+    const { renderPdf } = await import("@/lib/pdf/render")
+    const pdf = await renderPdf(buildDocument(approval.content))
+    const path = `${proposal.id}/${delivery.id}.pdf`
+    const { error } = await adminClient().storage.from("proposal-pdfs")
+      .upload(path, pdf, { contentType: "application/pdf", upsert: true })
+    if (error) throw new Error(`storage: ${error.message}`)
+    await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: path, p_error: null })
+    return null
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error)
+    console.error("[pdf]", raw)
+    await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: null, p_error: raw })
+    const message = "The PDF could not be created, so the proposal cannot be sent yet. The approval is kept. Try the PDF again."
+    alertFailure(proposal, actor, "PDF", message)
+    return message
+  }
+}
+
+/** The client email for the approved version, or for the current text before approval. */
+export async function buildClientEmail(proposal: Proposal, content: Content, token: string | null): Promise<ClientEmail> {
+  const owner = (await people())[proposal.owner_id]
+  return renderClientEmail({
+    content,
+    link: token ? clientLink(token) : `${appUrl()}/p/private-link-made-on-approval`,
+    from: process.env.EMAIL_FROM?.trim() || "EMAIL_FROM is not set",
+    replyTo: owner?.email ?? "",
+  })
+}
+
+/** Sends the approved proposal, once. Every refusal and failure is saved with its reason. */
+export async function sendProposal(actor: string, proposalId: string, deliveryId: string, seen: string, force: boolean): Promise<void> {
+  const proposal = await getProposal(proposalId)
+  const [delivery, approvals] = await Promise.all([getDelivery(proposalId), getApprovals(proposalId)])
+  const approval = approvals.find((a) => a.id === delivery?.approval_id)
+
+  // The preview check only applies once there is an approved email to compare with.
+  let email: ClientEmail | null = null
+  if (delivery && approval) {
+    env("EMAIL_FROM")
+    email = await buildClientEmail(proposal, approval.content, delivery.token)
+    if (email.missing.length) throw new AppError(`The email is missing: ${email.missing.join(", ")}. It was not sent.`)
+    if (emailFingerprint(email, delivery.pdf_path) !== seen) {
+      throw new AppError("The email changed since you opened the preview, so it was not sent. Check the new preview, then send.")
+    }
+  }
+
+  const start = await rpc<{ ok: boolean; message?: string; key?: string }>("begin_send", {
+    p_actor: actor, p_id: proposalId, p_delivery: deliveryId, p_force: force,
+  })
+  if (!start.ok || !email || !delivery?.pdf_path) throw new AppError(start.message ?? "This proposal cannot be sent yet.")
+
+  const finish = (outcome: string, id: string | null, message: string | null, raw: string | null) =>
+    rpc("finish_send", { p_actor: actor, p_delivery: delivery.id, p_outcome: outcome, p_resend_id: id, p_error: message, p_raw: raw })
+  const failed = async (outcome: "rejected" | "unknown", message: string, raw: string): Promise<never> => {
+    // If this cannot be saved either, the "unknown" record stays and a retry is still safe.
+    await finish(outcome, null, message, raw).catch((e) => console.error("[finish send]", e))
+    alertFailure(proposal, actor, "Email", message)
+    throw new AppError(message)
+  }
+
+  const file = await adminClient().storage.from("proposal-pdfs").download(delivery.pdf_path)
+  if (file.error || !file.data) {
+    return failed("rejected", "The saved PDF could not be opened, so nothing was sent. Create the PDF again, then retry.", file.error?.message ?? "no file")
+  }
+  if (await rpc<boolean>("take_drill", { p_step: "email" })) {
+    return failed("rejected", "Resend refused the email (failure drill), so nothing was sent. Retry when ready.", "failure drill")
+  }
+
+  const result = await sendClientEmail(email, Buffer.from(await file.data.arrayBuffer()), start.key!)
+  if (result.outcome !== "sent") return failed(result.outcome, result.message, result.raw)
+
+  try {
+    if (await rpc<boolean>("take_drill", { p_step: "logging" })) throw new Error("failure drill")
+    await finish("sent", result.id, null, null)
+  } catch (error) {
+    // The "unknown" record written before sending is still there, so the page shows an
+    // unfinished send, and a retry with the same key logs it without a second email.
+    console.error("[log after send]", error)
+    const message = "The email went out, but saving the record failed. Wait a minute, then choose Finish sending. The client will not get a second email."
+    alertFailure(proposal, actor, "Logging", message)
+    throw new AppError(message)
+  }
+}

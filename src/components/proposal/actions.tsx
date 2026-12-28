@@ -1,0 +1,87 @@
+"use client"
+
+import { PencilIcon, SparklesIcon } from "lucide-react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useEffect } from "react"
+import { generateProposal, reopenProposal, withdrawProposal } from "@/app/actions"
+import { Confirm } from "@/components/confirm"
+import { useAction } from "@/components/use-action"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { runIsLive } from "@/lib/proposal/status"
+import type { Proposal, Role } from "@/lib/types"
+
+export function GenerateButton({ proposal, anyway = false, label = "Generate proposal", variant = "default", confirm }: {
+  proposal: Pick<Proposal, "id">; anyway?: boolean; label?: string; variant?: "default" | "outline"; confirm?: string
+}) {
+  const { busy, run } = useAction()
+  const router = useRouter()
+  const start = (close?: () => void) =>
+    run(() => generateProposal(proposal.id, anyway), { then: () => { close?.(); router.push(`/proposals/${proposal.id}`) }, failed: close })
+  const button = (
+    <Button size="sm" variant={variant} disabled={busy} onClick={confirm ? undefined : () => start()}>
+      {busy ? <Spinner /> : <SparklesIcon />}{busy ? "Claude is writing…" : label}
+    </Button>
+  )
+  return confirm ? <Confirm busy={busy} title={`${label}?`} action={label} description={confirm} trigger={button} onConfirm={start} /> : button
+}
+
+/** Reloads the page's data while Claude is writing in another tab or after a refresh. */
+export function WatchRun() {
+  const router = useRouter()
+  useEffect(() => {
+    const timer = setInterval(() => router.refresh(), 4000)
+    return () => clearInterval(timer)
+  }, [router])
+  return null
+}
+
+export function EditButton({ proposal }: { proposal: Proposal }) {
+  const { busy, run } = useAction()
+  const router = useRouter()
+  const sent = proposal.status === "sent"
+  return (
+    <Confirm busy={busy} title={sent ? "Start a new version?" : "Edit this proposal?"} action={sent ? "Start new version" : "Edit proposal"}
+      description={sent
+        ? "The version already sent stays as it is, and its link keeps working. The new version needs approval before you can send it."
+        : "Editing removes the approval. The proposal goes back to Draft and needs approval again before you can send it."}
+      trigger={<Button size="sm" variant="outline"><PencilIcon />{sent ? "New version" : "Edit proposal"}</Button>}
+      onConfirm={(close) => run(() => reopenProposal(proposal.id), { then: () => { close(); router.push(`/proposals/${proposal.id}`) } })} />
+  )
+}
+
+/** The main action in the navbar, which depends on where the proposal is and who is looking. */
+export function ProposalActions({ proposal, mine, role, written, page, children }: {
+  proposal: Proposal; mine: boolean; role: Role; written: boolean; page: "proposal" | "inputs" | "email" | "activity"; children?: React.ReactNode
+}) {
+  const { busy, run } = useAction()
+  const base = `/proposals/${proposal.id}`
+  if (!mine) {
+    if (role === "approver" && proposal.status === "in_review" && page !== "proposal") {
+      return <Button asChild size="sm"><Link href={base}>Review and decide</Link></Button>
+    }
+    return <>{children}</>
+  }
+  if (runIsLive(proposal)) return <span className="text-muted-foreground flex items-center gap-2 text-sm"><Spinner />Claude is writing<WatchRun /></span>
+
+  switch (proposal.status) {
+    case "draft":
+      if (!written) return <GenerateButton proposal={proposal} />
+      // On the proposal page the editor puts "Send for approval" here, because it knows about unsaved text.
+      return page === "proposal" ? <div id="page-action" className="hidden lg:block" /> : <Button asChild size="sm"><Link href={base}>Open the proposal</Link></Button>
+    case "in_review":
+      return (
+        <Confirm busy={busy} title="Withdraw from approval?" action="Withdraw" description="It goes back to Draft so you can edit it. You will need to send it for approval again."
+          trigger={<Button size="sm" variant="outline">Withdraw</Button>}
+          onConfirm={(close) => run(() => withdrawProposal(proposal.id), { success: "Withdrawn. You can edit it now.", then: close })} />
+      )
+    case "approved":
+      return <><EditButton proposal={proposal} />{page !== "email" && <Button asChild size="sm"><Link href={`${base}/email`}>Check and send</Link></Button>}</>
+    case "sending":
+    case "delivery_failed":
+      return <>{proposal.status === "delivery_failed" && <EditButton proposal={proposal} />}{page !== "email" && <Button asChild size="sm"><Link href={`${base}/email`}>See what failed</Link></Button>}</>
+    case "sent":
+      return <EditButton proposal={proposal} />
+  }
+}

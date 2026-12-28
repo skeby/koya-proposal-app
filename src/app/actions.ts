@@ -1,0 +1,333 @@
+"use server"
+
+import { revalidatePath } from "next/cache"
+import { redirect } from "next/navigation"
+import { z } from "zod"
+import { ClaudeError, drillError } from "@/lib/ai/client"
+import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
+import { actionUser, getMe } from "@/lib/auth"
+import { getApprovals, getDelivery, getMaterials, getProposal, getSections, sectionText } from "@/lib/data"
+import { alertFailure, createPdf, sendProposal } from "@/lib/delivery"
+import { AppError, messageFor, type Result } from "@/lib/errors"
+import { checkedText, MAX_FILE_BYTES, readFileText } from "@/lib/materials"
+import { cleanText, intakeSchema, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
+import { checkSections, countToCheck } from "@/lib/proposal/review"
+import { adminClient, rpc } from "@/lib/supabase/admin"
+import { userClient } from "@/lib/supabase/server"
+
+/** Runs an action and turns any error into a message for the screen. */
+async function attempt<T>(work: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return { ok: true, data: await work() }
+  } catch (error) {
+    return { ok: false, message: messageFor(error) }
+  }
+}
+
+const refresh = () => revalidatePath("/", "layout")
+const sectionKey = z.enum(SECTION_KEYS as [SectionKey, ...SectionKey[]])
+
+function parseIntake(input: unknown) {
+  const parsed = intakeSchema.safeParse(input)
+  if (!parsed.success) throw new AppError(parsed.error.issues[0].message)
+  return parsed.data
+}
+
+// ---------- session ----------
+
+export async function signIn(_: string | null, form: FormData): Promise<string | null> {
+  const email = String(form.get("email") ?? "").trim()
+  const password = String(form.get("password") ?? "")
+  if (!email || !password) return "Enter your email and password."
+  let failed: string | null = null
+  try {
+    const { error } = await (await userClient()).auth.signInWithPassword({ email, password })
+    if (error) {
+      failed = error.status === 429
+        ? "Too many attempts. Wait a minute, then try again."
+        : error.status && error.status < 500 ? "That email and password do not match an account." : "Sign-in is not available right now. Try again in a minute."
+    } else if (!(await getMe())) {
+      await (await userClient()).auth.signOut()
+      failed = "This account has no role yet, so it cannot open anything. Ask whoever runs the app."
+    }
+  } catch (error) {
+    failed = messageFor(error)
+  }
+  if (failed) return failed
+  redirect("/proposals")
+}
+
+export async function signOut() {
+  await (await userClient()).auth.signOut()
+  redirect("/sign-in")
+}
+
+// ---------- inputs ----------
+
+export async function createProposal(input: unknown): Promise<Result<string>> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    const id = await rpc<string>("create_proposal", { p_actor: me.id, p_intake: parseIntake(input) })
+    refresh()
+    return id
+  })
+}
+
+export async function saveInputs(id: string, revision: number, input: unknown): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    await rpc("update_intake", { p_actor: me.id, p_id: id, p_intake: parseIntake(input), p_revision: revision })
+    refresh()
+  })
+}
+
+export async function pasteMaterial(id: string, name: string, text: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    const title = cleanText(name).replace(/\s+/g, " ").slice(0, 120) || "Pasted notes"
+    await rpc("add_material", {
+      p_actor: me.id, p_id: id, p_material: crypto.randomUUID(), p_kind: "paste", p_name: title,
+      p_size: null, p_content: checkedText(text, "the pasted text"), p_path: null,
+    })
+    refresh()
+  })
+}
+
+export async function uploadMaterial(id: string, form: FormData): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    const file = form.get("file")
+    if (!(file instanceof File)) throw new AppError("Choose a file first.")
+    const name = cleanText(file.name).replace(/\s+/g, " ").slice(0, 120) || "File"
+    if (file.size > MAX_FILE_BYTES) throw new AppError(`"${name}" is larger than 4 MB. Paste the part that matters instead.`)
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const content = await readFileText(name, bytes)
+    const material = crypto.randomUUID()
+    const path = `${id}/${material}`
+    // Permission is checked by add_material; the file is removed again if it refuses.
+    await getProposal(id)
+    const store = adminClient().storage.from("materials")
+    const { error } = await store.upload(path, bytes, { contentType: "application/octet-stream" })
+    if (error) throw new AppError(`"${name}" was read, but saving it failed. Try again, or paste the text.`)
+    try {
+      await rpc("add_material", {
+        p_actor: me.id, p_id: id, p_material: material, p_kind: "file", p_name: name,
+        p_size: file.size, p_content: content, p_path: path,
+      })
+    } catch (problem) {
+      await store.remove([path])
+      throw problem
+    }
+    refresh()
+  })
+}
+
+export async function removeMaterial(id: string, material: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    const path = await rpc<string | null>("remove_material", { p_actor: me.id, p_id: id, p_material: material })
+    if (path) await adminClient().storage.from("materials").remove([path])
+    refresh()
+  })
+}
+
+// ---------- writing with Claude ----------
+
+type RunOutcome = "written" | "questions"
+
+/** One run at a time. If it fails, the inputs and existing sections stay as they were. */
+async function claudeRun(
+  id: string, kind: "draft" | SectionKey, instruction: string,
+  work: (run: string, me: { id: string }) => Promise<RunOutcome>
+): Promise<RunOutcome> {
+  const me = await actionUser("salesperson")
+  const run = await rpc<string>("begin_run", { p_actor: me.id, p_id: id, p_kind: kind })
+  try {
+    if (await rpc<boolean>("take_drill", { p_step: "claude" })) throw drillError()
+    return await work(run, me)
+  } catch (error) {
+    if (error instanceof AppError) {
+      await rpc("fail_run", { p_actor: me.id, p_id: id, p_run: run, p_step: "saving", p_error: error.message, p_raw: null }).catch(() => {})
+      throw error
+    }
+    const message = error instanceof ClaudeError ? error.message : "The text could not be saved. Your inputs are safe. Try again."
+    const raw = error instanceof ClaudeError ? error.raw : String(error)
+    await rpc("fail_run", {
+      p_actor: me.id, p_id: id, p_run: run, p_step: error instanceof ClaudeError ? "claude" : "saving", p_error: message, p_raw: raw,
+    }).catch((e) => console.error("[fail_run]", e))
+    alertFailure(await getProposal(id), me.id, "Claude", message)
+    throw new AppError(message)
+  } finally {
+    refresh()
+  }
+}
+
+/** Checks the notes, then writes all six sections. Stops for questions if the notes are too vague. */
+export async function generateProposal(id: string, anyway: boolean): Promise<Result<RunOutcome>> {
+  return attempt(() =>
+    claudeRun(id, "draft", "", async (run, me) => {
+      const [proposal, materials] = await Promise.all([getProposal(id), getMaterials(id)])
+      const who = { actor: me.id, proposal: id }
+      const given = { intake: proposal.intake, materials }
+      try {
+        const check = await checkInputs(who, given)
+        await rpc("save_check", { p_actor: me.id, p_id: id, p_run: run, p_check: check })
+        if (!check.enough_detail && !anyway) {
+          await rpc("pause_run", { p_actor: me.id, p_id: id, p_run: run })
+          return "questions"
+        }
+      } catch (error) {
+        // The check is a help, not a gate. Without it, the draft still goes ahead.
+        if (!(error instanceof ClaudeError)) throw error
+        await rpc("log_note", {
+          p_id: id, p_actor: me.id, p_type: "check.skipped", p_summary: "The input check did not run, so the draft was written without it",
+          p_detail: { step: "input check", raw: error.raw.slice(0, 500) }, p_level: "error",
+        })
+      }
+      const sections = await writeDraft(who, given)
+      await rpc("save_run", { p_actor: me.id, p_id: id, p_run: run, p_sections: sections, p_instruction: null })
+      return "written"
+    })
+  )
+}
+
+export async function regenerateSection(id: string, section: string, instruction: string): Promise<Result<RunOutcome>> {
+  return attempt(() => {
+    const key = sectionKey.parse(section)
+    const ask = cleanText(instruction).slice(0, 1000)
+    return claudeRun(id, key, ask, async (run, me) => {
+      const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
+      if (!sections[key]) throw new AppError("Generate the proposal first.")
+      const text = await rewriteSection(
+        { actor: me.id, proposal: id },
+        { intake: proposal.intake, materials, sections: sectionText(sections), section: key, instruction: ask }
+      )
+      await rpc("save_run", { p_actor: me.id, p_id: id, p_run: run, p_sections: text, p_instruction: ask })
+      return "written"
+    })
+  })
+}
+
+export async function saveSection(id: string, section: string, base: number, content: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    const text = cleanText(content)
+    if (text.length > 12_000) throw new AppError("A section can be up to 12,000 characters.")
+    await rpc("edit_section", { p_actor: me.id, p_id: id, p_section: sectionKey.parse(section), p_base: base, p_content: text })
+    refresh()
+  })
+}
+
+export async function restoreSection(id: string, section: string, base: number, version: number): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    await rpc("restore_section", { p_actor: me.id, p_id: id, p_section: sectionKey.parse(section), p_base: base, p_version: version })
+    refresh()
+  })
+}
+
+// ---------- approval ----------
+
+export async function submitForApproval(id: string, revision: number, checked: number): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
+    const toCheck = countToCheck(checkSections(proposal.intake, materials, sections, proposal.inputs_hash))
+    if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
+    await rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck })
+    refresh()
+  })
+}
+
+export async function withdrawProposal(id: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    await rpc("withdraw_proposal", { p_actor: me.id, p_id: id })
+    refresh()
+  })
+}
+
+export async function decideProposal(id: string, revision: number, decision: "approved" | "changes_requested", comment: string): Promise<Result<string | null>> {
+  return attempt(async () => {
+    const me = await actionUser("approver")
+    await rpc("decide_proposal", {
+      p_actor: me.id, p_id: id, p_revision: revision, p_decision: z.enum(["approved", "changes_requested"]).parse(decision),
+      p_comment: cleanText(comment).slice(0, 2000),
+    })
+    let problem: string | null = null
+    if (decision === "approved") problem = await makePdf(id, me.id)
+    refresh()
+    return problem
+  })
+}
+
+async function makePdf(id: string, actor: string): Promise<string | null> {
+  const [proposal, delivery, approvals] = await Promise.all([getProposal(id), getDelivery(id), getApprovals(id)])
+  const approval = approvals.find((a) => a.id === delivery?.approval_id)
+  if (!delivery || !approval) throw new AppError("There is no approved version to make a PDF from.")
+  return createPdf(proposal, approval, delivery, actor)
+}
+
+export async function retryPdf(id: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser()
+    const problem = await makePdf(id, me.id)
+    refresh()
+    if (problem) throw new AppError(problem)
+  })
+}
+
+export async function reopenProposal(id: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    await rpc("reopen_proposal", { p_actor: me.id, p_id: id })
+    refresh()
+  })
+}
+
+// ---------- delivery ----------
+
+export async function sendToClient(id: string, delivery: string, seen: string, force: boolean): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    try {
+      await sendProposal(me.id, id, delivery, seen, force)
+    } finally {
+      refresh()
+    }
+  })
+}
+
+export async function setClientLink(delivery: string, enabled: boolean): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser()
+    await rpc("set_link", { p_actor: me.id, p_delivery: delivery, p_enabled: enabled })
+    refresh()
+  })
+}
+
+// ---------- settings ----------
+
+export async function addRecipient(email: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("approver")
+    await rpc("add_recipient", { p_actor: me.id, p_email: email })
+    refresh()
+  })
+}
+
+export async function removeRecipient(email: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("approver")
+    await rpc("remove_recipient", { p_actor: me.id, p_email: email })
+    refresh()
+  })
+}
+
+export async function setDrill(step: string, on: boolean): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("approver")
+    await rpc("set_drill", { p_actor: me.id, p_step: z.enum(["claude", "pdf", "email", "logging"]).parse(step), p_on: on })
+    refresh()
+  })
+}

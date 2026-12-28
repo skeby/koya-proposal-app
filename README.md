@@ -1,0 +1,58 @@
+# Koya proposal app
+
+Week 3 project for the Koya AI Automation Developer Program. A salesperson fills in notes from a client call, Claude writes a six-section proposal, a different person approves it, and the app emails it to the client as a private link with a PDF.
+
+Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
+
+## How it works
+
+1. **Inputs.** The salesperson fills in the form and can paste notes or add PDF, Word (.docx) or text files up to 4 MB.
+2. **Check.** Claude Haiku 5.5 looks for gaps, disagreements between the form and the files, and hidden instructions.
+3. **Draft.** Claude Sonnet 5.6 writes the six sections. The app itself prints names, dates, the timeline and the price, exactly as typed.
+4. **Edit.** Each section can be edited, regenerated on its own, or restored from its history. Figures and promises that are not in the inputs are flagged.
+5. **Approve.** An approver reads the proposal and the client email, then approves it or asks for changes. Nobody can approve their own proposal, and any edit removes the approval.
+6. **Send.** The email goes only to addresses an approver has added in Settings. Every step and failure is in the activity log.
+
+If Claude, the PDF, the email or the logging fails, the page says which step failed and what to do next, and the person at `ALERT_EMAIL` gets an email. Approvers can make each step fail once from Settings, to show this.
+
+## Set it up
+
+1. Run `supabase/migrations` in order on a new Supabase project. In Authentication settings, turn off public sign-ups.
+2. Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables.
+3. `pnpm install`, then `pnpm dev`.
+4. In Resend, add a webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`.
+
+### Accounts
+
+Create people in Supabase (Authentication, Add user). A new account can see nothing until it is given a role in the SQL editor:
+
+```sql
+update public.profiles set role = 'salesperson', full_name = 'Tunde Bakare' where email = 'tunde@example.com';
+update public.profiles set role = 'approver', full_name = 'Ngozi Eze' where email = 'ngozi@example.com';
+```
+
+You need at least one of each.
+
+## How access is protected
+
+Signed-in people can only read, and only what the row rules allow: salespeople see their own proposals, approvers see all. Every change goes through a database function that only the server can call, and the function checks the person's role and the proposal's state. Hiding a button is never what protects a rule.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Claude calls | 60 per person and 200 in total a day, or $5 a day |
+| Client emails | 25 a day |
+| Supporting material | 5 pieces, 60,000 characters in total |
+| Files | 4 MB, 100 pages, no scans |
+
+## Tests
+
+```bash
+pnpm typecheck
+pnpm test                       # database rules, text rules and file reading
+python3 test/e2e.py             # the full flow in a browser
+python3 test/webhook.py         # delivery reports from Resend, after e2e.py
+```
+
+`pnpm test` needs Postgres on port 54329. The Python tests need the app running through `test/local/run.sh`, which uses local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).
