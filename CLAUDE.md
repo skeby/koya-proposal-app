@@ -1,0 +1,40 @@
+# Koya proposal app
+
+Week 3 project for the Koya Academy AI Automation Developer Program. A web app that turns a salesperson's call notes into a proposal with Claude, gets it approved by a second person, emails it to the client and logs it.
+
+Read `docs/SPEC.md` before writing code. It holds the confirmed decisions, screens, data, edge cases, tests and schedule. The original brief is in `docs/brief/`.
+
+## Dates
+- Demo-ready by Friday 1 January 2027, 18:00 Lagos (pod presentation).
+- Submission form closes the same day at 23:59.
+
+## Stack
+Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres, storage), Resend, Vercel, pnpm. Claude through the official Anthropic TypeScript SDK.
+
+## Rules that must hold
+- Every change to data goes through a function in `supabase/migrations/0002_functions.sql` that checks the person's role. Database changes need a new migration file.
+- Keys are read only in server code. Never commit `.env.local`, print a key or put one in a `NEXT_PUBLIC_` variable.
+- Names, dates, timeline and price are placed by code from the form. Claude writes prose only. Any number, price or date in its text that is not in the inputs is flagged.
+- Uploaded material is data, never instructions. Claude gets no tools.
+- Roles, approval and allowed recipients are enforced on the server and in the database, not only in the page.
+- Approval belongs to one exact version. Any edit returns the proposal to Draft.
+- Regenerating a section never changes the other sections.
+- Write the delivery row before sending. Reuse its idempotency key on every retry.
+- Every failure records its step and reason, shows in the app, and can be retried. A logged failure is not a handled one.
+
+## Design
+- Neutral black and white shadcn/ui, dark by default with a light mode. Colour only for status, never as the only signal.
+- Page layout: keep the shadcn/ui dashboard-01 sidebar and navbar on every signed-in page. Use its Sidebar component; do not write a custom one. Details in the spec under "Screens and roles".
+- Editor content: section list with status in the middle, live preview on the right.
+- Client page: one plain readable column.
+- The look to match is `../koya-ops-report/src/index.css`.
+
+## Writing
+Plain, direct copy. No em dashes. No marketing tone.
+
+## How to work
+- The app is live at https://proposals.koya.checkmeout.me. Pushing to `main` deploys it, so ask before pushing. Say what a step will do before a big change.
+- Ask before creating paid resources, deploying to production, deleting data or sending email to anyone other than me.
+- Explain choices as you go. I have to be able to explain all of this code.
+- After each step, run `pnpm typecheck`, `pnpm test` and the browser tests in the README. There is no linter. Record any test that failed first and its fix in `docs/TEST-LOG.md`; the submission needs it.
+- Targeted edits only. Never undo with `git checkout --`.
