@@ -24,7 +24,7 @@ const AFTER = `${CODES}|naira|dollars?|euros?|pounds?`
 const TYPED_NAIRA = "[N#](?=\\d{3}|\\d{1,3},\\d|\\d+(?:\\.\\d+)?\\s?(?:thousand|million|billion|mn|bn|k|m)\\b)"
 // Groups: currency before, digits, scale, percent, currency after.
 const NUMBER = new RegExp(
-  `(?<![\\p{L}\\d_.])(?<!\\p{L}-)([₦$€£₵]\\s?|(?:${CODES})\\s?|${TYPED_NAIRA})?(\\d[\\d,]*(?:\\.\\d+)?)(?:\\s?(thousand|million|billion|mn|bn|k|m|b)\\b)?(\\s?%|\\s?percent\\b|\\s?per cent\\b)?(?:\\s?(${AFTER})\\b)?`, "giu"
+  `(?<![\\p{L}\\d_.])(?<!\\p{L}-)([₦$€£₵]\\s?|(?:${CODES})\\s?|${TYPED_NAIRA})?(\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?)(?:\\s?(thousand|million|billion|mn|bn|k|m|b)\\b)?(\\s?%|\\s?percent\\b|\\s?per cent\\b)?(?:\\s?(${AFTER})\\b)?`, "giu"
 )
 // Groups: tens, units after them, any other small number, scale, currency after.
 const WORD = new RegExp(

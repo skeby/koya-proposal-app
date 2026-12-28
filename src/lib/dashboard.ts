@@ -1,0 +1,42 @@
+import { runProblem, STATUS } from "@/lib/proposal/status"
+import type { Delivery, Proposal, Role, Status } from "@/lib/types"
+
+/** One thing a person can act on, with the page that solves it. */
+export type Step = { id: string; company: string; kind: "decide" | "send" | "change" | "fix"; text: string; at: string; action: string; href: string }
+
+/** What failed on this proposal and has not been fixed. Null if nothing has. */
+export function openFailure(p: Proposal, d: Delivery | undefined, now = Date.now()): { text: string; action: string; page: string } | null {
+  const run = runProblem(p)
+  if (run) return { text: run, action: "See what happened", page: "" }
+  if (p.status === "delivery_failed") return { text: d?.outcome === "bounced" ? "The client did not get the email." : d?.error ?? "The email was not sent.", action: "See what happened", page: "/email" }
+  // A send in progress is not a failure until it has gone quiet.
+  if (p.status === "sending" && Date.parse(d?.last_attempt_at ?? p.updated_at) + 46_000 < now) return { text: "The app stopped before it could save how the send ended.", action: "Finish sending", page: "/email" }
+  if (p.status === "approved" && d && !d.pdf_path && d.pdf_error) return { text: "The PDF could not be created, so it cannot be sent yet.", action: "Create the PDF", page: "/email" }
+  return null
+}
+
+/** What this person should do about one proposal, if anything. */
+export function stepFor(p: Proposal, role: Role, d: Delivery | undefined, about: { comment?: string; owner?: string }, now = Date.now()): Step | null {
+  const base = { id: p.id, company: p.company_name }
+  const failure = openFailure(p, d, now)
+  if (role === "approver") {
+    if (p.status === "in_review") return { ...base, kind: "decide", text: `From ${about.owner ?? "a salesperson"}.`, at: p.submitted_at ?? p.updated_at, action: "Review", href: `/proposals/${p.id}` }
+    return failure && { ...base, kind: "fix", text: failure.text, at: p.updated_at, action: "Open", href: `/proposals/${p.id}${failure.page}` }
+  }
+  if (failure) return { ...base, kind: "fix", text: failure.text, at: p.updated_at, action: failure.action, href: `/proposals/${p.id}${failure.page}` }
+  if (p.status === "draft" && p.returned_at) return { ...base, kind: "change", text: about.comment ? `The approver asked for changes: “${about.comment}”` : "The approver asked for changes.", at: p.returned_at, action: "Make the change", href: `/proposals/${p.id}` }
+  if (p.status === "approved") return { ...base, kind: "send", text: "Approved, but not sent yet.", at: p.updated_at, action: "Check and send", href: `/proposals/${p.id}/email` }
+  return null
+}
+
+/** Proposals sent in the last 30 days, each counted once, and how many of those are known to have arrived. A bounce is not a send. */
+export function sentLately(deliveries: Delivery[], now = Date.now()): { sent: number; delivered: number } {
+  const lately = deliveries.filter((d) => d.outcome === "sent" && d.sent_at && Date.parse(d.sent_at) > now - 30 * 86_400_000)
+  const ids = (list: Delivery[]) => new Set(list.map((d) => d.proposal_id)).size
+  return { sent: ids(lately), delivered: ids(lately.filter((d) => d.delivered_at)) }
+}
+
+export const byStage = (proposals: Proposal[]) =>
+  (Object.keys(STATUS) as Status[]).map((status) => ({ status, count: proposals.filter((p) => p.status === status).length }))
+    // Sending lasts seconds, so it is only listed when something is stuck there.
+    .filter((s) => s.count || s.status !== "sending")

@@ -101,7 +101,7 @@ with sync_playwright() as pw:
     # allowlist
     a.goto(B + "/settings"); a.fill("#recipient", "nope"); btn(a, "Add address").click(); a.wait_for_timeout(500)
     a.fill("#recipient", " Delivered@Resend.dev "); btn(a, "Add address").click(); expect(a.get_by_text("delivered@resend.dev", exact=True)).to_be_visible(); ok("approver adds an address, in lowercase")
-    s.goto(B + "/settings"); s.wait_for_url("**/proposals"); ok("a salesperson cannot open Settings")
+    s.goto(B + "/settings"); s.wait_for_url("**/dashboard"); ok("a salesperson cannot open Settings")
     # 7 email failures
     a.locator("#email").click(); a.wait_for_timeout(500)
     def send(label="Send to client"):
@@ -185,7 +185,7 @@ with sync_playwright() as pw:
     send(); expect(s.get_by_text("changed since you opened the preview").first).to_be_visible(); s.goto(f"{B}/proposals/{z}/activity"); ok("Send is refused, and logged, when the preview is out of date", len(clients()) == n2 and s.get_by_text("Not sent: the email changed").count() == 1)
     # an unfinished send too old to retry
     s.goto(f"{B}/proposals/{z}/email"); state(resend="down"); send(); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=30000); state(resend="ok"); sql(f"update deliveries set first_attempt_at=now()-interval '2 days', last_attempt_at=now()-interval '2 days' where proposal_id='{z}' and outcome='unknown'")
-    s.reload(); expect(btn(s, "It went out")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "32-too-old.png"); btn(s, "It went out").click(); s.get_by_role("alertdialog").get_by_role("button", name="Mark as sent").click(); toast(s, "Marked as sent"); ok("an old unfinished send can be marked as sent", s.get_by_text("Sent to delivered@resend.dev").count() >= 1)
+    s.reload(); expect(btn(s, "It went out")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "32-too-old.png"); btn(s, "It went out").click(); s.get_by_role("alertdialog").get_by_role("button", name="Mark as sent").click(); toast(s, "Marked as sent"); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); ok("an old unfinished send can be marked as sent")
     s2 = s.context.new_page(); s2.goto(f"{B}/proposals/{g}/email"); btn(s2, "New version").click(); s2.get_by_role("alertdialog").get_by_role("button", name="Start new version").click(); s2.wait_for_url(re.compile(g + "$")); ok("a sent proposal can start a new version", s2.get_by_text("Draft").count() >= 1)
     old = [e for e in clients()][-1]["text"]; ok("the link already sent keeps working", c.request.get(re.search(r"http\S+/p/[0-9a-f]{64}", old).group(0)).ok)
     s2.goto(f"{B}/proposals/{g}/email"); s2.wait_for_timeout(300); s2.screenshot(path=S + "33-earlier-links.png", full_page=True); s2.get_by_role("listitem").filter(has_text="Sent").get_by_role("button", name="Turn off").click(); toast(s2, "Link turned off")

@@ -2,7 +2,7 @@ import "server-only"
 import { z } from "zod"
 import { cleanText, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
 import type { InputCheck, Intake, Material, Sections } from "@/lib/types"
-import { askClaude, CHECKER, ClaudeError, WRITER } from "./client"
+import { askClaude, CHECKER, ClaudeError, forProposal, WRITER } from "./client"
 import { checkPrompt, draftPrompt, sectionPrompt } from "./prompts"
 
 type Who = { actor: string; proposal: string }
@@ -25,14 +25,15 @@ function readSections(raw: unknown, keys: readonly SectionKey[]): Sections {
 }
 
 export async function writeDraft(who: Who, given: Given): Promise<Sections> {
-  const raw = await askClaude({ ...who, ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000 })
+  const raw = await askClaude({ ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000, record: forProposal(who, "draft", WRITER) })
   return readSections(raw, SECTION_KEYS)
 }
 
 export async function rewriteSection(
   who: Who, given: Given & { sections: Sections; section: SectionKey; instruction: string }
 ): Promise<Sections> {
-  const raw = await askClaude({ ...who, ...sectionPrompt(given), purpose: `section:${given.section}`, model: WRITER, maxTokens: 6_000 })
+  const purpose = `section:${given.section}`
+  const raw = await askClaude({ ...sectionPrompt(given), purpose, model: WRITER, maxTokens: 6_000, record: forProposal(who, purpose, WRITER) })
   return readSections(raw, [given.section])
 }
 
@@ -51,7 +52,7 @@ const checkShape = z.object({
 })
 
 export async function checkInputs(who: Who, given: Given): Promise<Omit<InputCheck, "inputs_hash" | "at">> {
-  const raw = await askClaude({ ...who, ...checkPrompt(given), purpose: "input_check", model: CHECKER, maxTokens: 1_500 })
+  const raw = await askClaude({ ...checkPrompt(given), purpose: "input_check", model: CHECKER, maxTokens: 1_500, record: forProposal(who, "input_check", CHECKER) })
   const parsed = checkShape.safeParse(raw)
   if (!parsed.success) throw new ClaudeError("The input check gave an unusable answer.", parsed.error.message)
   const c = parsed.data

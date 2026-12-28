@@ -29,7 +29,7 @@ const tookTooLong = (error: unknown) => error instanceof APIConnectionTimeoutErr
  * How long one try and the whole call may take. Together a check and a draft stay under
  * 4 minutes, when the app treats a run as dead, and under Vercel's limit of 5.
  */
-const LIMITS: Record<string, { retries: number; perTry: number; total: number }> = {
+const LIMITS: Record<string, Limit> = {
   [WRITER]: { retries: 2, perTry: 85_000, total: 175_000 },
   [CHECKER]: { retries: 1, perTry: 15_000, total: 32_000 },
 }
@@ -57,9 +57,14 @@ const STOPPED: Record<string, string> = {
   schema_enforcement_failed: "Claude's answer came back in the wrong shape, so nothing was saved. Try again.",
 }
 
+type Limit = { retries: number; perTry: number; total: number }
+/** How a call went, for the log. `message` is what the person saw, `raw` is the technical reason. */
+type Outcome = { input: number; output: number; cost: number; ok: boolean; message: string | null; raw: string | null; ms: number }
+
 type Ask = {
-  actor: string
-  proposal: string
+  /** Where the call is recorded. A call for a proposal is logged with it. */
+  record: (outcome: Outcome) => Promise<unknown>
+  limit?: Limit
   purpose: string
   model: string
   system: string
@@ -68,22 +73,32 @@ type Ask = {
   maxTokens: number
 }
 
+const costOf = (model: string, input: number, output: number) => (input * PRICE[model].input + output * PRICE[model].output) / 1e6
+const longest = (ask: Pick<Ask, "system" | "user" | "maxTokens">, tries: number) => ({ input: Math.ceil((ask.system.length + ask.user.length) / 3) * tries, output: ask.maxTokens * tries })
+/** The most a call can be charged, for when we never hear how it ended. */
+export const mostItCouldCost = (ask: Pick<Ask, "system" | "user" | "maxTokens" | "model">, tries: number) => {
+  const most = longest(ask, tries)
+  return costOf(ask.model, most.input, most.output)
+}
+
+/** Logs a call with the proposal it was for. */
+export const forProposal = (who: { actor: string; proposal: string }, purpose: string, model: string) => (r: Outcome) =>
+  rpc("log_ai_call", {
+    p_actor: who.actor, p_id: who.proposal, p_purpose: purpose, p_model: model, p_in: r.input, p_out: r.output, p_cost: r.cost, p_ok: r.ok, p_error: r.raw, p_ms: r.ms,
+  })
+
 /**
  * One Claude call with a fixed answer format. The SDK retries with a wait on
  * timeouts, rate limits and server errors. Every call is logged with its cost.
  */
 export async function askClaude(ask: Ask): Promise<unknown> {
   const started = Date.now()
-  const limit = LIMITS[ask.model]
+  const limit = ask.limit ?? LIMITS[ask.model]
   let usage = { input: 0, output: 0 }
   let tries = 0
-  const log = (ok: boolean, error: string | null) =>
-    rpc("log_ai_call", {
-      p_actor: ask.actor, p_id: ask.proposal, p_purpose: ask.purpose, p_model: ask.model,
-      p_in: usage.input, p_out: usage.output,
-      p_cost: (usage.input * PRICE[ask.model].input + usage.output * PRICE[ask.model].output) / 1e6,
-      p_ok: ok, p_error: error, p_ms: Date.now() - started,
-    }).catch((e) => console.error("[ai log]", e))
+  const log = (failure: ClaudeError | null) =>
+    ask.record({ ...usage, cost: costOf(ask.model, usage.input, usage.output), ok: !failure, message: failure?.message ?? null, raw: failure?.raw ?? null, ms: Date.now() - started })
+      .catch((e) => console.error("[ai log]", ask.purpose, e))
 
   try {
     const client = new Anthropic({
@@ -118,13 +133,13 @@ export async function askClaude(ask: Ask): Promise<unknown> {
     } catch {
       throw new ClaudeError(STOPPED.schema_enforcement_failed, `not JSON: ${text.slice(0, 200)}`)
     }
-    await log(true, null)
+    await log(null)
     return parsed
   } catch (error) {
     const known = error instanceof ClaudeError ? error : explain(error)
     // A call we gave up on may still be charged, so count the most that every try could cost.
-    if (tookTooLong(error)) usage = { input: Math.ceil((ask.system.length + ask.user.length) / 3) * tries, output: ask.maxTokens * tries }
-    await log(false, known.raw)
+    if (tookTooLong(error)) usage = longest(ask, tries)
+    await log(known)
     throw known
   }
 }

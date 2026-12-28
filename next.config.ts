@@ -20,7 +20,7 @@ const config: NextConfig = {
     ]
   },
   async redirects() {
-    return [{ source: "/", destination: "/proposals", permanent: false }]
+    return [{ source: "/", destination: "/dashboard", permanent: false }]
   },
 }
 

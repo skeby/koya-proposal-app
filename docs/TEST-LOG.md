@@ -2,7 +2,26 @@
 
 These runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results: 63 database, text and file tests, 79 browser checks and 8 webhook checks, all passing.
+Results on the current version: 101 database, text, notes, dashboard and file tests, 131 browser checks and 8 webhook checks, all passing.
+
+## First live run
+
+On 28 December 2026 from 21:11 to 21:23, on the deployed app with the live Claude and Resend keys and four made-up proposals. This was the version before the second review's fixes, so the seven cases still have to be run on the final version.
+
+| What | Result |
+| --- | --- |
+| Full draft | About 8 seconds and $0.015 each. Every figure matched the form, and the price and timeline were untouched |
+| Rewrite one section | 1.7 seconds and $0.006. Only the Introduction changed |
+| PDF as supporting material | Read correctly. The input check found that it disagreed with the form about WhatsApp and about which clinic goes first |
+| Approval by a second person, and the PDF | Worked |
+| Email to a Gmail inbox | Arrived in the inbox, and was confirmed as delivered 8 seconds after sending |
+| Bounce, using Resend's test address | Shown as Delivery failed within 10 seconds, with one alert email |
+| Spam complaint, using Resend's test address | In Activity, but the Email page kept saying "Checking". Fixed below |
+| Client link | Opened without signing in |
+| A message from the database ("already on the list") | Reached the page as written |
+| Errors in the server log | None |
+
+It also found that the approver was told "The salesperson confirmed these are right" about disagreements the salesperson had never been asked to confirm. Fixed below.
 
 ## The seven required cases
 
@@ -44,7 +63,40 @@ A second agent, which had not seen the app being built, reviewed the code and ra
 
 It also showed that nine rules could be broken without a test noticing. Tests now cover all nine, and each was checked by breaking the rule on purpose.
 
+## Found by the second review and the first live run
+
+The same second agent reviewed the app again, with the plan for filling the form from notes, before that was built. It found no way around the access or approval rules, no old version sent and no duplicate email. Fixed and tested:
+
+| What happened | Fix |
+| --- | --- |
+| An old Claude error stayed on a proposal after it was sent | It only counts while the proposal is a draft, and is cleared by an edit or by sending it for approval |
+| When the stored PDF was lost, the message named a button that was not on the page | The button is there after a refused send |
+| "We can go down to ₦2.8m" in the notes made ₦2.8m a known price, so the check let it through | An amount that is only in the notes is flagged |
+| Disagreements between form and files were not in the list the salesperson ticks | They are, and the approver sees the same list |
+| A spam complaint never showed on the Email page | It does, and counts as delivered |
+| Text typed on an old version could replace a newer one on the second try | The page keeps both and asks which to keep |
+| Sign out did nothing while Claude was writing | It works at once |
+| After a session ended, the next person on that tab could see typed text. The message said the connection dropped | Typed text belongs to one person. The page says they are signed out, and keeps the text for them |
+| Sending had no time limit | 20 seconds, then it counts as unclear and can be finished safely |
+| "Rewrite all six" ignored unsaved text | It asks to save or discard first |
+| A long paste was cut without a word | It is kept whole and counted |
+| "N750k", "4 hrs", "sixteen" and "for life" were missed or wrongly flagged | The check reads them |
+| Short pasted notes were refused with a message about scans | Only files need eight words |
+| The check for bounces looked only at the five newest emails | It takes the ones not looked at for longest |
+| The same bounce could be recorded twice, once from Resend and once from our own check | The same news about an email counts once |
+
+Tests that failed first while building the notes feature:
+
+| What happened | Fix |
+| --- | --- |
+| An amount followed by a comma kept the comma, so the choice read "₦2,400,000," | A trailing comma is not part of an amount |
+| The date button was centred instead of aligned with the other fields | The field's own style no longer replaces the button's |
+| A failed fill said "Your inputs are saved" although nothing is saved yet | It says the notes are still there |
+| "An old unfinished send can be marked as sent" failed once | The test looked before the page had refreshed; it now waits |
+
 ## Known limits
+
+- Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
 
 - Scans are refused. Reading them would need a separate text recognition step.
 - Some combined Yoruba tone marks, such as ọ̀, sit slightly off in the PDF, and Chinese characters do not print.

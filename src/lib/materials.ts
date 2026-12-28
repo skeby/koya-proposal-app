@@ -1,5 +1,6 @@
 import "server-only"
 import { AppError } from "@/lib/errors"
+import { cleanTranscript, isTranscript } from "@/lib/notes/transcript"
 import { cleanText } from "@/lib/proposal/fields"
 
 export const MAX_FILE_BYTES = 4 * 1024 * 1024
@@ -7,11 +8,11 @@ const MAX_CHARS = 60_000
 
 const startsWith = (bytes: Uint8Array, ...sig: number[]) => sig.every((b, i) => bytes[i] === b)
 
-function decodeText(bytes: Uint8Array): string {
+function decodeText(name: string, bytes: Uint8Array): string {
   if (startsWith(bytes, 0xff, 0xfe)) return new TextDecoder("utf-16le").decode(bytes)
   if (startsWith(bytes, 0xfe, 0xff)) return new TextDecoder("utf-16be").decode(bytes)
   if (bytes.subarray(0, 4000).includes(0)) {
-    throw new AppError("This is not a PDF, Word (.docx) or text file. Save it as one of those, or paste the text.")
+    throw new AppError(`"${name}" is not a PDF, Word (.docx) or text file. Save it as one of those, or paste the text.`)
   }
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
@@ -81,14 +82,14 @@ export async function readFileText(name: string, bytes: Uint8Array): Promise<str
   } else if (startsWith(bytes, 0xd0, 0xcf, 0x11, 0xe0)) {
     throw new AppError(`"${name}" is an old Word file (.doc) or a protected one. Save it as .docx without a password, or paste the text.`)
   } else {
-    text = decodeText(bytes)
+    text = decodeText(name, bytes)
   }
   return checkedText(text, `"${name}"`)
 }
 
 /** A scan often has a printed header and nothing else, so count readable words, not characters. Pasted text can be short. */
 export function checkedText(raw: string, what: string, least = 8): string {
-  const text = cleanText(raw)
+  const text = cleanText(isTranscript(raw) ? cleanTranscript(raw) : raw)
   const words = text.replace(/https?:\/\/\S+/g, " ").match(/\p{L}{2,}/gu)?.length ?? 0
   if (words < least) {
     throw new AppError(least < 8 ? "There is not enough text here to use. Add a little more." : `No readable text was found in ${what}. If it is a scan, paste the text instead. It was not added.`)

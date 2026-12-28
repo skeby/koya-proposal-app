@@ -509,6 +509,57 @@ describe("found by the second review and the first live run", () => {
   })
 })
 
+describe("filling the form from notes", () => {
+  const begin = (who = sales) => call("begin_fill", who, "claude-haiku-5-5", 0.01)
+  const calls = () => row("select count(*)::int n, sum(cost_usd)::float cost, bool_or(ok) ok, max(error) error from ai_calls")
+  it("is for salespeople, and records the call before it starts", async () => {
+    await refuses(begin(boss), /Only a salesperson/)
+    await refuses(begin(stranger), /no role yet/)
+    const id = await begin()
+    expect(await calls()).toEqual({ n: 1, cost: 0.01, ok: false, error: "did not finish" })
+    await call("finish_fill", other, id, 1, 1, 0, true, null, null, 1)
+    expect((await calls()).error).toBe("did not finish")
+    await call("finish_fill", sales, id, 900, 300, 0.0002, true, null, null, 2100)
+    expect(await calls()).toEqual({ n: 1, cost: 0.0002, ok: true, error: null })
+  })
+  it("counts towards the same daily limits, also when many start at once", async () => {
+    await db.query("insert into ai_calls(actor_id, purpose, model, ok) select $1, 'draft', 'm', true from generate_series(1,57)", [sales])
+    const pool = new pg.Pool({ connectionString: `${base}/koya_test`, max: 8 })
+    const all = await Promise.allSettled(Array.from({ length: 8 }, () => pool.query("select public.begin_fill($1,'m',0.01)", [sales])))
+    await pool.end()
+    expect(all.filter((r) => r.status === "fulfilled")).toHaveLength(3)
+    await refuses(call("begin_run", sales, await call("create_proposal", sales, intake), "draft"), /limit of 60/)
+    await begin(other)
+    await db.query("update ai_calls set cost_usd = 5 where id = (select max(id) from ai_calls)")
+    await refuses(begin(other), /daily Claude limit/)
+  })
+  it("shows a failed fill to the person it happened to and to approvers, and nobody else", async () => {
+    await call("finish_fill", sales, await begin(), 0, 0, 0, false, "Claude is busy.", "429", 50)
+    const seen = async (who: string) => {
+      await db.query("begin")
+      try {
+        await db.query("set local role authenticated")
+        await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: who })])
+        return (await db.query("select summary from events")).rows.map((r) => r.summary)
+      } finally { await db.query("rollback") }
+    }
+    expect(await seen(sales)).toEqual(["Filling the form from notes failed. Claude is busy."])
+    expect(await seen(boss)).toHaveLength(1)
+    expect(await seen(other)).toHaveLength(0)
+    expect(await seen(stranger)).toHaveLength(0)
+  })
+  it("saves the proposal with its notes, or neither", async () => {
+    const notes = [{ name: "Call notes", text: "They lose orders." }, { name: "brief.pdf (text)", text: "Two shops." }]
+    const id = await call("create_proposal", sales, intake, JSON.stringify(notes))
+    expect((await db.query("select name, kind, content from materials where proposal_id=$1 order by content", [id])).rows).toEqual([
+      { name: "Call notes", kind: "paste", content: "They lose orders." }, { name: "brief.pdf (text)", kind: "paste", content: "Two shops." }])
+    await refuses(call("create_proposal", sales, intake, JSON.stringify([...notes, { name: "long", text: "x".repeat(60_000) }])), /limit is 60,000/)
+    await refuses(call("create_proposal", sales, intake, JSON.stringify(Array(6).fill(notes[0]))), /up to 5 pieces/)
+    expect((await row("select count(*)::int n from proposals")).n).toBe(1)
+    await call("create_proposal", sales, intake)
+  })
+})
+
 describe("the client link", () => {
   it("works only after a send, only while it is on, and keeps showing the approved version", async () => {
     await allow()

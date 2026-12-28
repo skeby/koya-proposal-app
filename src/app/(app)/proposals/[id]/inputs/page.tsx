@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { IntakeForm } from "@/components/proposal/intake-form"
+import { SavedInputs } from "@/components/proposal/intake-form"
 import { Materials } from "@/components/proposal/materials"
 import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
@@ -25,8 +25,8 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
         </p>
       )}
       <div className="grid gap-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <IntakeForm key={JSON.stringify(proposal.intake)} me={me.id} proposal={{ id, revision: proposal.revision, intake: proposal.intake }}
-          salesperson={me.full_name} today={today()} allowed={recipients.map((r) => r.email)} readOnly={readOnly} />
+        <SavedInputs key={JSON.stringify(proposal.intake)} proposal={{ id, revision: proposal.revision, intake: proposal.intake }}
+          today={today()} allowed={recipients.map((r) => r.email)} readOnly={readOnly} />
         <Materials id={id} items={materials} readOnly={readOnly} />
       </div>
     </ProposalShell>

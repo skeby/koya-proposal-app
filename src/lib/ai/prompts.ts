@@ -4,7 +4,7 @@ import type { Intake, Material, Sections } from "@/lib/types"
 type Given = { intake: Intake; materials: Pick<Material, "name" | "content">[] }
 
 /** Passed as JSON with "<" escaped, so text in a file cannot close a tag. */
-const data = (value: unknown) => JSON.stringify(value, null, 1).replace(/</g, "\\u003c")
+export const data = (value: unknown) => JSON.stringify(value, null, 1).replace(/</g, "\\u003c")
 
 function given({ intake, materials }: Given): string {
   const form = Object.fromEntries(FIELDS.map((f) => [f.key, isBlank(intake[f.key]) ? null : intake[f.key]]))

@@ -15,7 +15,7 @@ export default async function ProposalActivityPage({ params }: { params: Promise
   return (
     <ProposalShell proposal={proposal} tab="activity"
       actions={<ProposalActions proposal={proposal} mine={mine} role={me.role} written={Object.keys(sections).length === 6} page="activity" />}>
-      <div className="mx-auto grid max-w-4xl gap-4">
+      <div className="grid gap-4">
         <p className="text-muted-foreground text-sm">
           {spend.calls ? `Claude was called ${spend.calls} ${spend.calls === 1 ? "time" : "times"} for this proposal, at a cost of $${spend.cost.toFixed(4)}.` : "Claude has not been called for this proposal yet."}
         </p>

@@ -6,7 +6,7 @@ Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
 
 ## How it works
 
-1. **Inputs.** The salesperson fills in the form and can paste notes or add PDF, Word (.docx) or text files up to 4 MB.
+1. **Inputs.** The salesperson fills in the form, or chooses **Fill from notes** and pastes whatever they have: notes, an email, a call transcript, or files (PDF, Word, text, .vtt or .srt, up to 4 MB). Claude Haiku 5.5 sorts it into the form and the salesperson checks it. Names, price and timeline are copied from the notes by code, word for word, and anything unclear is left empty with the choices shown.
 2. **Check.** Claude Haiku 5.5 looks for gaps, disagreements between the form and the files, and hidden instructions.
 3. **Draft.** Claude Sonnet 5.6 writes the six sections. The app itself prints names, dates, the timeline and the price, exactly as typed.
 4. **Edit.** Each section can be edited, regenerated on its own, or restored from its history. Numbers, dates and common promises that are not in the inputs are flagged for a person to check. The check compares words and numbers, so it does not replace reading the text.
@@ -17,10 +17,10 @@ If Claude, the PDF, the email or the logging fails, the page says which step fai
 
 ## Set it up
 
-1. Run `supabase/migrations` in order on a new Supabase project. In Authentication settings, turn off public sign-ups.
+1. Run the files in `supabase/migrations` in order on a new Supabase project. For an update, run new files there before deploying the code that needs them. In Authentication settings, turn off public sign-ups.
 2. Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables, with `APP_URL` set to the address of the deployed app.
 3. `pnpm install`, then `pnpm dev`.
-4. Use a Resend key with full access. The app asks Resend whether each email was delivered, and a sending-only key cannot do that. It asks on the Email page after a send, and about recent emails when someone opens the list.
+4. Use a Resend key with full access. The app asks Resend whether each email was delivered, and a sending-only key cannot do that. It asks on the Email page after a send, and about recent emails when someone opens the dashboard or the list.
 5. Optional: for faster reports, add a Resend webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`. The webhook stays off until that is set.
 
 ### Accounts
@@ -44,7 +44,7 @@ Signed-in people can only read, and only what the row rules allow: salespeople s
 | --- | --- |
 | Claude calls | 60 per person and 200 in total a day, or $5 a day |
 | Client emails | 25 a day |
-| Supporting material | 5 pieces, 60,000 characters in total |
+| Notes and supporting material | 5 pieces, 60,000 characters in total, about an hour of talk |
 | Files | 4 MB, 100 pages, no scans |
 | One Claude run | Stops with a clear message after about 3.5 minutes |
 
@@ -52,9 +52,10 @@ Signed-in people can only read, and only what the row rules allow: salespeople s
 
 ```bash
 pnpm typecheck
-pnpm test                       # database rules, text rules and file reading
+pnpm test                       # database rules, text rules, notes, dashboard and file reading
 python3 test/e2e.py             # the full flow in a browser
 python3 test/webhook.py         # delivery reports from Resend, after e2e.py
+python3 test/e2e_more.py        # review fixes, filling from notes and the dashboard, after a fresh start
 ```
 
-`pnpm test` needs Postgres on port 54329. The Python tests need the app running through `test/local/run.sh`, which uses local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).
+`pnpm test` needs Postgres on port 54329. The Python tests need the app running through `test/local/run.sh`, which uses local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. `test/live-notes.md` has six sample notes for checking the live app by hand. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).

@@ -12,7 +12,7 @@ export default async function ActivityPage() {
   return (
     <>
       <SiteHeader title="Activity" />
-      <div className="mx-auto grid w-full max-w-4xl flex-1 content-start gap-4 p-4 lg:p-6">
+      <div className="grid flex-1 content-start gap-4 p-4 lg:p-6">
         <p className="text-muted-foreground text-sm">{me.role === "approver" ? "The latest 200 changes across all proposals and settings." : "The latest 200 changes to your proposals."} Times are in Lagos.</p>
         <EventList events={events} names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))}
           companies={Object.fromEntries(proposals.map((p) => [p.id, p.company_name]))} />

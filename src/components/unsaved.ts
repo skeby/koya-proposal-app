@@ -36,4 +36,5 @@ export const useHasKept = (key: string) => useSyncExternalStore(subscribe, () =>
 export const inputsKey = (id: string) => `inputs:${id}`
 /** A new proposal has no id yet, so the key names the person. */
 export const newInputsKey = (person: string) => `inputs:new:${person}`
+export const newNotesKey = (person: string) => `notes:new:${person}`
 export const sectionsKey = (id: string) => `sections:${id}`

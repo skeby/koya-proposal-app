@@ -1,6 +1,6 @@
 "use client"
 
-import { ActivityIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LogOutIcon, PlusIcon, SettingsIcon } from "lucide-react"
+import { ActivityIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LayoutDashboardIcon, LogOutIcon, SettingsIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
@@ -21,7 +21,8 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
   useEffect(() => keepFor(me.id), [me.id])
 
   const items = [
-    { title: "Proposals", href: "/proposals", icon: FileTextIcon, active: path.startsWith("/proposals") && path !== "/proposals/new", badge: waiting },
+    { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, active: path === "/dashboard" },
+    { title: "Proposals", href: "/proposals", icon: FileTextIcon, active: path.startsWith("/proposals"), badge: waiting },
     { title: "Activity", href: "/activity", icon: ActivityIcon, active: path === "/activity" },
     ...(me.role === "approver" ? [{ title: "Settings", href: "/settings", icon: SettingsIcon, active: path === "/settings" }] : []),
   ] as { title: string; href: string; icon: typeof FileTextIcon; active: boolean; badge?: number }[]
@@ -35,24 +36,14 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild tooltip="Koya Proposals">
-              <Link href="/proposals"><FileCheckIcon /><span className="text-base font-semibold">Koya Proposals</span></Link>
+              <Link href="/dashboard"><FileCheckIcon /><span className="text-base font-semibold">Koya Proposals</span></Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupContent className="flex flex-col gap-2">
-            {me.role === "salesperson" && (
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild tooltip="New proposal"
-                    className="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground">
-                    <Link href="/proposals/new"><PlusIcon /><span>New proposal</span></Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            )}
+          <SidebarGroupContent>
             <SidebarMenu>
               {items.map((item) => (
                 <SidebarMenuItem key={item.href}>

@@ -17,15 +17,15 @@ const toText = (date: Date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-")
 
 /** The shadcn date picker: a button with the date written out, and a calendar. */
-export function DateField({ id, value, today, onChange, ...props }: {
-  id: string; value: string; today: string; onChange: (value: string) => void; "aria-describedby"?: string; "aria-invalid"?: boolean
+export function DateField({ id, value, today, onChange, className, ...props }: {
+  id: string; value: string; today: string; onChange: (value: string) => void; className?: string; "aria-describedby"?: string; "aria-invalid"?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const picked = value ? toDate(value) : undefined
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button id={id} type="button" variant="outline" className={cn("dark:bg-input/30 w-full justify-between bg-transparent px-3 font-normal", !value && "text-muted-foreground")} {...props}>
+        <Button id={id} type="button" variant="outline" className={cn("dark:bg-input/30 w-full justify-between bg-transparent px-3 font-normal", !value && "text-muted-foreground", className)} {...props}>
           {value ? formatDate(value) : "Choose a date"}<CalendarIcon className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>

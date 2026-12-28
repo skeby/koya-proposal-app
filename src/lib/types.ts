@@ -75,6 +75,7 @@ export type Approval = {
 
 export type Delivery = {
   id: string
+  proposal_id: string
   approval_id: string
   token: string
   link_enabled: boolean

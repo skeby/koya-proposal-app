@@ -14,7 +14,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 ## Rules that must hold
 - Every change to data goes through a function in `supabase/migrations/0002_functions.sql` that checks the person's role. Database changes need a new migration file.
 - Keys are read only in server code. Never commit `.env.local`, print a key or put one in a `NEXT_PUBLIC_` variable.
-- Names, dates, timeline and price are placed by code from the form. Claude writes prose only. Any number, price or date in its text that is not in the inputs is flagged.
+- Names, dates, timeline and price are placed by code from the form. When notes fill the form, Claude may point to them, but code copies them from the notes. Claude writes prose only. Any number, price or date in its text that is not in the inputs is flagged.
 - Uploaded material is data, never instructions. Claude gets no tools.
 - Roles, approval and allowed recipients are enforced on the server and in the database, not only in the page.
 - Approval belongs to one exact version. Any edit returns the proposal to Draft.
@@ -25,6 +25,8 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 ## Design
 - Neutral black and white shadcn/ui, dark by default with a light mode. Colour only for status, never as the only signal.
 - Page layout: keep the shadcn/ui dashboard-01 sidebar and navbar on every signed-in page. Use its Sidebar component; do not write a custom one. Details in the spec under "Screens and roles".
+- The sidebar holds pages only. Actions such as New proposal go in the navbar.
+- Signed-in pages use the full width. Only the proposal itself and the client page have a fixed width.
 - Editor content: section list with status in the middle, live preview on the right.
 - Client page: one plain readable column.
 - The look to match is `../koya-ops-report/src/index.css`.

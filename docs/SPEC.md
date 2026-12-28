@@ -14,6 +14,9 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Allowed recipients | Email goes only to listed addresses. The list is on the Settings page, saved in the database; only approvers can change it, and it is checked again on the server at each send | Keeps test emails away from strangers, and the list can change without a new deployment |
 | Supporting material | Paste text, or upload PDF, DOCX or TXT up to 4 MB each | Salespeople have files; 4 MB stays under Vercel’s default 4.5 MB request limit |
 | Editor content | Layout of [AI Proposal & Quote Generator](https://dribbble.com/shots/27375341-AI-Proposal-Quote-Generator): section list with status in the middle, live preview on the right. Neutral black and white shadcn/ui, dark by default, colour only for status | Shows progress by section and the result side by side |
+| Filling the form from notes | A button on New proposal opens a panel beside the form. The salesperson pastes anything or adds files, and Claude sorts it into the form. Nothing is saved until they save the form | Typing eleven fields after a call is slow. Keeping the notes beside the form makes checking quick |
+| Video and audio | Not accepted. People paste the transcript that Zoom, Meet, Teams or Granola already makes | Claude's API takes no audio, so this needs a second paid service, large uploads and background jobs. The brief does not ask for it |
+| Templates | Koya's proposal and email templates stay in the code. Editable ones are later work | The brief offers them as references. Approval covers the form and sections, not the email wording, so editable wording would first need a change to approval |
 | Client page design | A plain version of the [Qwilr proposal page](https://templates.qwilr.com/qZZ9AHQRruOL): title, client, date, sections in one readable column, PDF download; no stock photos or decoration | The client only needs to read it |
 
 ## How a proposal moves
@@ -32,7 +35,7 @@ Two roles sign in: salesperson and approver. The client never signs in and sees 
 
 Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashboard-01): sidebar on the left, navbar across the top.
 
-- **Sidebar:** Proposals, Activity and, for approvers, Settings. Proposals shows a count of what is waiting for that person. Account menu at the bottom.
+- **Sidebar:** Dashboard, Proposals, Activity and, for approvers, Settings. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom.
 - **Navbar:** sidebar toggle, page title or client name, status, the page's main action and the theme toggle.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
@@ -40,8 +43,9 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 
 | Screen | Who | What it does |
 | --- | --- | --- |
+| Dashboard | Both | The page people land on. Salesperson: what needs them now, what is waiting for approval, what was sent in the last 30 days. Approver: decisions waiting, open failures, sent, and Claude cost in the last 24 hours against the limit. Both: a list of what to act on, and proposals by stage |
 | Proposals | Both | List with client, status, owner, last change and any failure; approvers see what is waiting for them first |
-| New proposal | Salesperson | The 11 intake fields plus supporting material; checks for gaps before generating |
+| New proposal | Salesperson | The 11 intake fields, with a date picker. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the form for the salesperson to check |
 | Editor | Salesperson | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview |
 | Review | Approver | Read-only proposal beside the original inputs, a tab with the client email, and Approve or Request changes (comment required) |
 | Send | Salesperson | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
@@ -49,13 +53,15 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Activity | Both | Every generation, edit, decision, send, settings change and failure, with time, person and reason |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
+**Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.
+
 **Email preview:** the preview and the sent email come from the same code, so they cannot differ. The wording comes from the template and is not editable at the Send step, so nothing unapproved reaches the client.
 
 **Accounts:** created by hand in Supabase, with public sign-up off. A new account sees nothing until it is given a role. A Team page to invite people and manage roles is later work, considered only once everything else works.
 
 ## Data and Claude calls
 
-Claude writes the prose. Names, dates, timeline and price come from the form and are placed by code, so Claude cannot change them.
+Claude writes the prose. Names, dates, timeline and price come from the form and are placed by code, so Claude cannot change them. When notes fill the form, Claude only points at the words for these. Code finds those words in the notes and copies the notes themselves, email addresses are found by code alone, and code works out dates such as "yesterday".
 
 | Table | Holds |
 | --- | --- |
@@ -75,8 +81,9 @@ Claude writes the prose. Names, dates, timeline and price come from the form and
 | Write the full draft | Sonnet 5.6 | Client-facing writing, few calls a day |
 | Rewrite one section | Sonnet 5.6 | Has to match the tone of the sections around it |
 | Find gaps and contradictions in the inputs | Haiku 5.5 | A short classification task |
+| Sort notes into the form | Haiku 5.5 | Code checks every quote, so the small model is enough |
 
-At $2 per million input tokens and $10 per million output, a draft with 4,000 tokens in and 2,500 out costs about $0.033 on Sonnet 5.6. The same draft on Haiku 5.5 is about $0.002. Both sizes are estimates until the first test run. Both models will write the same three sample proposals before the choice is final, so the reflection sheet has evidence.
+At $2 per million input tokens and $10 per million output, a draft with 4,000 tokens in and 2,500 out costs about $0.033 on Sonnet 5.6. The same draft on Haiku 5.5 is about $0.002. In the first live run, four drafts cost 1.5 cents each and took about 8 seconds. Both models will write the same three sample proposals before the choice is final, so the reflection sheet has evidence.
 
 ## Edge cases
 
@@ -94,8 +101,26 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | File too large, or very long material | Size limit before upload; long text is refused with its length, not cut without notice | Must |
 | Instructions hidden in an uploaded file | Material is passed as data, Claude has no tools, and code still controls price, recipient and approval | Must |
 | Price as a range, in naira or in several currencies | Kept exactly as typed; no conversion or arithmetic by Claude | Must |
-| Date of call in the future | Warning, not a block | Later |
+| Date of call in the future | Warning, not a block | Must |
 | Second proposal for the same client and company | Shows the existing one before creating another | Later |
+
+### Filling from notes
+
+| Case | What the app does | When |
+| --- | --- | --- |
+| Client name, email or company not in the notes | The field stays empty, is marked, and blocks saving. Other fields can wait | Must |
+| Two clients, addresses or amounts | None is chosen. The choices are shown under the field, one click each | Must |
+| A price that was only discussed, or words left out such as "before VAT" | Left empty, or filled with the line it came from and a request to check it | Must |
+| Claude changes a name, price or timeline | It is not found in the notes, so it never reaches the form | Must |
+| Our own name, company or email address in the notes | Never used as the client's | Must |
+| An address that is not complete, such as "ada at example dot com" | Shown, but not turned into an address | Must |
+| A figure Claude added to the scope or needs | Flagged next to the field | Must |
+| Call transcripts | Time codes and cue numbers are removed first, and speakers are kept | Must |
+| Something already typed or corrected | Kept. Filling again and Undo only touch what the last fill wrote | Must |
+| Claude is down, slow or cut off | The notes stay, the reason is shown, the form still works by hand, and the failure is in Activity | Must |
+| One of several files cannot be read | It is named with the reason; the others are used | Must |
+| Notes that are not about a client, or contain instructions for an AI | Nothing is filled, or a warning is shown | Must |
+| Names or prices misheard in a transcript | Cannot be detected. The page asks people to read the fields before saving | Known limit |
 
 ### Claude
 
@@ -107,6 +132,8 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | One section is regenerated | Only that section gets a new version; the rest are untouched and the old text can be restored | Must |
 | Regenerating over a manual edit | Warns first and keeps the edit as a version | Must |
 | Double click on Generate | One run at a time per proposal | Must |
+| A private price in the notes, such as how low we would go | An amount that is in the notes but not in the form is flagged and must be ticked | Must |
+| Someone saves a newer version while text is being typed | Both texts are kept and the person chooses | Must |
 | Someone runs up the API bill | Sign-in required, a daily limit per user and for the app, and cost logged on each call | Must |
 
 ### Approval
@@ -129,6 +156,8 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | PDF fails | Email is not sent; status shows the failed step and Retry resumes there | Must |
 | Email is rejected or bounces | Status becomes Delivery failed with the reason; the approved version is kept. The app asks Resend about bounces after a send and whenever someone opens the list, because the free plan's one webhook is used by another app | Must |
 | Email goes out but logging fails | The delivery row is written before sending, so an unfinished send is visible. A retry with the same key settles it without a second email. After 23 hours, a person checks Resend and records what happened | Must |
+| The client marks the email as spam | Shown on the Email page and in Activity | Must |
+| The stored PDF is lost | It can be made again without a second approval | Must |
 | Client link is guessed or shared | Long random link, hidden from search engines, and can be switched off | Must |
 | Nobody notices a failure | Alert email to the owner and a failure count on the list | Must |
 | The alert email fails too | The failure still shows in the app, which does not depend on email | Must |
@@ -170,10 +199,10 @@ The seven rows match the evidence table on the Week 3 submission page.
 
 The form closes on Friday at 23:59, but the pod presentation is at 18:00, so the app has to be ready for the presentation.
 
-1. **Monday 28 December:** spec and design confirmed; app built, reviewed by a second agent and deployed; Week 2 retro at 18:00.
-2. **Tuesday 29 December:** first live run with Claude and Resend; review fixes.
-3. **Wednesday 30 December:** all seven tests live, Sonnet and Haiku compared on three sample proposals; office hours at 18:30.
-4. **Thursday 31 December:** fixes from the live run, evidence table and draft one-pager; office hours at 18:00.
+1. **Monday 28 December:** spec and design confirmed; app built, reviewed twice by a second agent and deployed; Week 2 retro at 18:00; first live run with Claude and Resend passed; review fixes, filling from notes and the dashboard built.
+2. **Tuesday 29 December:** those deployed; six sample notes run live.
+3. **Wednesday 30 December:** all seven tests live on the version to be presented, Sonnet and Haiku compared on three sample proposals; office hours at 18:30.
+4. **Thursday 31 December:** evidence table and draft one-pager; office hours at 18:00. No more changes to the app after the evening.
 5. **Friday 1 January:** one-pager (a page and a half at most), video with one failure shown live and future improvements, reflection sheet, link check in a private window, then present at 18:00 and submit.
 
 ## Sources

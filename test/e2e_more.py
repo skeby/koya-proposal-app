@@ -83,7 +83,7 @@ with sync_playwright() as pw:
     # signing in and out
     q = br.new_context().new_page(); q.goto(f"{B}/proposals/{i}"); ok("signed out, a link leads to sign-in", "/sign-in?next=" in q.url); sign_in(q, "approver@koya.test", "approver-local"); ok("and after signing in, to the page asked for", q.url == f"{B}/proposals/{i}")
     q.goto(B + "/sign-in"); q = br.new_context().new_page(); q.goto(f"{B}/sign-in?next=https://evil.example/x"); sign_in(q, "approver@koya.test", "approver-local"); ok("an outside address after sign-in is ignored", q.url.startswith(B))
-    s.goto(B + "/proposals/new"); s.fill("#client_name", "Typed before the session ended"); s.context.clear_cookies(); btn(s, "Fill with a made-up client").click(); s.fill("#client_name", "Typed before the session ended"); btn(s, "Save and continue").click()
+    s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click(); s.context.clear_cookies(); s.fill("#client_name", "Typed before the session ended"); btn(s, "Save and continue").click()
     s.wait_for_url("**/sign-in**"); told = s.get_by_text("What you typed is kept").count() >= 1; s.screenshot(path=S + "44-signed-out.png"); sign_in(s, "sales@koya.test", "sales-local")
     if not s.url.endswith("/proposals/new"): s.get_by_role("link", name="New proposal").first.click(); s.wait_for_url("**/proposals/new")
     ok("when the session ends, the page says so and the text is still there after signing in", told and s.input_value("#client_name") == "Typed before the session ended")
@@ -92,5 +92,72 @@ with sync_playwright() as pw:
     ok("someone else signing in on the same tab does not see it", s.input_value("#client_name") == ""); s.context.clear_cookies(); s.goto(B + "/sign-in"); sign_in(s, "sales@koya.test", "sales-local")
     i = new(company_name="Leaving Ltd"); state(claude="hang"); btn(s, "Generate proposal").first.click(); s.wait_for_timeout(1500); btn(s, "Account menu").click(); s.get_by_role("menuitem", name="Sign out").click()
     s.wait_for_url("**/sign-in", timeout=5000); state(claude="ok"); s.goto(B + "/proposals"); ok("signing out works at once, also while Claude is writing", "/sign-in" in s.url)
+    s.goto(B + "/sign-in"); sign_in(s, "sales@koya.test", "sales-local")
+
+    # ---------- filling the form from notes ----------
+    val = lambda k: s.input_value("#" + k)
+    def panel(text=None, fresh=True):
+        if fresh: s.goto(B + "/proposals/new")
+        if s.locator("#notes").count() == 0: btn(s, "Fill from notes").click()
+        if text is not None: s.fill("#notes", text)
+    def fill(): btn(s, "Fill in the form").click(); expect(s.get_by_text(re.compile("filled from your notes")).first).to_be_visible(timeout=30000); s.wait_for_timeout(200)
+    s.goto(B + "/proposals/new"); s.wait_for_timeout(300); s.screenshot(path=S + "50-new.png"); ok("the form is what opens, with the notes closed", s.locator("#notes").count() == 0 and s.locator("#client_name").is_visible())
+    panel(fresh=False); btn(s, "Use example notes").click(); s.wait_for_timeout(300); s.screenshot(path=S + "51-notes-open.png"); fill(); s.screenshot(path=S + "52-filled.png"); s.screenshot(path=S + "52-filled-full.png", full_page=True)
+    ok("notes fill the form, and the price and timeline are the notes' own words", val("client_name") == "Ifeoma Okafor" and val("company_name") == "Adire House" and val("estimated_pricing") == "₦2,400,000, half upfront and half when it goes live" and val("proposed_timeline") == "5 weeks, starting mid January")
+    note = lambda k: s.locator(f"#{k}-note").inner_text()
+    ok("a required field that is not in the notes is named, marked and still blocks saving", "Needed to save" in note("client_email") and s.get_by_text("Needs you:").count() == 1 and "To confirm" in note("goals_and_objectives"))
+    btn(s, "Save and continue").click(); s.wait_for_timeout(300); ok("saving without it is refused in place", s.url.endswith("/proposals/new") and "Enter the client's email." in note("client_email"))
+    s.fill("#project_scope", "My own scope."); btn(s, "Undo").click(); s.wait_for_timeout(300)
+    ok("Undo empties what the fill wrote and keeps what I changed", val("client_name") == "" and val("project_scope") == "My own scope." and val("salesperson_name") != "")
+    fill(); ok("filling again leaves my own text alone and says so", val("project_scope") == "My own scope." and s.get_by_text("Left as you typed").count() == 1)
+    s.fill("#client_email", "delivered@resend.dev"); btn(s, "Save and continue").click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); ok("the notes are saved with the proposal", s.get_by_text("Call notes").count() >= 1)
+    s.goto(B + "/proposals/new"); s.wait_for_timeout(300); ok("the next new proposal starts empty", val("client_name") == "" and s.locator("#notes").count() == 0)
+
+    panel("Call with Ifeoma Okafor, Adire House, yesterday\nor maybe Bisi Ade\nada@one.com or ben@two.com, not adeyinka@checkmeout.me\norders are slow, they lose ₦500,000 a month\n5 weeks if they send the files\n₦2,400,000 before VAT"); fill(); s.screenshot(path=S + "53-choices.png")
+    ok("two names, addresses or amounts are offered as choices, not guessed", val("client_name") == "" and val("client_email") == "" and val("estimated_pricing") == "" and btn(s, "ben@two.com").count() == 1 and btn(s, "Bisi Ade").count() == 1)
+    btn(s, "ben@two.com").click(); ok("one click takes a choice", val("client_email") == "ben@two.com" and btn(s, "ada@one.com").count() == 0)
+    ok("yesterday is worked out by the app", s.locator("#date_of_call").inner_text().strip() != "" and s.locator("#date_of_call").inner_text() != sql("select to_char(now() at time zone 'Africa/Lagos', 'FMDD FMMonth YYYY')"))
+    btn(s, "Discard").click(); s.wait_for_timeout(200); ok("Discard clears the form and keeps the notes", val("client_email") == "" and "Bisi Ade" in s.input_value("#notes"))
+    state(claude="wrongprice"); panel("Call with Ifeoma Okafor, Adire House\norders are slow\n₦2,400,000 agreed"); fill(); state(claude="ok"); ok("a price Claude got wrong never reaches the form", val("estimated_pricing") == "" and "9,999,999" not in s.inner_text("#content") and btn(s, "₦2,400,000").count() == 1)
+    btn(s, "Undo").click(); s.fill("#notes", "Mix the flour with two eggs and bake for an hour"); btn(s, "Fill in the form").click(); expect(s.get_by_text("does not look like notes about a client project")).to_be_visible(); ok("text about something else fills nothing", val("client_name") == "")
+    panel("Too short"); btn(s, "Undo").click() if btn(s, "Undo").count() else None; btn(s, "Fill in the form").click(); expect(s.get_by_text("not enough text here")).to_be_visible(); ok("a few words are refused without calling Claude")
+    calls = lambda: int(sql("select count(*) from ai_calls where purpose='fill'"))
+    for mode, words in [("overloaded", "Claude is having problems"), ("cutoff", "was cut off"), ("badkey", "key was rejected")]:
+        state(claude=mode); s.fill("#notes", f"Call with Ifeoma Okafor, Adire House about orders. {mode}"); btn(s, "Fill in the form").click(); expect(s.get_by_text(words).first).to_be_visible(timeout=60000); state(claude="ok")
+        if mode == "overloaded": s.screenshot(path=S + "54-fill-failed.png")
+        ok(f"fill fails ({mode}): the reason is shown and the notes stay", mode in s.input_value("#notes") and btn(s, "Fill in the form").is_enabled())
+    s.goto(B + "/activity"); ok("a failed fill is in the salesperson's own Activity", s.get_by_text("Filling the form from notes failed").count() >= 3); o = person("other@koya.test", "other-local"); o.goto(B + "/activity"); ok("and not in anyone else's", o.get_by_text("Filling the form from notes failed").count() == 0)
+    # files
+    vtt = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nTunde: Call with Ifeoma Okafor, Adire House\n\n2\n00:00:05.000 --> 00:00:09.000\nIfeoma: orders are slow, ifeoma@adire.example"
+    panel(""); s.set_input_files("input[type=file]", [{"name": "call.vtt", "mimeType": "text/vtt", "buffer": vtt.encode()}, {"name": "x.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\n" + bytes(500)}, {"name": "brief.txt", "mimeType": "text/plain", "buffer": "Adire House wants all orders in one place within 5 weeks for ₦2,400,000.".encode()}])
+    expect(s.get_by_text("not a PDF, Word")).to_be_visible(); expect(s.get_by_text("brief.txt")).to_be_visible(); s.wait_for_timeout(200); s.screenshot(path=S + "55-files.png"); fill()
+    ok("files and a transcript fill the form, and one bad file does not stop the others", val("client_email") == "ifeoma@adire.example" and val("estimated_pricing").startswith("₦2,400,000") and s.get_by_text("call.vtt").count() == 1)
+    # while Claude reads
+    s.reload(); state(claudeDelay=4000); panel("Call with Ifeoma Okafor, Adire House, this morning\norders are slow\n₦2,400,000", fresh=False); btn(s, "Fill in the form").click(); s.wait_for_timeout(500); waits = btn(s, "Save and continue").is_disabled(); s.fill("#company_name", "Typed meanwhile"); s.get_by_role("button", name="Close the notes").click()
+    expect(s.get_by_text(re.compile("filled from your notes"))).to_be_visible(timeout=20000); ok("closed while Claude reads, it still fills the form, and not over what I typed meanwhile", waits and val("company_name") == "Typed meanwhile" and val("client_name") == "Ifeoma Okafor"); s.screenshot(path=S + "56-closed-summary.png")
+    panel(fresh=False); btn(s, "Fill again").click(); s.wait_for_timeout(300); s.get_by_role("link", name="Activity").click(); s.wait_for_url("**/activity"); s.wait_for_timeout(5000); s.get_by_role("link", name="Dashboard").click(); s.wait_for_url("**/dashboard"); s.get_by_role("link", name="New proposal").click(); s.wait_for_url("**/proposals/new")
+    ok("leaving the page keeps the notes and the form", val("company_name") == "Typed meanwhile" and "orders are slow" in s.input_value("#notes")); state(claudeDelay=0)
+    # phone
+    s.set_viewport_size({"width": 390, "height": 844}); s.reload(); s.wait_for_timeout(400); s.screenshot(path=S + "m-new.png"); btn(s, "Fill from notes").click(); s.wait_for_timeout(500); btn(s, "Use example notes").click(); s.wait_for_timeout(200); s.screenshot(path=S + "m-notes.png"); seen = btn(s, "Fill in the form").bounding_box(); fill(); s.wait_for_timeout(500); s.screenshot(path=S + "m-filled.png")
+    ok("on a phone the notes open over the form and close once it is filled", seen["y"] + seen["height"] <= 844 and s.locator("#notes").count() == 0 and s.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0)
+    s.get_by_role("button", name="Client email").click(); s.wait_for_timeout(700); ok("the summary leads to the missing field", s.evaluate("document.activeElement.id") == "client_email"); s.set_viewport_size({"width": 1440, "height": 900})
+
+    # the date picker
+    s.reload(); s.wait_for_timeout(300); s.locator("#date_of_call").focus(); s.keyboard.press("Enter"); s.wait_for_timeout(400); s.screenshot(path=S + "57-date.png"); s.keyboard.press("ArrowLeft"); s.keyboard.press("Enter"); s.wait_for_timeout(300)
+    ok("the date can be picked with the keyboard and is written out", s.locator("#date_of_call").inner_text().strip() == sql("select to_char((now() at time zone 'Africa/Lagos')::date - 1, 'FMDD FMMonth YYYY')"), s.locator("#date_of_call").inner_text())
+    # wide screens
+    for w in (1024, 1920, 2560):
+        s.set_viewport_size({"width": w, "height": 1100}); s.goto(B + "/proposals/new"); s.wait_for_timeout(300); s.screenshot(path=S + f"58-new-{w}.png"); ok(f"the form fits {w}px", s.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0 and s.evaluate("Math.max(...[...document.querySelectorAll('textarea')].map((t) => t.offsetWidth))") <= 1250, str(s.evaluate("Math.max(...[...document.querySelectorAll('textarea')].map((t) => t.offsetWidth))")))
+    s.set_viewport_size({"width": 1440, "height": 900})
+
+    # ---------- dashboard ----------
+    s.goto(B + "/dashboard"); s.wait_for_timeout(400); s.screenshot(path=S + "60-dashboard-sales.png", full_page=True); a.goto(B + "/dashboard"); a.wait_for_timeout(400); a.screenshot(path=S + "61-dashboard-approver.png", full_page=True); o.goto(B + "/dashboard"); o.wait_for_timeout(300); o.screenshot(path=S + "62-dashboard-empty.png")
+    stat = lambda p, label: p.locator("dl > div").filter(has_text=label).locator("dd").first.inner_text()
+    sent = sql("select count(distinct proposal_id) from deliveries where outcome='sent'"); ok("sent counts each proposal once, and not the ones that bounced", stat(s, "Sent in the last 30 days") == sent == stat(a, "Sent in the last 30 days"), sent)
+    ok("needs you now matches the list below it", stat(s, "Needs you now") == str(s.locator("section").filter(has_text="What to do next").get_by_role("listitem").count()), stat(s, "Needs you now"))
+    ok("the approver sees waiting proposals and the Claude cost", stat(a, "Waiting for your decision") == sql("select count(*) from proposals where status='in_review'") and stat(a, "Claude cost").startswith("$"))
+    ok("someone with no proposals gets a way to start, not zeros", o.locator("dl").count() == 0 and o.get_by_role("link", name="New proposal").count() >= 1)
+    for p, who in ((s, "sales"), (a, "approver")): p.set_viewport_size({"width": 390, "height": 844}); p.wait_for_timeout(300); p.screenshot(path=S + f"m-dashboard-{who}.png"); ok(f"the {who} dashboard fits a phone", p.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0); p.set_viewport_size({"width": 1440, "height": 900})
+    a.goto(B + "/settings"); a.wait_for_timeout(300); a.screenshot(path=S + "63-settings.png"); a.goto(B + "/activity"); a.wait_for_timeout(300); a.screenshot(path=S + "64-activity.png")
     print("page errors:", json.dumps(sorted(set(errors)), indent=1))
 bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None

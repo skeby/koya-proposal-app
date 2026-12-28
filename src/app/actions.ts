@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { z } from "zod"
 import { ClaudeError, drillError } from "@/lib/ai/client"
+import { readNotes } from "@/lib/ai/notes"
 import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
 import { actionUser, getMe } from "@/lib/auth"
 import { getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getSections, sectionText } from "@/lib/data"
@@ -11,11 +12,13 @@ import { alertFailure, createPdf, sendProposal } from "@/lib/delivery"
 import { askResend, type DeliveryCheck } from "@/lib/email/reports"
 import { AppError, messageFor, type Result } from "@/lib/errors"
 import { checkedText, MAX_FILE_BYTES, readFileText } from "@/lib/materials"
+import { buildFill, type Fill, type Source } from "@/lib/notes/fill"
 import { cleanText, intakeSchema, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
 import { checkSections, countToCheck, currentCheck } from "@/lib/proposal/review"
 import { safePath } from "@/lib/safe-path"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
+import { today } from "@/lib/today"
 
 /** Runs an action and turns any error into a message for the screen. */
 async function attempt<T>(work: () => Promise<T>): Promise<Result<T>> {
@@ -62,12 +65,50 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
 
 // ---------- inputs ----------
 
-export async function createProposal(input: unknown): Promise<Result<string>> {
+const notesSchema = z.array(z.object({ name: z.string(), text: z.string() })).max(5, "Use up to 5 pieces: your notes and 4 files.")
+
+/** Notes and files as text, cleaned the same way whether they fill the form or are saved with it. */
+function parseNotes(input: unknown): Source[] {
+  const parsed = notesSchema.safeParse(input)
+  if (!parsed.success) throw new AppError(parsed.error.issues[0].message)
+  const notes = parsed.data.filter((n) => n.text.trim()).map((n) => ({ name: cleanText(n.name).slice(0, 120) || "Notes", text: checkedText(n.text, `"${n.name}"`, 1) }))
+  const total = notes.reduce((sum, n) => sum + n.text.length, 0)
+  if (total > 60_000) throw new AppError(`Your notes and files have ${total.toLocaleString("en")} characters together. The limit is 60,000. Remove a file or shorten the notes.`)
+  return notes
+}
+
+/** Saves a new proposal, together with the notes it was filled from. */
+export async function createProposal(input: unknown, notes: unknown = []): Promise<Result<string>> {
   return attempt(async () => {
     const me = await actionUser("salesperson")
-    const id = await rpc<string>("create_proposal", { p_actor: me.id, p_intake: parseIntake(input) })
+    const id = await rpc<string>("create_proposal", { p_actor: me.id, p_intake: parseIntake(input), p_notes: parseNotes(notes) })
     refresh()
     return id
+  })
+}
+
+/** Reads one file for the notes panel. Nothing is stored: there is no proposal to keep it with yet. */
+export async function readNotesFile(form: FormData): Promise<Result<Source>> {
+  return attempt(async () => {
+    await actionUser("salesperson")
+    const { name, bytes } = await fileFrom(form)
+    return { name, text: await readFileText(name, bytes) }
+  })
+}
+
+/** Sorts the notes into the form. Saves nothing, except a record of the Claude call. */
+export async function fillFromNotes(input: unknown): Promise<Result<Fill>> {
+  return attempt(async () => {
+    const me = await actionUser("salesperson")
+    const notes = parseNotes(input)
+    if ((notes.map((n) => n.text).join(" ").match(/[\p{L}\p{N}]{2,}/gu)?.length ?? 0) < 5) throw new AppError("There is not enough text here to use. Add a little more.")
+    try {
+      const reading = await readNotes(me.id, notes)
+      return buildFill(reading, notes, { today: today(), salesperson: me.full_name, ours: [me.email, process.env.REPLY_TO ?? "", process.env.EMAIL_FROM ?? ""] })
+    } catch (error) {
+      if (!(error instanceof ClaudeError)) throw error
+      throw new AppError(error.message)
+    }
   })
 }
 
@@ -91,14 +132,18 @@ export async function pasteMaterial(id: string, name: string, text: string): Pro
   })
 }
 
+async function fileFrom(form: FormData) {
+  const file = form.get("file")
+  if (!(file instanceof File)) throw new AppError("Choose a file first.")
+  const name = cleanText(file.name).replace(/\s+/g, " ").slice(0, 120) || "File"
+  if (file.size > MAX_FILE_BYTES) throw new AppError(`"${name}" is larger than 4 MB. Paste the part that matters instead.`)
+  return { name, bytes: new Uint8Array(await file.arrayBuffer()) }
+}
+
 export async function uploadMaterial(id: string, form: FormData): Promise<Result> {
   return attempt(async () => {
     const me = await actionUser("salesperson")
-    const file = form.get("file")
-    if (!(file instanceof File)) throw new AppError("Choose a file first.")
-    const name = cleanText(file.name).replace(/\s+/g, " ").slice(0, 120) || "File"
-    if (file.size > MAX_FILE_BYTES) throw new AppError(`"${name}" is larger than 4 MB. Paste the part that matters instead.`)
-    const bytes = new Uint8Array(await file.arrayBuffer())
+    const { name, bytes } = await fileFrom(form)
     const content = await readFileText(name, bytes)
     const material = crypto.randomUUID()
     const path = `${id}/${material}`
@@ -110,7 +155,7 @@ export async function uploadMaterial(id: string, form: FormData): Promise<Result
     try {
       await rpc("add_material", {
         p_actor: me.id, p_id: id, p_material: material, p_kind: "file", p_name: name,
-        p_size: file.size, p_content: content, p_path: path,
+        p_size: bytes.length, p_content: content, p_path: path,
       })
     } catch (problem) {
       await store.remove([path])

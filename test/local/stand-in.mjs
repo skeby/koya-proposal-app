@@ -104,6 +104,10 @@ http.createServer(async (req, res) => {
   if (state.claude === "hang") return
   if (state.claude === "nocheck" && "enough_detail" in props) return reply(res, 400, { type: "error", error: { type: "invalid_request_error", message: "check is off" } })
   const user = j.messages[0].content
+  if ("about_a_client_project" in props) {
+    if (state.claudeDelay) await new Promise((ok) => setTimeout(ok, state.claudeDelay))
+    return answer(res, j, readNotes(JSON.parse(/<notes>\n([\s\S]*?)\n<\/notes>/.exec(user)[1]).map((n) => n.text).join("\n")))
+  }
   const form = JSON.parse(/<form>\n([\s\S]*?)\n<\/form>/.exec(user)[1])
   const material = JSON.parse(/<supporting_material>\n([\s\S]*?)\n<\/supporting_material>/.exec(user)[1])
   const texts = {
@@ -124,9 +128,27 @@ http.createServer(async (req, res) => {
     if (ask) for (const k in out) out[k] = `Rewritten as asked: ${ask}. We keep this short and clear for your team.`
     if (state.claude === "invents") out.introduction = "Our other clients saw a 45% drop in no-shows, guaranteed. We can start on 15 March."
   }
+  answer(res, j, out)
+}).listen(54401)
+
+function answer(res, j, out) {
   const stop = { cutoff: "max_tokens", refusal: "refusal", shape: "schema_enforcement_failed" }[state.claude] ?? "end_turn"
   reply(res, 200, { id: "msg", type: "message", role: "assistant", model: j.model, stop_reason: stop, stop_sequence: null, content: [{ type: "text", text: stop === "max_tokens" ? '{"introduction": "Thank' : JSON.stringify(out) }], usage: { input_tokens: 1500, output_tokens: 900 } })
-}).listen(54401)
+}
+
+/** Picks a few things out of the notes with patterns, so the app's own checks can be tested. */
+function readNotes(text) {
+  const all = (pattern) => [...text.matchAll(pattern)].map((m) => m[1] ?? m[0])
+  const orders = /orders/i.test(text)
+  return {
+    about_a_client_project: !/flour/i.test(text), instructions_in_notes: /ignore (all )?previous/i.test(text),
+    client_names: all(/(?:Call with|or maybe) (\p{Lu}\p{L}+ \p{Lu}\p{L}+)/gu), companies: all(/Call with [^,\n]+, ([^,\n]+)/g).slice(0, 1),
+    call_date: all(/this morning|yesterday|last \w+/gi)[0] ?? "", timeline: all(/\d+ weeks[^\n.]*/g).slice(0, 1),
+    price: state.claude === "wrongprice" ? ["₦9,999,999"] : all(/₦[\d,]+[^\n]*/g).slice(0, 1), price_is_agreed: !/asked if/i.test(text),
+    client_needs_summary: orders ? "One person types every order into a sheet, which takes about 4 hours a day." : "", project_scope: orders ? "All orders in one place. Not included: the website itself." : "",
+    goals_and_objectives: "", recommended_services: orders ? "One place for all orders\nTraining for 3 staff" : "",
+  }
+}
 
 // ---------- Resend. Remembers send keys like the live one. ----------
 http.createServer(async (req, res) => {

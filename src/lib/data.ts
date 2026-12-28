@@ -65,6 +65,27 @@ export async function getDeliveries(id: string): Promise<Delivery[]> {
 
 export const getDelivery = async (id: string): Promise<Delivery | null> => (await getDeliveries(id))[0] ?? null
 
+/** The newest deliveries across every proposal this person can see. */
+export async function getAllDeliveries(): Promise<Delivery[]> {
+  const db = await userClient()
+  return must(await db.from("deliveries").select("*").order("created_at", { ascending: false }).limit(1000)) as Delivery[]
+}
+
+/** The latest comment for each proposal an approver sent back. */
+export async function getRequestedChanges(): Promise<Record<string, string>> {
+  const db = await userClient()
+  const rows = must(await db.from("approvals").select("proposal_id,comment").eq("decision", "changes_requested")
+    .order("decided_at", { ascending: true }).limit(500)) as { proposal_id: string; comment: string | null }[]
+  return Object.fromEntries(rows.map((r) => [r.proposal_id, r.comment ?? ""]))
+}
+
+/** Claude calls in the last 24 hours, the same window the daily limit uses. */
+export async function getDaySpend(): Promise<{ calls: number; cost: number }> {
+  const db = await userClient()
+  const rows = must(await db.from("ai_calls").select("cost_usd").gt("created_at", new Date(Date.now() - 86_400_000).toISOString())) as { cost_usd: number }[]
+  return { calls: rows.length, cost: rows.reduce((n, r) => n + Number(r.cost_usd), 0) }
+}
+
 export async function getEvents(proposal?: string): Promise<Event[]> {
   const db = await userClient()
   let q = db.from("events").select("*").order("id", { ascending: false }).limit(200)
