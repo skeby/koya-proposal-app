@@ -17,13 +17,13 @@ Quotes. For these fields, copy the words exactly as they stand in the notes, cha
 - client_names: the person at the client who will receive the proposal. Only their name, no title. If the notes are about more than one client and it is not clear which one the proposal is for, give each. Never the salesperson or a colleague at Koya.
 - companies: the client's company. More than one only if it is not clear which is the client. Never Koya.
 - call_date: the words that say when the call was, such as "this morning", "last Thursday" or "12 Dec". Not a greeting such as "good morning", a deadline or a start date.
-- timeline: how long the work takes and when it starts, as agreed or offered to the client. 1 quote if the words stand together, up to 3 if they do not. Not how long the client has had the problem.
-- price: what the client will pay for this project, with the payment terms if the notes give them. 1 quote if the words stand together, up to 3 if they do not. Not the client's own turnover, losses or budget, and not how low we would go.
+- timeline: only the words for how long the work takes and when it starts, as agreed or offered to the client. 1 quote if the words stand together, up to 3 if they do not. Not how long the client has had the problem.
+- price: only the amount the client will pay for this project, with the payment terms if the notes give them. Start at the amount, not at words such as "we agreed". 1 quote if the words stand together, up to 3 if they do not. Not the client's own turnover, losses or budget, and not how low we would go.
 - price_in_doubt: true if the notes show that this price is not settled: only an idea or a question, a range someone floated, still to be discussed, or refused by the client. A price that is simply written down, with nothing against it, is not in doubt.
 
 Your own words. For these fields, put what the notes say into plain, complete sentences in English. Arrange, do not add. Write every number exactly as the notes do. In a transcript, tell apart what the client asked for and what the salesperson only suggested.
 - client_needs_summary: the problem the client wants solved, and what it costs them today.
-- project_scope: what will be built or delivered, and what the notes say is left out. What the client asked us to build or do for them counts, such as "they want the photos filed by order number".
+- project_scope: what will be built or delivered, and what the notes say is left out. What the client asked for counts as scope, even if nobody wrote down a plan for it. Say each thing once, as work to be done.
 - goals_and_objectives: what the client wants to be true afterwards. Only if the notes say it; do not turn the needs around into goals.
 - recommended_services: the separate things the client will get, one per line, no bullets. If the notes only describe what will be built, list its parts.
 Leave out of these: margins, costs, how low we would go on price, opinions about the client or their staff, competitors, phone numbers, and remarks between colleagues. Do not mention the price or the timeline in them, not even that a price was too high or is still open.

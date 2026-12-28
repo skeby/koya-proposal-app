@@ -1,6 +1,6 @@
 import { figuresIn, findUnsupported } from "@/lib/proposal/claims"
 import { cleanText, FIELDS, type FieldKey } from "@/lib/proposal/fields"
-import { almostEmail, amountsIn, clientEmails, findInNotes, type Found, leavesOut, nameCase } from "./copy"
+import { almostEmail, amountsIn, clientEmails, findInNotes, type Found, fromAmount, leavesOut, nameCase } from "./copy"
 import { readDate } from "./dates"
 
 export type Source = { name: string; text: string }
@@ -85,7 +85,7 @@ export function buildFill(r: Reading, sources: Source[], ctx: { today: string; s
   const amounts = amountsIn(notes)
   if (!price.length && !amounts.length) leave("estimated_pricing", NOT_THERE)
   else {
-    const copied = price.length && price.every(Boolean) ? price.map((p) => p!.text).join(", ") : ""
+    const copied = price.length && price.every(Boolean) ? fromAmount(price.map((p) => p!.text).join(", ")) : ""
     const inside = amountsIn(copied)
     // "Three million naira" is a price too. Words with no amount in them are not.
     const value = /\d/.test(copied) || inside.length ? copied : null

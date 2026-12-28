@@ -136,6 +136,13 @@ describe("the filled form", () => {
     expect(f.fields.project_scope?.notes).toEqual(["“Three million naira” is money. Take it out unless the client should read it here."])
     expect(f.fields.client_needs_summary?.notes).toEqual([])
   })
+  it("starts the price at the amount", () => {
+    const price = (text: string) => fillFrom(text, { price: [text] }).fields.estimated_pricing?.value
+    expect(price("We agree ₦700k")).toBe("₦700k")
+    expect(price("price is: ₦2m, 40% to start")).toBe("₦2m, 40% to start")
+    expect(price("about ₦2m plus VAT")).toBe("about ₦2m plus VAT")
+    expect(price("three million naira")).toBe("three million naira")
+  })
   it("points out words in the timeline or price that would read wrong to the client", () => {
     const f = fillFrom("4 weeks after they give us access\n₦2m, 40% to start", { timeline: ["4 weeks after they give us access"], price: ["₦2m, 40% to start"] })
     expect(f.fields.proposed_timeline?.notes).toEqual(["“they” will be printed as it stands. Reword it for the client."])

@@ -2,7 +2,7 @@
 
 These runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version: 108 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
+Results on the current version: 109 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -107,7 +107,7 @@ On 28 December 2026 at 22:00, with the six notes in `test/live-notes.md` and one
 | "Good morning" was taken for the date of the call | Greetings are skipped |
 | With ₦1,200,000 and ₦1 in the notes, only the first was offered | Amounts are compared by value, not by their letters |
 
-All six notes were run again on the deployed fix the same evening, and each fix held. In notes 5 and 6 the scope came back empty, because the client only said what they want. Claude is now told that this counts as scope; still to be checked live.
+All six notes were run again on the deployed fix the same evening, and each fix held. In notes 5 and 6 the scope came back empty, because the client only said what they want. Claude is now told that this counts as scope, and it filled both when they ran again at 23:15. That run found two more: the example in Claude's instructions was a sentence from note 6, so Claude repeated it in the scope, and note 5 gave the price as "We agree ₦700k". The example is gone, and code starts the price at the amount. To be checked live with the next deploy, with new notes that Claude's instructions have never been written around.
 
 ## Sample proposals, run through the live app
 

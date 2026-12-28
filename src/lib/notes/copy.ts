@@ -63,6 +63,12 @@ function sentenceEnd(after: string) {
 /** Words that say nothing about the terms, such as "Price:" or "we agreed". */
 const PLAIN = /\b(?:timeline|duration|price|pricing|cost|budget|fee|total|we|they|she|he|said|say|agree|agreed|is|it|the|a|and|for|at|of)\b/gi
 
+/** The price from its first word that matters: "We agree ₦700k" is "₦700k". */
+export function fromAmount(price: string): string {
+  const at = /[\p{L}\p{N}₦$€£₵#]/u.exec(price.replace(PLAIN, (w) => " ".repeat(w.length)))?.index ?? 0
+  return price.slice(at)
+}
+
 /** True if the sentence says more than the pieces copied out of it, such as "₦3m before VAT" when only "₦3m" was copied. */
 export function leavesOut(found: Found, copied: string[]): boolean {
   const rest = [...copied].sort((a, b) => b.length - a.length).reduce((s, c) => s.replace(c, " "), found.sentence)
