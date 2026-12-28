@@ -15,8 +15,9 @@ export function waitingFor(p: Proposal, role: Role): boolean {
   return p.status === "approved" || p.status === "delivery_failed" || p.status === "sending" || Boolean(p.returned_at) || runProblem(p) !== null
 }
 
-/** Why the last Claude run left nothing, if it did. A run that went quiet was cut off by the server. */
+/** Why the last Claude run left nothing, if it did. A run that went quiet was cut off by the server. Only a draft can still act on it. */
 export function runProblem(p: Proposal): string | null {
+  if (p.status !== "draft") return null
   if (p.last_error) return p.last_error.message
   return p.run_id && !runIsLive(p) ? "Claude's last run stopped before it finished, so nothing was saved. Your inputs are safe. Try again." : null
 }

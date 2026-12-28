@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { createProposal, saveInputs } from "@/app/actions"
-import { getKept, inputsKey, keep } from "@/components/unsaved"
+import { getKept, inputsKey, keep, newInputsKey } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -35,12 +35,12 @@ const SAMPLE: Partial<Intake> = {
   estimated_pricing: "₦3,200,000, paid in two halves: 50% at the start and 50% at handover.",
 }
 
-export function IntakeForm({ proposal, salesperson, today, allowed, readOnly = false }: {
+export function IntakeForm({ proposal, me, salesperson, today, allowed, readOnly = false }: {
   proposal?: { id: string; revision: number; intake: Intake }
-  salesperson: string; today: string; allowed: string[]; readOnly?: boolean
+  me: string; salesperson: string; today: string; allowed: string[]; readOnly?: boolean
 }) {
   const start: Intake = proposal?.intake ?? { ...EMPTY_INTAKE, salesperson_name: salesperson, date_of_call: today }
-  const memory = inputsKey(proposal?.id)
+  const memory = proposal ? inputsKey(proposal.id) : newInputsKey(me)
   const [values, setValues] = useState<Intake>(() => (readOnly ? start : { ...start, ...getKept<Partial<Intake>>(memory) }))
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
   const { busy, error, run } = useAction()
@@ -93,7 +93,7 @@ export function IntakeForm({ proposal, salesperson, today, allowed, readOnly = f
             const field = FIELDS.find((f) => f.key === key)!
             const wide = !SHORT.has(key)
             const props = {
-              id: key, value: values[key], maxLength: field.max + 200, "aria-invalid": Boolean(errors[key]) || undefined,
+              id: key, value: values[key], "aria-invalid": Boolean(errors[key]) || undefined,
               "aria-describedby": `${key}-note`, required: REQUIRED.has(key),
               onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(key, e.target.value),
             }
@@ -104,7 +104,7 @@ export function IntakeForm({ proposal, salesperson, today, allowed, readOnly = f
                   ? <Textarea {...props} rows={group.title === "Terms" ? 2 : 4} className="field-sizing-content min-h-16" />
                   : <Input {...props} type={key === "client_email" ? "email" : key === "date_of_call" ? "date" : "text"} autoComplete="off" />}
                 <p id={`${key}-note`} className={cn("text-xs", errors[key] ? "text-destructive" : "text-muted-foreground")}>
-                  {errors[key] ??
+                  {values[key].length > field.max ? <span className="text-destructive">{values[key].length.toLocaleString("en")} of {field.max.toLocaleString("en")} characters. Shorten it before you save.</span> : errors[key] ??
                     (key === "client_email" && notAllowed ? <span className="text-warning">This address is not on the allowed list yet. An approver has to add it before you can send.</span>
                       : key === "date_of_call" && future ? <span className="text-warning">This date is in the future. Check it.</span>
                       : readOnly && isBlank(values[key]) ? "Not filled in." : readOnly ? "" : field.hint)}

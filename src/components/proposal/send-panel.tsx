@@ -57,8 +57,8 @@ export function SendPanel(p: Props) {
   return (
     <div className="grid content-start gap-6">
       {sent && d && (
-        <Alert><CircleCheckIcon className="text-success" /><AlertTitle>Sent to {d.to_email}</AlertTitle>
-          <AlertDescription><p>Sent <Ago at={d.sent_at!} />. {d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : d.resend_id ? <DeliveryWatch proposal={p.id} delivery={d.id} /> : "Marked as sent by hand, so delivery cannot be confirmed here."}</p></AlertDescription></Alert>
+        <Alert>{d.complained_at ? <CircleAlertIcon className="text-warning" /> : <CircleCheckIcon className="text-success" />}<AlertTitle>{d.complained_at ? `${d.to_email} marked it as spam` : `Sent to ${d.to_email}`}</AlertTitle>
+          <AlertDescription><p>Sent <Ago at={d.sent_at!} />. {d.complained_at ? <>It arrived, but the client marked it as spam <Ago at={d.complained_at} />. Talk to them before you email again.</> : d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : d.resend_id ? <DeliveryWatch proposal={p.id} delivery={d.id} /> : "Marked as sent by hand, so delivery cannot be confirmed here."}</p></AlertDescription></Alert>
       )}
       {(error || p.status === "delivery_failed" || unfinished) && !sent && (
         <Alert variant="destructive"><CircleAlertIcon />
@@ -78,9 +78,9 @@ export function SendPanel(p: Props) {
             {p.allowed ? `${p.to} is on the allowed list` : <>{p.to} is not on the allowed list. {p.approver ? <Link href="/settings" className="underline underline-offset-4">Add it in Settings</Link> : "Ask an approver to add it in Settings."}</>}
           </Check>
           <Check ok={live ? (d.pdf_path ? true : d.pdf_error ? false : null) : null}>
-            {!live ? "The PDF is made on approval" : d.pdf_path ? <>PDF ready. <a href={`/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open it</a></>
-              : <>{d.pdf_error ? "The PDF could not be created. " : "The PDF is not ready. "}
-                <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy} onClick={() => run(() => retryPdf(p.id), { success: "PDF created" })}>{busy && <Spinner />}Create the PDF again</Button></>}
+            {!live ? "The PDF is made on approval" : <>
+              {d.pdf_path ? <>PDF ready. <a href={`/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open it</a></> : d.pdf_error ? "The PDF could not be created. " : "The PDF is not ready. "}
+              {(!d.pdf_path || d.outcome === "rejected") && <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy} onClick={() => run(() => retryPdf(p.id), { success: "PDF created" })}>{busy && <Spinner />}Create the PDF again</Button>}</>}
           </Check>
           <Check ok={p.missing.length === 0}>{p.missing.length ? `The email is missing: ${p.missing.join(", ")}` : "Every detail in the email is filled in"}</Check>
         </ul>

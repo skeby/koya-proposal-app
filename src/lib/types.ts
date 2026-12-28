@@ -89,6 +89,7 @@ export type Delivery = {
   last_attempt_at: string | null
   sent_at: string | null
   delivered_at: string | null
+  complained_at: string | null
   created_at: string
 }
 

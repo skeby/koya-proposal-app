@@ -86,12 +86,12 @@ export async function readFileText(name: string, bytes: Uint8Array): Promise<str
   return checkedText(text, `"${name}"`)
 }
 
-/** A scan often has a printed header and nothing else, so count readable words, not characters. */
-export function checkedText(raw: string, what: string): string {
+/** A scan often has a printed header and nothing else, so count readable words, not characters. Pasted text can be short. */
+export function checkedText(raw: string, what: string, least = 8): string {
   const text = cleanText(raw)
   const words = text.replace(/https?:\/\/\S+/g, " ").match(/\p{L}{2,}/gu)?.length ?? 0
-  if (words < 8) {
-    throw new AppError(`No readable text was found in ${what}. If it is a scan, paste the text instead. It was not added.`)
+  if (words < least) {
+    throw new AppError(least < 8 ? "There is not enough text here to use. Add a little more." : `No readable text was found in ${what}. If it is a scan, paste the text instead. It was not added.`)
   }
   if (text.length > MAX_CHARS) {
     throw new AppError(`${what} has ${text.length.toLocaleString("en")} characters. The limit is 60,000. Paste the part that matters instead.`)

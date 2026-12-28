@@ -18,7 +18,7 @@ import { contentOf, getApprovals, getMaterials, getProposal, getSections, getVer
 import { buildClientEmail } from "@/lib/delivery"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
-import { checkSections, countToCheck } from "@/lib/proposal/review"
+import { checkSections, countToCheck, currentCheck } from "@/lib/proposal/review"
 import { runIsLive, runProblem } from "@/lib/proposal/status"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -60,7 +60,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   }
 
   if (!written) {
-    const check = proposal.input_check?.inputs_hash === proposal.inputs_hash ? proposal.input_check : null
+    const check = currentCheck(proposal)
     const needed = NEEDED_TO_WRITE.filter((f) => isBlank(proposal.intake[f]))
     if (mine && check && !check.enough_detail) {
       return shell(
@@ -103,7 +103,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           <TabsContent value="email"><EmailPreview email={email} note="The private link is created when you approve. The rest is exactly what the client will get." /></TabsContent>
         </Tabs>
       </div>,
-      <Decision proposal={proposal} warnings={countToCheck(checks)} />
+      <Decision proposal={proposal} warnings={countToCheck(checks, currentCheck(proposal))} />
     )
   }
 

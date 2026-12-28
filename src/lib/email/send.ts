@@ -1,6 +1,7 @@
 import "server-only"
 import { Resend } from "resend"
 import { env } from "@/lib/env"
+import { within } from "@/lib/within"
 import type { ClientEmail } from "./render"
 
 export type SendResult =
@@ -15,7 +16,7 @@ const UNKNOWN = "Resend did not confirm whether the email went out. Retrying is 
 export async function sendClientEmail(email: ClientEmail, pdf: Buffer, key: string): Promise<SendResult> {
   try {
     const resend = new Resend(env("RESEND_API_KEY"))
-    const { data, error } = await resend.emails.send(
+    const { data, error } = await within(20_000, "Resend", resend.emails.send(
       {
         from: email.from, to: email.to, replyTo: email.replyTo, subject: email.subject,
         text: email.text, html: email.html,
@@ -24,7 +25,7 @@ export async function sendClientEmail(email: ClientEmail, pdf: Buffer, key: stri
         tags: [{ name: "send_key", value: key }],
       },
       { idempotencyKey: key }
-    )
+    ))
     if (data?.id) return { outcome: "sent", id: data.id }
     const status = (error as { statusCode?: number | null } | null)?.statusCode ?? null
     const raw = `${error?.name ?? "no answer"} (${status ?? "no status"}): ${error?.message ?? ""}`
@@ -50,11 +51,11 @@ export async function sendAlert(input: { company: string; step: string; message:
   const to = process.env.ALERT_EMAIL?.trim()
   if (!to) return "ALERT_EMAIL is not set"
   try {
-    const { error } = await new Resend(env("RESEND_API_KEY")).emails.send({
+    const { error } = await within(10_000, "Resend", new Resend(env("RESEND_API_KEY")).emails.send({
       from: env("EMAIL_FROM"), to,
       subject: `Proposal app: ${input.step} failed for ${input.company}`.replace(/[\r\n]+/g, " "),
       text: `${input.message}\n\nStep: ${input.step}\nProposal: ${input.company}\nOpen it: ${input.link}\n\nThe proposal is saved and can be retried from that page.`,
-    })
+    }))
     return error ? `${error.name}: ${error.message}` : null
   } catch (error) {
     return error instanceof Error ? error.message : String(error)

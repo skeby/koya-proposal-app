@@ -22,6 +22,7 @@
     "next": "^16.5.3",
     "radix-ui": "^1.10.1",
     "react": "^19.3.1",
+    "react-day-picker": "^9.14.0",
     "react-dom": "^19.3.1",
     "resend": "^6.51.2",
     "sonner": "^2.0.8",

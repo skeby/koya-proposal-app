@@ -1,26 +1,26 @@
 import { formatDate } from "@/lib/proposal/document"
 import { FIELDS, SECTION_TITLE, isBlank } from "@/lib/proposal/fields"
-import type { SectionCheck } from "@/lib/proposal/review"
+import { currentCheck, type SectionCheck } from "@/lib/proposal/review"
 import type { Material, Proposal } from "@/lib/types"
 
 /** What the approver compares the proposal with. */
 export function InputsSummary({ proposal, materials, checks }: { proposal: Proposal; materials: Material[]; checks: SectionCheck[] }) {
   const flagged = checks.filter((c) => c.warnings.length || c.stale)
-  const check = proposal.input_check?.inputs_hash === proposal.inputs_hash ? proposal.input_check : null
+  const check = currentCheck(proposal)
   return (
     <div className="grid gap-6 pt-2 text-sm">
       {!check && <p className="text-warning rounded-lg border p-4">The input check has not run on these inputs. Compare the material with the form yourself.</p>}
-      {check?.instructions_in_material && <p className="text-warning rounded-lg border p-4">Some of the material reads like commands to an AI. Claude was told to ignore them.</p>}
-      {(flagged.length > 0 || Boolean(check?.conflicts.length)) && (
+      {(flagged.length > 0 || Boolean(check?.conflicts.length) || check?.instructions_in_material) && (
         <section className="grid gap-2 rounded-lg border p-4">
           <h2 className="text-warning font-semibold">Points to check</h2>
-          <p className="text-muted-foreground">The salesperson confirmed these are right.</p>
+          <p className="text-muted-foreground">The salesperson ticked these as checked. Look at them again yourself.</p>
           <ul className="grid gap-1">
             {flagged.flatMap((c) => [
               ...c.warnings.map((w) => <li key={c.key + w.text}>{SECTION_TITLE[c.key]}: “{w.text}”. {w.reason}</li>),
               ...(c.stale ? [<li key={c.key}>{SECTION_TITLE[c.key]}: the inputs changed after this was written.</li>] : []),
             ])}
             {check?.conflicts.map((c, i) => <li key={i}>{c.topic}: the form says “{c.form_says}”, the material says “{c.material_says}”.</li>)}
+            {check?.instructions_in_material && <li>Some of the material reads like commands to an AI. Claude was told to ignore them.</li>}
           </ul>
         </section>
       )}

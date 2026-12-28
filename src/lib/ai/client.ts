@@ -76,6 +76,7 @@ export async function askClaude(ask: Ask): Promise<unknown> {
   const started = Date.now()
   const limit = LIMITS[ask.model]
   let usage = { input: 0, output: 0 }
+  let tries = 0
   const log = (ok: boolean, error: string | null) =>
     rpc("log_ai_call", {
       p_actor: ask.actor, p_id: ask.proposal, p_purpose: ask.purpose, p_model: ask.model,
@@ -90,6 +91,7 @@ export async function askClaude(ask: Ask): Promise<unknown> {
       // Only the app's own key: never a login token that happens to be on the machine.
       authToken: null,
       maxRetries: limit.retries, timeout: limit.perTry,
+      fetch: (...request) => { tries++; return fetch(...request) },
     })
     const answer = await client.messages.create({
       model: ask.model,
@@ -120,8 +122,8 @@ export async function askClaude(ask: Ask): Promise<unknown> {
     return parsed
   } catch (error) {
     const known = error instanceof ClaudeError ? error : explain(error)
-    // A call we gave up on may still be charged, so count the most it could cost.
-    if (tookTooLong(error)) usage = { input: Math.ceil((ask.system.length + ask.user.length) / 3), output: ask.maxTokens }
+    // A call we gave up on may still be charged, so count the most that every try could cost.
+    if (tookTooLong(error)) usage = { input: Math.ceil((ask.system.length + ask.user.length) / 3) * tries, output: ask.maxTokens * tries }
     await log(false, known.raw)
     throw known
   }

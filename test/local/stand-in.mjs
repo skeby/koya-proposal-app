@@ -140,6 +140,7 @@ http.createServer(async (req, res) => {
   }
   const key = req.headers["idempotency-key"]
   if (state.resend === "down") return req.socket.destroy()
+  if (state.resend === "hang") return
   if (state.resend === "refuse") return reply(res, 422, { statusCode: 422, name: "validation_error", message: "The to address is not valid." })
   if (key && state.keys[key]) return reply(res, 200, { id: state.keys[key] })
   const id = randomUUID()

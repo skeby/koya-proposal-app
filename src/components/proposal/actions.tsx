@@ -7,7 +7,7 @@ import { useEffect } from "react"
 import { toast } from "sonner"
 import { checkProposalInputs, generateProposal, reopenProposal, withdrawProposal } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
-import { inputsKey, useHasKept } from "@/components/unsaved"
+import { inputsKey, sectionsKey, useHasKept } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -19,11 +19,12 @@ export function GenerateButton({ proposal, anyway = false, label = "Generate pro
 }) {
   const { busy, run } = useAction()
   const router = useRouter()
-  const unsaved = useHasKept(inputsKey(proposal.id))
+  const inputs = useHasKept(inputsKey(proposal.id))
+  const sections = useHasKept(sectionsKey(proposal.id))
   const start = (close?: () => void) => {
-    if (unsaved) {
+    if (inputs || sections) {
       close?.()
-      return toast.error("You have changes in Inputs that are not saved. Save or discard them first.", { duration: 8000 })
+      return toast.error(`You have ${inputs ? "changes in Inputs" : "text in a section"} that ${inputs ? "are" : "is"} not saved. Save or discard ${inputs ? "them" : "it"} first.`, { duration: 8000 })
     }
     run(() => generateProposal(proposal.id, anyway), { then: () => { close?.(); router.push(`/proposals/${proposal.id}`) }, failed: close })
   }

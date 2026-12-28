@@ -4,8 +4,7 @@ import { ActivityIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LogOutIc
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
-import { signOut } from "@/app/actions"
-import { forgetAll } from "@/components/unsaved"
+import { forgetAll, keepFor } from "@/components/unsaved"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
@@ -19,6 +18,7 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
   const path = usePathname()
   const { setOpenMobile, isMobile } = useSidebar()
   useEffect(() => setOpenMobile(false), [path, setOpenMobile])
+  useEffect(() => keepFor(me.id), [me.id])
 
   const items = [
     { title: "Proposals", href: "/proposals", icon: FileTextIcon, active: path.startsWith("/proposals") && path !== "/proposals/new", badge: waiting },
@@ -67,6 +67,7 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
+        <form id="sign-out" action="/sign-out" method="post" hidden />
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
@@ -86,7 +87,7 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
                   <div className="text-muted-foreground truncate text-xs">{me.email}</div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => { forgetAll(); signOut() }}><LogOutIcon />Sign out</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { forgetAll(); (document.getElementById("sign-out") as HTMLFormElement).submit() }}><LogOutIcon />Sign out</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </SidebarMenuItem>

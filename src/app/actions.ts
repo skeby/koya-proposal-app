@@ -12,7 +12,8 @@ import { askResend, type DeliveryCheck } from "@/lib/email/reports"
 import { AppError, messageFor, type Result } from "@/lib/errors"
 import { checkedText, MAX_FILE_BYTES, readFileText } from "@/lib/materials"
 import { cleanText, intakeSchema, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
-import { checkSections, countToCheck } from "@/lib/proposal/review"
+import { checkSections, countToCheck, currentCheck } from "@/lib/proposal/review"
+import { safePath } from "@/lib/safe-path"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
 
@@ -56,12 +57,7 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
     failed = messageFor(error)
   }
   if (failed) return failed
-  redirect("/proposals")
-}
-
-export async function signOut() {
-  await (await userClient()).auth.signOut()
-  redirect("/sign-in")
+  redirect(safePath(form.get("next")))
 }
 
 // ---------- inputs ----------
@@ -89,7 +85,7 @@ export async function pasteMaterial(id: string, name: string, text: string): Pro
     const title = cleanText(name).replace(/\s+/g, " ").slice(0, 120) || "Pasted notes"
     await rpc("add_material", {
       p_actor: me.id, p_id: id, p_material: crypto.randomUUID(), p_kind: "paste", p_name: title,
-      p_size: null, p_content: checkedText(text, "the pasted text"), p_path: null,
+      p_size: null, p_content: checkedText(text, "the pasted text", 2), p_path: null,
     })
     refresh()
   })
@@ -128,7 +124,15 @@ export async function removeMaterial(id: string, material: string): Promise<Resu
   return attempt(async () => {
     const me = await actionUser("salesperson")
     const path = await rpc<string | null>("remove_material", { p_actor: me.id, p_id: id, p_material: material })
-    if (path) await adminClient().storage.from("materials").remove([path])
+    if (path) {
+      const { error } = await adminClient().storage.from("materials").remove([path])
+      if (error) {
+        await rpc("log_note", {
+          p_id: id, p_actor: me.id, p_type: "material.file_left", p_summary: "The material was removed, but its stored file could not be deleted",
+          p_detail: { step: "storage", raw: error.message.slice(0, 500), path }, p_level: "error",
+        })
+      }
+    }
     refresh()
   })
 }
@@ -247,7 +251,7 @@ export async function submitForApproval(id: string, revision: number, checked: n
   return attempt(async () => {
     const me = await actionUser("salesperson")
     const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
-    const toCheck = countToCheck(checkSections(proposal.intake, materials, sections, proposal.inputs_hash))
+    const toCheck = countToCheck(checkSections(proposal.intake, materials, sections, proposal.inputs_hash), currentCheck(proposal))
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
     await rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck })
     refresh()
@@ -280,6 +284,7 @@ async function makePdf(id: string, actor: string): Promise<string | null> {
   const [proposal, delivery, approvals] = await Promise.all([getProposal(id), getDelivery(id), getApprovals(id)])
   const approval = approvals.find((a) => a.id === delivery?.approval_id)
   if (!delivery || !approval) throw new AppError("There is no approved version to make a PDF from.")
+  if (delivery.outcome === "unknown") throw new AppError("An email with this PDF may already be on its way. Finish that send first.")
   return createPdf(proposal, approval, delivery, actor)
 }
 

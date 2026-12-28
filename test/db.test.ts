@@ -443,6 +443,72 @@ describe("rules that are easy to lose", () => {
   })
 })
 
+describe("found by the second review and the first live run", () => {
+  const status = async (id: string) => (await row("select status from proposals where id=$1", id)).status
+  const sent = async (resend = "re_1") => {
+    await db.query("insert into allowed_recipients(email, added_by) values ('amara@example.com', $1) on conflict do nothing", [boss])
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("finish_send", sales, a.delivery, "sent", resend, null, null)
+    return a
+  }
+  it("clears an old Claude error when the text is edited by hand or sent for approval", async () => {
+    const id = await draft()
+    const error = async () => (await row("select last_error is not null e, run_id is not null r from proposals where id=$1", id))
+    const fail = async () => call("fail_run", sales, id, await call("begin_run", sales, id, "timeline"), "claude", "Claude is busy.", "429")
+    await fail()
+    await call("edit_section", sales, id, "timeline", 1, "By hand.")
+    expect(await error()).toEqual({ e: false, r: false })
+    await fail()
+    const late = await call("begin_run", sales, id, "timeline")
+    await db.query("update proposals set run_started_at = now() - interval '5 minutes', last_error = '{}' where id=$1", [id])
+    await submit(id)
+    expect(await error()).toEqual({ e: false, r: false })
+    await refuses(call("save_run", sales, id, late, { timeline: "too late" }, null), /replaced by a newer one/)
+  })
+  it("makes the PDF again after a refused send, but never while the send is unclear", async () => {
+    await allow()
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery, false)
+    await refuses(call("set_pdf", a.delivery, sales, "new.pdf", null), /may already be on its way/)
+    await call("finish_send", sales, a.delivery, "rejected", null, "The saved PDF could not be opened", "x")
+    await call("set_pdf", a.delivery, sales, "new.pdf", null)
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).ok).toBe(true)
+  })
+  it("records a spam complaint as delivered and marked, once", async () => {
+    const a = await sent()
+    expect(await call("record_email_event", "re_1", null, "complained", "check-1", null)).toBe("recorded")
+    expect(await call("record_email_event", "re_1", null, "complained", "wh_9", null)).toBe("repeat")
+    expect(await row("select outcome, delivered_at is not null d, complained_at is not null c from deliveries where id=$1", a.delivery)).toEqual({ outcome: "sent", d: true, c: true })
+    expect(await status(a.id)).toBe("sent")
+  })
+  it("counts the same bounce once, whether the app asked or Resend told it", async () => {
+    await sent()
+    expect(await call("record_email_event", "re_1", null, "bounced", "check-re_1-bounced", null)).toBe("recorded")
+    expect(await call("record_email_event", "re_1", null, "bounced", "wh_other_id", "No such mailbox")).toBe("repeat")
+    expect((await row("select count(*)::int n from events where type='email.bounced'")).n).toBe(1)
+  })
+  it("asks about the emails nobody has looked at for longest, and stops after a week", async () => {
+    for (let i = 1; i <= 7; i++) await sent(`re_${i}`)
+    await db.query("update deliveries set sent_at = now() - make_interval(hours => 10 - right(resend_id, 1)::int)")
+    const first = await call("take_delivery_checks", 5)
+    expect([...first].sort()).toEqual(["re_1", "re_2", "re_3", "re_4", "re_5"])
+    expect((await call("take_delivery_checks", 5)).slice(0).sort()).toEqual(expect.arrayContaining(["re_6", "re_7"]))
+    await db.query("update deliveries set delivered_at = now(), last_checked_at = now()")
+    expect(await call("take_delivery_checks", 5)).toEqual([])
+    await db.query("update deliveries set last_checked_at = now() - interval '2 days' where resend_id = 're_3'")
+    expect(await call("take_delivery_checks", 5)).toEqual(["re_3"])
+    await db.query("update deliveries set delivered_at = null, sent_at = now() - interval '8 days'")
+    expect(await call("take_delivery_checks", 5)).toEqual([])
+  })
+  it("does not let someone without a role change a link they own", async () => {
+    const a = await sent()
+    await db.query("update profiles set role=null where id=$1", [sales])
+    await refuses(call("set_link", sales, a.delivery, false), /no role yet/)
+    await db.query("update profiles set role='salesperson' where id=$1", [sales])
+  })
+})
+
 describe("the client link", () => {
   it("works only after a send, only while it is on, and keeps showing the approved version", async () => {
     await allow()

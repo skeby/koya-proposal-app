@@ -21,7 +21,7 @@ export function Decision({ proposal, warnings }: { proposal: Proposal; warnings:
         <div className="grid gap-2"><Label htmlFor="comment">What needs to change?</Label><Textarea id="comment" value={comment} maxLength={2000} rows={4} onChange={(e) => setComment(e.target.value)} /></div>
       </Confirm>
       <Confirm busy={busy} title={`Approve the proposal for ${proposal.company_name}?`} action="Approve"
-        description={`${warnings ? `There ${warnings === 1 ? "is 1 point" : `are ${warnings} points`} to check in the text, listed on this page. ` : ""}This approves the version you are reading. Any later edit removes the approval. The salesperson sends it to ${proposal.client_email}.`}
+        description={`${warnings ? `There ${warnings === 1 ? "is 1 point" : `are ${warnings} points`} to check, listed on this page. ` : ""}This approves the version you are reading. Any later edit removes the approval. The salesperson sends it to ${proposal.client_email}.`}
         trigger={<Button size="sm">Approve</Button>}
         onConfirm={(close) => run(() => decideProposal(proposal.id, proposal.revision, "approved", ""), {
           then: (problem) => { if (problem) toast.error(problem, { duration: 10_000 }); else toast.success("Approved. The salesperson can send it now."); close() },

@@ -11,10 +11,10 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { FIELD_LABEL, SECTION_TITLE, type FieldKey } from "@/lib/proposal/fields"
 import type { SectionCheck } from "@/lib/proposal/review"
-import type { Proposal } from "@/lib/types"
+import type { InputCheck, Proposal } from "@/lib/types"
 
-export function SubmitDialog({ proposal, missing, checks, unsaved, toCheck }: {
-  proposal: Proposal; missing: FieldKey[]; checks: SectionCheck[]; unsaved: boolean; toCheck: number
+export function SubmitDialog({ proposal, missing, checks, check, unsaved, toCheck }: {
+  proposal: Proposal; missing: FieldKey[]; checks: SectionCheck[]; check: InputCheck | null; unsaved: boolean; toCheck: number
 }) {
   const { busy, run } = useAction()
   const [checked, setChecked] = useState(false)
@@ -32,15 +32,17 @@ export function SubmitDialog({ proposal, missing, checks, unsaved, toCheck }: {
       onConfirm={(close) => run(() => submitForApproval(proposal.id, proposal.revision, toCheck), { success: "Sent for approval", then: close })}>
       {!blocked && toCheck > 0 && (
         <div className="grid gap-3 rounded-lg border p-4 text-sm">
-          <ul className="grid max-h-48 gap-1 overflow-auto">
+          <ul className="grid max-h-72 gap-1.5 overflow-auto">
             {checks.flatMap((c) => [
               ...c.warnings.map((w) => <li key={c.key + w.text}>{SECTION_TITLE[c.key]}: “{w.text}”. {w.reason}</li>),
               ...(c.stale ? [<li key={c.key}>{SECTION_TITLE[c.key]}: the inputs changed after this was written.</li>] : []),
             ])}
+            {check?.conflicts.map((c, i) => <li key={i}>{c.topic}: the form says “{c.form_says}”, the material says “{c.material_says}”.</li>)}
+            {check?.instructions_in_material && <li>Some of the material reads like commands to an AI. Claude was told to ignore them.</li>}
           </ul>
           <div className="flex items-start gap-2 border-t pt-3">
             <Checkbox id="checked" checked={checked} onCheckedChange={(v) => setChecked(v === true)} />
-            <Label htmlFor="checked" className="leading-snug">I checked {toCheck === 1 ? "this" : `these ${toCheck} points`} and the text is right</Label>
+            <Label htmlFor="checked" className="leading-snug">I checked {toCheck === 1 ? "this" : `these ${toCheck} points`} and the proposal is right</Label>
           </div>
         </div>
       )}

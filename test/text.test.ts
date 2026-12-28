@@ -34,6 +34,23 @@ describe("figures and promises nobody gave us", () => {
     expect(flagged("Allow 4 to 6 weeks, or 4-6 weeks.", "4 to 6 weeks")).toEqual([])
     expect(flagged("Allow 4 to 6 weeks.", "4 to 6 months")).toEqual(["4 to 6 weeks", "6 weeks"])
   })
+  it("reads amounts, units and numbers the way people here type them", () => {
+    expect(flagged("₦3,200,000 over 4 hours.", "N3,200,000. 4 hrs a day")).toEqual([])
+    expect(flagged("It takes 5 weeks, 2 months and 90 minutes.", "5 wks, 2 mths, 90 mins")).toEqual([])
+    expect(flagged("₦750,000 and ₦500,000", "N750k now, #500,000 later")).toEqual([])
+    expect(flagged("Two million naira for twenty-five people.", "₦2m, 25 people")).toEqual([])
+    for (const [text, hit] of [
+      ["It costs N750k a month.", "N750k"], ["Ready in one month.", "one month"], ["We bring sixteen engineers.", "sixteen engineers"],
+      ["You get free support for life.", "free support"], ["You get support for life.", "for life"], ["Twenty-one people.", "Twenty-one people"],
+    ]) expect(flagged(text, "x"), text).toContain(hit)
+    for (const text of ["Feel free to ask.", "It frees one person.", "Route N1 is #1.", "One view of all of it."]) expect(flagged(text, "route n1, 1"), text).toEqual([])
+  })
+  it("does not let a price from the notes through as if it were agreed", () => {
+    const words = (text: string) => findUnsupported(text, ["₦3,200,000"], ["we can go down to ₦2.8m if they push. They lose 40 orders a week"]).map((w) => w.text)
+    expect(words("We can do this for ₦2,800,000.")).toEqual(["₦2,800,000"])
+    expect(words("We can do this for 2.8 million.")).toEqual(["2.8 million"])
+    expect(words("The price is ₦3.2m. You lose 40 orders a week.")).toEqual([])
+  })
   it("ignores list numbering and ordinary words", () => {
     expect(flagged("1. Sign\n2. Start\nOne team, first step, someone.", "x")).toEqual([])
   })

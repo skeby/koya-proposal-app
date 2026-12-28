@@ -15,7 +15,7 @@ export default async function NewProposalPage() {
   return (
     <>
       <SiteHeader title="New proposal" />
-      <div className="mx-auto w-full max-w-3xl flex-1 p-4 pb-0 lg:p-6 lg:pb-0"><IntakeForm salesperson={me.full_name} today={today()} allowed={allowed} /></div>
+      <div className="mx-auto w-full max-w-3xl flex-1 p-4 pb-0 lg:p-6 lg:pb-0"><IntakeForm me={me.id} salesperson={me.full_name} today={today()} allowed={allowed} /></div>
     </>
   )
 }

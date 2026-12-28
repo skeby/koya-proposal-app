@@ -20,9 +20,12 @@ export async function proxy(request: NextRequest) {
   })
   const { data } = await supabase.auth.getClaims()
   const signedIn = Boolean(data?.claims)
-  const atSignIn = request.nextUrl.pathname === "/sign-in"
-  if (signedIn || atSignIn) return response
-  const redirect = NextResponse.redirect(new URL("/sign-in", request.url))
+  const path = request.nextUrl.pathname
+  // Actions answer for themselves, so the page can say the session ended and keep what was typed.
+  if (signedIn || path === "/sign-in" || path === "/sign-out" || request.headers.has("next-action")) return response
+  const to = new URL("/sign-in", request.url)
+  if (path !== "/" && path !== "/proposals") to.searchParams.set("next", path)
+  const redirect = NextResponse.redirect(to)
   for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie)
   return redirect
 }

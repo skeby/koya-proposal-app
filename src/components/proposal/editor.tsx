@@ -22,7 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, SECTION_NEEDS, SECTIONS, type SectionKey } from "@/lib/proposal/fields"
-import { checkSections, countToCheck, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
+import { checkSections, countToCheck, currentCheck, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
 import type { Material, Proposal, SectionVersion } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -31,19 +31,22 @@ type Props = {
   names: Record<string, string>; me: string; feedback: { name: string; comment: string; at: string } | null
 }
 
+/** Typed text, and the version it was typed on. If someone saves a newer one meanwhile, it is not overwritten without asking. */
+type Edit = { text: string; base: number }
+
 const SOURCE = { draft: "First draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored" }
 
 export function Editor({ proposal, sections, versions, materials, names, me, feedback }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)
   const memory = sectionsKey(proposal.id)
-  const [edits, setEdits] = useState<Partial<Record<SectionKey, string>>>(() => getKept(memory) ?? {})
+  const [edits, setEdits] = useState<Partial<Record<SectionKey, Edit>>>(() => getKept(memory) ?? {})
   const [view, setView] = useState("sections")
 
   const live = useMemo(() => {
     const merged: CurrentSections = {}
     for (const { key } of SECTIONS) {
       const saved = sections[key]
-      if (saved) merged[key] = edits[key] === undefined ? saved : { ...saved, content: edits[key], instruction: null }
+      if (saved) merged[key] = edits[key] ? { ...saved, content: edits[key].text, instruction: null } : saved
     }
     return merged
   }, [sections, edits])
@@ -64,21 +67,20 @@ export function Editor({ proposal, sections, versions, materials, names, me, fee
     setOpen(key)
     requestAnimationFrame(() => document.getElementById(`section-${key}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }))
   }
-  const setEdit = (key: SectionKey, value: string | undefined) =>
+  const setEdit = (key: SectionKey, value: string | undefined, onNewest = false) =>
     setEdits((e) => {
       const next = { ...e }
-      if (value === undefined || value === sections[key]?.content) delete next[key]
-      else next[key] = value
+      const newest = sections[key]!.version
+      if (value === undefined || value === sections[key]!.content) delete next[key]
+      else next[key] = { text: value, base: onNewest ? newest : e[key]?.base ?? newest }
       return next
     })
 
   // The navbar holds the main action on wide screens; phones have it above the sections.
   const [navbar, setNavbar] = useState<HTMLElement | null>(null)
   useEffect(() => setNavbar(document.getElementById("page-action")), [])
-  const submit = <SubmitDialog proposal={proposal} missing={missing} checks={saved} unsaved={dirty} toCheck={countToCheck(saved)} />
-
-  const check = proposal.input_check
-  const current = check && check.inputs_hash === proposal.inputs_hash ? check : null
+  const current = currentCheck(proposal)
+  const submit = <SubmitDialog proposal={proposal} missing={missing} checks={saved} check={current} unsaved={dirty} toCheck={countToCheck(saved, current)} />
 
   return (
     <Tabs value={view} onValueChange={setView}>
@@ -100,9 +102,9 @@ export function Editor({ proposal, sections, versions, materials, names, me, fee
           <ol className="divide-y rounded-lg border">
             {SECTIONS.map(({ key, title }, i) => (
               <SectionRow key={key} number={i + 1} title={title} sectionKey={key} proposal={proposal}
-                saved={sections[key]!} text={edits[key]} check={shown.find((c) => c.key === key)!}
+                saved={sections[key]!} edit={edits[key]} check={shown.find((c) => c.key === key)!}
                 gap={(SECTION_NEEDS[key] ?? []).filter((f) => missing.includes(f)).map((f) => FIELD_LABEL[f])}
-                open={open === key} onToggle={() => setOpen(open === key ? null : key)} onEdit={(v) => setEdit(key, v)}
+                open={open === key} onToggle={() => setOpen(open === key ? null : key)} onEdit={(v, onNewest) => setEdit(key, v, onNewest)}
                 versions={versions.filter((v) => v.section === key)} names={names} me={me} />
             ))}
           </ol>
@@ -166,16 +168,18 @@ function Attention({ missing, check, checks, proposal, onOpen }: {
   )
 }
 
-function SectionRow({ number, title, sectionKey, proposal, saved, text, check, gap, open, onToggle, onEdit, versions, names, me }: {
-  number: number; title: string; sectionKey: SectionKey; proposal: Proposal; saved: SectionVersion; text: string | undefined
-  check: SectionCheck; gap: string[]; open: boolean; onToggle: () => void; onEdit: (v: string | undefined) => void
+function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, gap, open, onToggle, onEdit, versions, names, me }: {
+  number: number; title: string; sectionKey: SectionKey; proposal: Proposal; saved: SectionVersion; edit: Edit | undefined
+  check: SectionCheck; gap: string[]; open: boolean; onToggle: () => void; onEdit: (v: string | undefined, onNewest?: boolean) => void
   versions: SectionVersion[]; names: Record<string, string>; me: string
 }) {
   const saving = useAction()
   const writing = useAction()
   const [instruction, setInstruction] = useState("")
   const busy = saving.busy || writing.busy
+  const text = edit?.text
   const changed = text !== undefined
+  const behind = edit && edit.base !== saved.version
   const attention = check.warnings.length > 0 || check.stale
   const by = saved.author_kind === "claude" ? "Claude" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
   const state = gap.length ? { Icon: CircleDashedIcon, tone: "text-warning", label: `To confirm: ${gap.join(", ").toLowerCase()}` }
@@ -207,11 +211,20 @@ function SectionRow({ number, title, sectionKey, proposal, saved, text, check, g
             <p className="text-muted-foreground text-xs">Start a line with “- ” for a list or “### ” for a subheading. Put ** around words to make them bold.
               {(sectionKey === "timeline" || sectionKey === "pricing") && ` The ${sectionKey === "pricing" ? "price" : "timeline"} itself comes from Inputs.`}</p>
           </div>
-          {saving.error && <Alert variant="destructive"><AlertDescription>{saving.error}</AlertDescription></Alert>}
-          {(changed || check.stale) && (
+          {saving.error && !behind && <Alert variant="destructive"><AlertDescription>{saving.error}</AlertDescription></Alert>}
+          {behind ? (
+            <Alert><CircleAlertIcon className="text-warning" /><AlertDescription>
+              <p className="text-foreground font-medium">{by} saved a newer version while you were typing</p>
+              <p>Your text is not saved yet. Open History to read the newer version, then choose which to keep.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => onEdit(text, true)}>Keep mine</Button>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(undefined)}>Use the newer version</Button>
+              </div>
+            </AlertDescription></Alert>
+          ) : (changed || check.stale) && (
             <div className="flex gap-2">
               <Button size="sm" disabled={busy || !(text ?? saved.content).trim()}
-                onClick={() => saving.run(() => saveSection(proposal.id, sectionKey, saved.version, text ?? saved.content), { success: `${title} saved`, then: () => onEdit(undefined) })}>
+                onClick={() => saving.run(() => saveSection(proposal.id, sectionKey, edit?.base ?? saved.version, text ?? saved.content), { success: `${title} saved`, then: () => onEdit(undefined) })}>
                 {saving.busy && <Spinner />}{changed ? "Save" : "Keep as it is"}
               </Button>
               {changed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(undefined)}>Discard</Button>}

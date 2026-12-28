@@ -3,6 +3,7 @@ import { Resend } from "resend"
 import { alertFailure } from "@/lib/delivery"
 import { env } from "@/lib/env"
 import { adminClient, rpc } from "@/lib/supabase/admin"
+import { within } from "@/lib/within"
 
 /**
  * What happened to an email after Resend accepted it. The app asks Resend, and a
@@ -35,10 +36,7 @@ export type DeliveryCheck = "settled" | "waiting" | "no_access" | "failed"
 export async function askResend(emailId: string): Promise<DeliveryCheck> {
   try {
     const resend = new Resend(env("RESEND_API_KEY"))
-    const answer = await Promise.race([
-      resend.emails.get(emailId),
-      new Promise<never>((_, no) => setTimeout(() => no(new Error("Resend took longer than 5 seconds")), 5000)),
-    ])
+    const answer = await within(5000, "Resend", resend.emails.get(emailId))
     if (answer.error) {
       if (answer.error.name === "restricted_api_key") return "no_access"
       throw new Error(`${answer.error.name}: ${answer.error.message}`)
@@ -56,17 +54,13 @@ export async function askResend(emailId: string): Promise<DeliveryCheck> {
 
 let lastSweep = 0
 
-/** Checks a few recent emails that are not confirmed yet, at most once a minute. Runs after the page has loaded. */
+/** Asks about a few recent emails, at most once a minute. The database picks the ones not looked at for longest. Runs after the page has loaded. */
 export async function checkRecentEmails() {
   if (Date.now() - lastSweep < 60_000) return
   lastSweep = Date.now()
   try {
-    const { data, error } = await adminClient().from("deliveries").select("resend_id")
-      .eq("outcome", "sent").is("delivered_at", null).gt("sent_at", new Date(Date.now() - 3 * 86_400_000).toISOString())
-      .order("sent_at", { ascending: false }).limit(5)
-    if (error) throw new Error(error.message)
-    for (const row of data as { resend_id: string | null }[]) {
-      if (row.resend_id && (await askResend(row.resend_id)) === "no_access") return
+    for (const emailId of await rpc<string[]>("take_delivery_checks", { p_limit: 5 })) {
+      if ((await askResend(emailId)) === "no_access") return
     }
   } catch (error) {
     console.error("[delivery sweep]", error)
