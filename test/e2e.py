@@ -121,6 +121,7 @@ with sync_playwright() as pw:
     expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); s.wait_for_timeout(500); s.screenshot(path=S + "19-sent.png")
     mail = clients(); ok("finishing it logs the send without a second email", len(mail) == 1)
     link = re.search(r"http\S+/p/[0-9a-f]{64}", mail[0]["text"]).group(0)
+    ok("replies go to the shared address, in the preview and the email", s.get_by_text("replies@koya.test").count() == 1 and mail[0]["replyTo"] in ("replies@koya.test", ["replies@koya.test"]))
     ok("6 the email matches the preview, with the PDF attached", mail[0]["attachment"] == "Proposal for Palmgrove Dental.pdf" and mail[0]["bytes"] > 5000 and "Hi Amara Nwosu," in preview and "Hi Amara Nwosu," in mail[0]["html"])
     c = br.new_context(viewport={"width": 1280, "height": 900}); q = c.new_page(); q.goto(link); q.screenshot(path=S + "20-client.png", full_page=True)
     ok("6 the client link opens signed out", "Proposal for Palmgrove Dental" in q.inner_text("body") and q.locator("nav,aside,[data-slot=sidebar]").count() == 0)

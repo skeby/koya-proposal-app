@@ -53,7 +53,8 @@ export async function buildClientEmail(proposal: Proposal, content: Content, tok
     content,
     link: token ? clientLink(token) : `${appUrl()}/p/private-link-made-on-approval`,
     from: process.env.EMAIL_FROM?.trim() || "EMAIL_FROM is not set",
-    replyTo: owner?.email ?? "",
+    // One shared mailbox if set, otherwise the salesperson's own address.
+    replyTo: process.env.REPLY_TO?.trim() || owner?.email || "",
   })
 }
 

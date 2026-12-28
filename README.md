@@ -24,7 +24,7 @@ If Claude, the PDF, the email or the logging fails, the page says which step fai
 
 ### Accounts
 
-Create people in Supabase (Authentication, Add user) and tick Auto Confirm User. Use mailboxes people read, because client replies go to the salesperson's sign-in address. A new account can see nothing until it is given a role in the SQL editor:
+Create people in Supabase (Authentication, Add user) and tick Auto Confirm User. Client replies go to `REPLY_TO`, or to the salesperson's sign-in address if that is empty. A new account can see nothing until it is given a role in the SQL editor:
 
 ```sql
 update public.profiles set role = 'salesperson', full_name = 'Tunde Bakare' where email = 'tunde@example.com';

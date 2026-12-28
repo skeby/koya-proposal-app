@@ -137,7 +137,7 @@ http.createServer(async (req, res) => {
   if (key && state.keys[key]) return reply(res, 200, { id: state.keys[key] })
   const id = randomUUID()
   if (key) state.keys[key] = id
-  state.emails.push({ id, key, to: j.to, subject: j.subject, text: j.text, html: j.html, tags: j.tags, attachment: j.attachments?.[0]?.filename, bytes: j.attachments?.[0]?.content?.length ?? 0 })
+  state.emails.push({ id, key, to: j.to, replyTo: j.reply_to, subject: j.subject, text: j.text, html: j.html, tags: j.tags, attachment: j.attachments?.[0]?.filename, bytes: j.attachments?.[0]?.content?.length ?? 0 })
   // "lost": the email goes out, but the answer never arrives.
   if (state.resend === "lost") return req.socket.destroy()
   reply(res, 200, { id })
