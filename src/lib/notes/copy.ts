@@ -26,8 +26,10 @@ function fold(source: string) {
 const SCALE_AFTER = /^(?:[.,]\d|\s?%|\s?(?:k|m|mn|bn|thousand|million|billion|percent|naira|dollars?|pounds?|euros?)\b)/
 const MONEY_BEFORE = /(?:\d[.,]|[₦$€£₵#]\s?|\b(?:n|ngn|usd|gbp|eur)\s)$/
 
-/** The piece of the notes that Claude quoted, with the line it stands in. Null if it is not there as whole words and whole amounts. */
-export function findInNotes(quote: string, notes: string): { text: string; line: string } | null {
+export type Found = { text: string; line: string; sentence: string }
+
+/** The piece of the notes that Claude quoted, with the line and sentence it stands in. Null if it is not there as whole words and whole amounts. */
+export function findInNotes(quote: string, notes: string): Found | null {
   const source = notes.normalize("NFC")
   const n = fold(source)
   const q = fold(quote.normalize("NFC")).out.trim().replace(/^["']+|["'.,;:]+$/g, "")
@@ -44,9 +46,27 @@ export function findInNotes(quote: string, notes: string): { text: string; line:
     const from = source.lastIndexOf("\n", start) + 1
     const to = source.indexOf("\n", end)
     const line = source.slice(from, to < 0 ? undefined : to).replace(/\s+/g, " ").trim()
-    return { text: source.slice(start, end).replace(/\s+/g, " "), line: line.length > 200 ? around(line, source.slice(start, end)) : line }
+    const text = source.slice(start, end).replace(/\s+/g, " ")
+    const sentence = sentenceStart(source.slice(from, start)) + text + sentenceEnd(source.slice(end, to < 0 ? undefined : to))
+    return { text, line: line.length > 200 ? around(line, source.slice(start, end)) : line, sentence: sentence.replace(/\s+/g, " ").trim() }
   }
   return null
+}
+
+const sentenceStart = (before: string) => before.split(/(?<=[.!?])\s/).at(-1)!
+/** Up to the end of the sentence, and into the next one if that sets a condition: "5 weeks. Only if they send the files." */
+function sentenceEnd(after: string) {
+  const [rest, next = ""] = after.split(/(?<=[.!?])\s+/)
+  return /^(?:plus|but|if|only|unless|subject|depend|exclu|not |\+)/i.test(next) ? `${rest} ${next}` : rest
+}
+
+/** Words that say nothing about the terms, such as "Price:" or "we agreed". */
+const PLAIN = /\b(?:timeline|duration|price|pricing|cost|budget|fee|total|we|they|she|he|said|say|agree|agreed|is|it|the|a|and|for|at|of)\b/gi
+
+/** True if the sentence says more than the pieces copied out of it, such as "₦3m before VAT" when only "₦3m" was copied. */
+export function leavesOut(found: Found, copied: string[]): boolean {
+  const rest = [...copied].sort((a, b) => b.length - a.length).reduce((s, c) => s.replace(c, " "), found.sentence)
+  return /[\p{L}\p{N}]/u.test(rest.replace(PLAIN, " "))
 }
 
 /** A long line, such as a whole paragraph, is cut down to the words around the match. */

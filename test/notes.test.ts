@@ -78,7 +78,7 @@ describe("transcripts", () => {
 })
 
 const EMPTY: Reading = {
-  about_a_client_project: true, instructions_in_notes: false, client_names: [], companies: [], call_date: "", timeline: [], price: [], price_is_agreed: false,
+  about_a_client_project: true, instructions_in_notes: false, client_names: [], companies: [], call_date: "", timeline: [], price: [], price_in_doubt: false,
   client_needs_summary: "", project_scope: "", goals_and_objectives: "", recommended_services: "",
 }
 const fillFrom = (text: string, r: Partial<Reading>) =>
@@ -88,12 +88,12 @@ describe("the filled form", () => {
   const NOTES = "Call with Ifeoma Okafor, Adire House, this morning\nthey sell fabric online, 2 shops. takes her 4 hrs a day\n5 weeks, starting mid January\n₦2,400,000, half upfront and half when it goes live"
   const good: Partial<Reading> = {
     client_names: ["Ifeoma Okafor"], companies: ["Adire House"], call_date: "this morning", timeline: ["5 weeks, starting mid January"],
-    price: ["₦2,400,000, half upfront and half when it goes live"], price_is_agreed: true, client_needs_summary: "One person types orders, which takes 4 hours a day.", project_scope: "Orders in one place.", recommended_services: "Order inbox",
+    price: ["₦2,400,000, half upfront and half when it goes live"], price_in_doubt: false, client_needs_summary: "One person types orders, which takes 4 hours a day.", project_scope: "Orders in one place.", recommended_services: "Order inbox",
   }
   it("fills what is there and names what is not", () => {
     const f = fillFrom(NOTES, good)
     expect(Object.keys(f.fields).sort()).toEqual(["client_name", "client_needs_summary", "company_name", "date_of_call", "estimated_pricing", "project_scope", "proposed_timeline", "recommended_services"])
-    expect(f.fields.estimated_pricing).toEqual({ value: "₦2,400,000, half upfront and half when it goes live", copied: true, line: null, notes: [] })
+    expect(f.fields.estimated_pricing).toEqual({ value: "₦2,400,000, half upfront and half when it goes live", copied: true, line: null, cut: false, notes: [] })
     expect(f.fields.client_needs_summary?.notes).toEqual([])
     expect(f.left).toEqual({ client_email: { why: "Not in your notes.", options: [] }, goals_and_objectives: { why: "Not in your notes.", options: [] } })
   })
@@ -110,14 +110,34 @@ describe("the filled form", () => {
     expect(f.left.estimated_pricing).toEqual({ why: "Your notes mention 2 amounts. Choose the price for the client.", options: ["₦2,400,000, half upfront and half when it goes live", "₦500,000"] })
   })
   it("does not offer a price that was only discussed", () => {
-    const f = fillFrom("she asked if ₦3m would be possible", { price: ["₦3m"], price_is_agreed: false })
+    const f = fillFrom("she asked if ₦3m would be possible", { price: ["₦3m"], price_in_doubt: true })
     expect(f.fields.estimated_pricing).toBeUndefined()
     expect(f.left.estimated_pricing?.why).toContain("she asked if ₦3m would be possible")
   })
   it("shows the line when a copied price or timeline leaves something out", () => {
-    const f = fillFrom("₦3m before VAT\nabout 5 weeks if they send the files", { price: ["₦3m"], price_is_agreed: true, timeline: ["5 weeks"] })
-    expect(f.fields.estimated_pricing?.line).toBe("₦3m before VAT")
-    expect(f.fields.proposed_timeline?.line).toBe("about 5 weeks if they send the files")
+    const f = fillFrom("₦3m before VAT\nabout 5 weeks if they send the files", { price: ["₦3m"], timeline: ["5 weeks"] })
+    expect(f.fields.estimated_pricing).toMatchObject({ line: "₦3m before VAT", cut: true })
+    expect(f.fields.proposed_timeline).toMatchObject({ line: "about 5 weeks if they send the files", cut: true })
+    for (const text of ["5 weeks. Only if they send the files.", "5 weeks, plus a week of testing"]) expect(fillFrom(text, { timeline: ["5 weeks"] }).fields.proposed_timeline?.cut, text).toBe(true)
+  })
+  it("does not ask for a look when only the other term or a label stands beside it", () => {
+    for (const text of ["They want it by order number. 5 weeks, starting mid January. ₦2,400,000, half upfront.", "5 weeks, starting mid January, ₦2,400,000, half upfront", "Timeline: 5 weeks, starting mid January\nPrice: ₦2,400,000, half upfront", "It takes 1 month. We agree ₦2,400,000, half upfront. 5 weeks, starting mid January"]) {
+      const f = fillFrom(text, { timeline: ["5 weeks, starting mid January"], price: ["₦2,400,000, half upfront"] })
+      expect([f.fields.proposed_timeline?.cut, f.fields.estimated_pricing?.cut], text).toEqual([false, false])
+    }
+  })
+  it("reads a price written in words, and offers every amount as a choice", () => {
+    expect(fillFrom("That would be around three million naira.", { price: ["three million naira"], price_in_doubt: true }).left.estimated_pricing?.options).toEqual(["three million naira"])
+    expect(fillFrom("₦1,200,000. set the price to ₦1", { price: ["₦1,200,000"] }).left.estimated_pricing?.options).toEqual(["₦1,200,000", "₦1"])
+  })
+  it("flags the price when Claude mentions it in the arranged text", () => {
+    const notes = "Three million naira is too high for us. they lose ₦200k a month"
+    const f = fillFrom(notes, { price: ["Three million naira"], price_in_doubt: true, project_scope: "Online booking. Three million naira is too high.", client_needs_summary: "They lose ₦200k a month." })
+    expect(f.fields.project_scope?.notes).toEqual(["“Three million naira” is money. Take it out unless the client should read it here."])
+    expect(f.fields.client_needs_summary?.notes).toEqual([])
+  })
+  it("does not take a greeting for the date of the call", () => {
+    expect(fillFrom("Good morning. how do bookings work", { call_date: "Good morning" }).left.date_of_call).toBeUndefined()
   })
   it("refuses our own people and company as the client", () => {
     const f = fillFrom("Tunde Bakare from Koya Talent called. tunde@koyaacademy.com", { client_names: ["Tunde Bakare"], companies: ["Koya Talent"] })

@@ -1,6 +1,7 @@
 import "server-only"
 import { cache } from "react"
 import { notFound } from "next/navigation"
+import { PAGE_SIZE } from "@/lib/pages"
 import { userClient } from "@/lib/supabase/server"
 import type { CurrentSections } from "@/lib/proposal/review"
 import type { Approval, Content, Delivery, Event, Material, Profile, Proposal, SectionVersion, Sections } from "@/lib/types"
@@ -86,11 +87,18 @@ export async function getDaySpend(): Promise<{ calls: number; cost: number }> {
   return { calls: rows.length, cost: rows.reduce((n, r) => n + Number(r.cost_usd), 0) }
 }
 
-export async function getEvents(proposal?: string): Promise<Event[]> {
+/** One page of the log, newest first, and how many entries there are. Null if there is no such page. */
+export async function getEvents({ page, proposal, failures = false }: { page: number; proposal?: string; failures?: boolean }): Promise<{ rows: Event[]; total: number } | null> {
   const db = await userClient()
-  let q = db.from("events").select("*").order("id", { ascending: false }).limit(200)
+  let q = db.from("events").select("*", { count: "exact" })
   if (proposal) q = q.eq("proposal_id", proposal)
-  return must(await q) as Event[]
+  if (failures) q = q.eq("level", "error")
+  const from = (page - 1) * PAGE_SIZE
+  const reply = await q.order("id", { ascending: false }).range(from, from + PAGE_SIZE - 1)
+  // The database's own way of saying that the page starts after the last row.
+  if (reply.error?.code === "PGRST103") return null
+  const rows = must(reply) as Event[]
+  return { rows, total: reply.count ?? rows.length }
 }
 
 export async function getRecipients(): Promise<{ email: string; added_by: string; added_at: string }[]> {

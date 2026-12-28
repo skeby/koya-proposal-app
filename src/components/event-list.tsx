@@ -6,8 +6,8 @@ import type { Event } from "@/lib/types"
 const text = (v: unknown) => (typeof v === "string" && v ? v : null)
 
 /** The log. Errors show the step and the raw reason, so a failure can be traced from here. */
-export function EventList({ events, names, companies }: { events: Event[]; names: Record<string, string>; companies?: Record<string, string> }) {
-  if (!events.length) return <p className="text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm">Nothing has happened yet.</p>
+export function EventList({ events, names, companies, empty = "Nothing has happened yet." }: { events: Event[]; names: Record<string, string>; companies?: Record<string, string>; empty?: string }) {
+  if (!events.length) return <p className="text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm">{empty}</p>
   return (
     <ol className="divide-y rounded-lg border text-sm">
       {events.map((e) => {

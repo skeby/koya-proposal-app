@@ -72,7 +72,7 @@ http.createServer(async (req, res) => {
       const table = url.pathname.split("/").pop()
       const where = [], values = []
       for (const [k, v] of url.searchParams) {
-        if (["select", "order", "limit"].includes(k)) continue
+        if (["select", "order", "limit", "offset"].includes(k)) continue
         if (v === "is.null") { where.push(`${quote(k)} is null`); continue }
         if (v.startsWith("gt.")) { values.push(v.slice(3)); where.push(`${quote(k)} > $${values.length}`); continue }
         const m = /^eq\.(.*)$/.exec(v)
@@ -81,7 +81,14 @@ http.createServer(async (req, res) => {
       }
       const cols = (url.searchParams.get("select") ?? "*").split(",").map((c) => (c === "*" ? "*" : quote(c))).join(",")
       const order = url.searchParams.get("order")?.split(",").map((o) => { const [c, d] = o.split("."); return `${quote(c)} ${d === "desc" ? "desc" : "asc"}` }).join(",")
-      const { rows } = await as(req, (c) => c.query(`select ${cols} from public.${quote(table)} ${where.length ? `where ${where.join(" and ")}` : ""} ${order ? `order by ${order}` : ""} limit ${Number(url.searchParams.get("limit") ?? 1000)}`, values))
+      const from = `from public.${quote(table)} ${where.length ? `where ${where.join(" and ")}` : ""}`
+      const offset = Number(url.searchParams.get("offset") ?? 0)
+      const { rows } = await as(req, (c) => c.query(`select ${cols} ${from} ${order ? `order by ${order}` : ""} limit ${Number(url.searchParams.get("limit") ?? 1000)} offset ${offset}`, values))
+      if ((req.headers.prefer ?? "").includes("count=exact")) {
+        const total = Number((await as(req, (c) => c.query(`select count(*) as n ${from}`, values))).rows[0].n)
+        if (offset && offset >= total) return reply(res, 416, { code: "PGRST103", message: "Requested range not satisfiable" })
+        res.setHeader("content-range", rows.length ? `${offset}-${offset + rows.length - 1}/${total}` : `*/${total}`)
+      }
       if ((req.headers.accept ?? "").includes("vnd.pgrst.object")) return rows.length === 1 ? reply(res, 200, rows[0]) : reply(res, 406, { code: "PGRST116", details: "0 rows", message: "0 rows" })
       return reply(res, 200, rows)
     }
@@ -144,7 +151,7 @@ function readNotes(text) {
     about_a_client_project: !/flour/i.test(text), instructions_in_notes: /ignore (all )?previous/i.test(text),
     client_names: all(/(?:Call with|or maybe) (\p{Lu}\p{L}+ \p{Lu}\p{L}+)/gu), companies: all(/Call with [^,\n]+, ([^,\n]+)/g).slice(0, 1),
     call_date: all(/this morning|yesterday|last \w+/gi)[0] ?? "", timeline: all(/\d+ weeks[^\n.]*/g).slice(0, 1),
-    price: state.claude === "wrongprice" ? ["₦9,999,999"] : all(/₦[\d,]+[^\n]*/g).slice(0, 1), price_is_agreed: !/asked if/i.test(text),
+    price: state.claude === "wrongprice" ? ["₦9,999,999"] : all(/₦[\d,]+[^\n]*/g).slice(0, 1), price_in_doubt: /asked if/i.test(text),
     client_needs_summary: orders ? "One person types every order into a sheet, which takes about 4 hours a day." : "", project_scope: orders ? "All orders in one place. Not included: the website itself." : "",
     goals_and_objectives: "", recommended_services: orders ? "One place for all orders\nTraining for 3 staff" : "",
   }

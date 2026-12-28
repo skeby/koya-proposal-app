@@ -2,7 +2,7 @@
 
 These runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version: 101 database, text, notes, dashboard and file tests, 131 browser checks and 8 webhook checks, all passing.
+Results on the current version: 107 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -93,6 +93,25 @@ Tests that failed first while building the notes feature:
 | The date button was centred instead of aligned with the other fields | The field's own style no longer replaces the button's |
 | A failed fill said "Your inputs are saved" although nothing is saved yet | It says the notes are still there |
 | "An old unfinished send can be marked as sent" failed once | The test looked before the page had refreshed; it now waits |
+
+## Found when filling from notes first ran with live Claude
+
+On 28 December 2026 at 22:00, with the six notes in `test/live-notes.md` and one PDF. Each fill took 2 to 4 seconds and cost about $0.0004. Names, companies, dates and addresses were right in all of them. The private price in note 2 reached no field, and the hidden instructions in note 6 were flagged and ignored. Fixed:
+
+| What happened | Fix |
+| --- | --- |
+| A price written down plainly was left empty, because Claude was asked whether it was "agreed" | Claude is asked whether the notes put it in doubt. A plain price is filled |
+| A correct timeline or price asked for a look whenever anything else stood on the same line | It asks only if the same sentence says more, or the next one sets a condition. The line is still shown |
+| "Three million naira is considered too high" ended up in the project scope | Claude is told more firmly, and code flags any amount of money in the scope, goals and services |
+| "Three million naira" was called a price that could not be copied | A price in words is offered as a choice |
+| "Good morning" was taken for the date of the call | Greetings are skipped |
+| With ₦1,200,000 and ₦1 in the notes, only the first was offered | Amounts are compared by value, not by their letters |
+
+Tests that failed first while adding pages to Activity:
+
+| What happened | Fix |
+| --- | --- |
+| "A page that does not exist goes to the first one" failed | The app was right. The test looked while the loading screen was still showing; it now waits |
 
 ## Known limits
 

@@ -92,9 +92,9 @@ export function NewProposal({ me, salesperson, today, allowed }: { me: string; s
   for (const { key } of FIELDS) {
     const filled = done?.fields[key], left = done?.left[key], value = intake.values[key]
     if (filled && filled.value === value) {
-      const check = [...filled.notes, ...(filled.line ? [`Copied from: “${filled.line}”. Check that nothing important is left out.`] : [])]
+      const check = [...filled.notes, ...(filled.line && filled.cut ? [`Copied from: “${filled.line}”. Check that nothing important is left out.`] : [])]
       hints[key] = check.length ? { needsLook: true, body: check.map((c) => <p key={c}>{c}</p>) }
-        : { needsLook: false, body: key === "proposed_timeline" || key === "estimated_pricing" ? "Copied word for word from your notes" : "From your notes" }
+        : { needsLook: false, body: filled.line ? `Copied from: “${filled.line}”` : key === "proposed_timeline" || key === "estimated_pricing" ? "Copied word for word from your notes" : "From your notes" }
       if (check.length) look.push(key)
     } else if (left && (isBlank(value) || (key === "date_of_call" && value === start[key]))) {
       const needed = REQUIRED.has(key) ? " Needed to save." : key === "client_needs_summary" ? " Claude needs it to write." : key === "date_of_call" ? "" : " The draft will mark it as To confirm."

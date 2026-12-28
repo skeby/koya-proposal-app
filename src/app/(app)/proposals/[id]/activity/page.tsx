@@ -1,16 +1,21 @@
 import type { Metadata } from "next"
+import { redirect } from "next/navigation"
 import { EventList } from "@/components/event-list"
+import { Pager } from "@/components/pager"
 import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
 import { pageUser } from "@/lib/auth"
 import { getEvents, getProposal, getSections, getSpend, people } from "@/lib/data"
+import { pageNumber } from "@/lib/pages"
 
 export const metadata: Metadata = { title: "Activity" }
 
-export default async function ProposalActivityPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ProposalActivityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ page?: string | string[] }> }) {
   const { id } = await params
+  const page = pageNumber((await searchParams).page), path = `/proposals/${id}/activity`
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [events, names, sections, spend] = await Promise.all([getEvents(id), people(), getSections(id), getSpend(id)])
+  const [events, names, sections, spend] = await Promise.all([getEvents({ page, proposal: id }), people(), getSections(id), getSpend(id)])
+  if (!events) redirect(path)
   const mine = proposal.owner_id === me.id && me.role === "salesperson"
   return (
     <ProposalShell proposal={proposal} tab="activity"
@@ -19,7 +24,8 @@ export default async function ProposalActivityPage({ params }: { params: Promise
         <p className="text-muted-foreground text-sm">
           {spend.calls ? `Claude was called ${spend.calls} ${spend.calls === 1 ? "time" : "times"} for this proposal, at a cost of $${spend.cost.toFixed(4)}.` : "Claude has not been called for this proposal yet."}
         </p>
-        <EventList events={events} names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))} />
+        <EventList events={events.rows} names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))} />
+        <Pager page={page} total={events.total} path={path} />
       </div>
     </ProposalShell>
   )

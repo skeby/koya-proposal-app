@@ -50,7 +50,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Review | Approver | Read-only proposal beside the original inputs, a tab with the client email, and Approve or Request changes (comment required) |
 | Send | Salesperson | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
 | Settings | Approver | Allowed recipients: add or remove an exact email address, with who added it and when. Failure drill: make the next Claude, PDF, email or logging step fail once, to show how failures are handled |
-| Activity | Both | Every generation, edit, decision, send, settings change and failure, with time, person and reason |
+| Activity | Both | Every generation, edit, decision, send, settings change and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
 **Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.
