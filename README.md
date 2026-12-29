@@ -19,7 +19,7 @@ If Claude, the approval, the PDF, the email or the logging fails, the page says 
 
 ## Set it up
 
-1. Run the files in `supabase/migrations` in order on a new Supabase project. For an update, run new files there before deploying the code that needs them. In Authentication settings, turn off public sign-ups.
+1. Run the files in `supabase/migrations` in order on a new Supabase project. For an update, run new files there before deploying the code that needs them, unless the file says otherwise at the top. In Authentication settings, turn off public sign-ups.
 2. Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables, with `APP_URL` set to the address of the deployed app.
 3. `pnpm install`, then `pnpm dev`.
 4. Use a Resend key with full access. The app asks Resend whether each email was delivered, and a sending-only key cannot do that. It asks on the Email page after a send, and about recent emails when someone opens the dashboard or the list.
@@ -34,7 +34,7 @@ update public.profiles set role = 'salesperson', full_name = 'Tunde Bakare' wher
 update public.profiles set role = 'approver', full_name = 'Ngozi Eze' where email = 'ngozi@example.com';
 ```
 
-The roles are `salesperson`, `approver`, `sales_manager` and `admin`. The Team page shows what each one can do. To change that, or to add a role, change the `permissions` in the `roles` table. You need at least one person who writes and another who approves.
+The roles are `salesperson`, `approver`, `sales_manager` and `admin`. The Team page, which only admins see, shows what each one can do. To change that, or to add a role, change the `permissions` in the `roles` table. You need at least one person who writes and another who approves.
 
 ### When someone leaves
 

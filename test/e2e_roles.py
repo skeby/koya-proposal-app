@@ -31,7 +31,7 @@ with sync_playwright() as pw:
     for name, p in everyone.items():
         p.goto(B + "/clients"); p.wait_for_timeout(300)
         seen[name] = (p.locator("[data-slot=sidebar] nav a, [data-slot=sidebar-content] a").all_inner_texts(), btn(p, "Add client").count() == 1)
-    ok("everyone has the same five pages, and no Settings", all(v[0] == ["Dashboard", "Proposals", "Clients", "Team", "Activity"] for v in seen.values()), str(seen["admin"][0]))
+    ok("the menu has the same four pages for everyone, and Team only for an admin", [v[0] for v in seen.values()] == [["Dashboard", "Proposals", "Clients", "Activity"]] * 3 + [["Dashboard", "Proposals", "Clients", "Team", "Activity"]], str([v[0] for v in seen.values()]))
     ok("only a manager and an admin can add clients", [v[1] for v in seen.values()] == [False, False, True, True]); sales.screenshot(path=S + "70-clients-empty.png")
     for name, p in everyone.items(): p.goto(B + "/proposals"); p.wait_for_timeout(200)
     ok("everyone except the approver can start a proposal", [p.get_by_role("link", name="New proposal").count() > 0 for p in everyone.values()] == [True, False, True, True])
@@ -46,11 +46,12 @@ with sync_playwright() as pw:
     twin = person("sales"); btn(twin, "Account menu").click(); twin.get_by_role("menuitem", name="Sign out").click(); twin.wait_for_url("**/sign-in"); twin.goto(B + "/proposals"); out = "/sign-in" in twin.url
     sales.goto(B + "/proposals"); ok("signing out does not sign out someone else on the same account", out and "/sign-in" not in sales.url)
 
-    # the team page
-    approver.goto(B + "/team"); approver.wait_for_timeout(300); approver.screenshot(path=S + "72-team.png", full_page=True); body = approver.inner_text("#content")
-    ok("the team page names each person's role, and who has none", all(x in body for x in ["Tunde Bakare", "Salesperson", "Femi Cole", "Sales manager", "Kemi Ojo", "Ngozi Eze (you)", "No role, so no access"]))
-    ticks = lambda label: [c.get_by_role("img", name="Yes").count() for c in approver.locator("table tr").filter(has_text=label).locator("td").all()[1:]]
-    ok("and shows what the database allows", ticks("Approve other people") == [0, 1, 1, 1] and ticks("Write and send") == [1, 0, 1, 1] and ticks("Run failure drills") == [0, 0, 0, 1] and ticks("Delete other people") == [0, 0, 0, 1])
+    # the team page, for admins only
+    for name in ("sales", "approver", "manager"): p = everyone[name]; p.goto(B + "/team"); p.wait_for_url("**/dashboard"); ok(f"{name} is sent away from the team page", "Kemi Ojo" not in p.content())
+    admin.goto(B + "/team"); admin.wait_for_timeout(300); admin.screenshot(path=S + "72-team.png", full_page=True); body = admin.inner_text("#content")
+    ok("the team page names each person's role, and who has none", all(x in body for x in ["Tunde Bakare", "Salesperson", "Femi Cole", "Sales manager", "Ngozi Eze", "Kemi Ojo (you)", "No role, so no access"]))
+    ticks = lambda label: [c.get_by_role("img", name="Yes").count() for c in admin.locator("table tr").filter(has_text=label).locator("td").all()[1:]]
+    ok("and shows what the database allows", ticks("Approve other people") == [0, 1, 1, 1] and ticks("Write and send") == [1, 0, 1, 1] and ticks("Run failure drills") == [0, 0, 0, 1] and ticks("Delete other people") == [0, 0, 0, 1] and ticks("See the team") == [0, 0, 0, 1])
 
     # someone who writes and approves
     mine = new(manager, company_name="Manager Ltd"); submit(manager); theirs = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+kora@resend.dev"); submit(sales)
@@ -65,6 +66,7 @@ with sync_playwright() as pw:
     btn(manager, "Approve").click(); manager.wait_for_timeout(300); d = dialog(manager)
     ok("approving a new client needs one tick that names the address", d.get_by_role("button", name="Approve").is_disabled() and "Save Bisi Ade at Kora Schools as a client, and allow emails to delivered+kora@resend.dev" in d.inner_text()); d.get_by_role("checkbox").click(); manager.wait_for_timeout(200); manager.screenshot(path=S + "74-approve.png")
     d.get_by_role("button", name="Approve").click(); toast(manager, "Approved"); sales.goto(B + "/clients"); expect(sales.locator("table").get_by_text("Kora Schools", exact=True)).to_be_visible(); sales.wait_for_timeout(300); sales.screenshot(path=S + "75-clients.png"); ok("the client is on the Clients page, for the salesperson too", sales.get_by_role("button", name=re.compile("^Remove ")).count() == 0)
+    sales.goto(f"{B}/proposals/{theirs}/activity"); expect(sales.get_by_text("Femi Cole").first).to_be_visible(); ok("other people's names still show in Activity", sales.get_by_text("Someone", exact=True).count() == 0); sales.goto(B + "/clients")
     sales.get_by_role("link", name="New proposal for Kora Schools").click(); sales.wait_for_url("**/proposals/new"); val = lambda k: sales.input_value("#" + k)
     ok("New proposal on a client fills in their details", [val("client_name"), val("client_email"), val("company_name")] == ["Bisi Ade", "delivered+kora@resend.dev", "Kora Schools"] and sales.get_by_text("A saved client.").count() == 1); sales.wait_for_timeout(300); sales.screenshot(path=S + "76-new-from-client.png")
     sales.fill("#client_needs_summary", "Notes for Kora."); sales.get_by_role("link", name="Clients").click(); sales.wait_for_url("**/clients"); sales.get_by_role("link", name="New proposal for Manager Ltd").click(); toast(sales, "not saved yet"); ok("it never puts one client's name on another client's notes", val("company_name") == "Kora Schools" and val("client_needs_summary") == "Notes for Kora.")
@@ -83,6 +85,6 @@ with sync_playwright() as pw:
     # the list with many clients, and on a phone
     sql("insert into clients (client_name, company_name, email, saved_by) select 'Person '||n, 'Company '||lpad(n::text,2,'0'), 'p'||n||'@x.example', (select id from profiles where email='admin@koya.test') from generate_series(1,23) n")
     admin.goto(B + "/clients"); admin.wait_for_timeout(300); ok("the list holds 20 a page", admin.locator("tbody tr").count() == 20 and admin.get_by_text("1 to 20 of 25").count() == 1); admin.goto(B + "/clients?page=9"); admin.wait_for_url(re.compile("/clients$")); ok("a page that does not exist goes to the first one")
-    for p, path in ((admin, "clients"), (approver, "team"), (sales, "proposals/new"), (manager, "dashboard")): p.set_viewport_size({"width": 390, "height": 844}); p.goto(f"{B}/{path}"); p.wait_for_timeout(400); p.screenshot(path=S + f"m-roles-{path.replace('/', '-')}.png"); ok(f"/{path} fits a phone", fits(p))
+    for p, path in ((admin, "clients"), (admin, "team"), (sales, "proposals/new"), (manager, "dashboard")): p.set_viewport_size({"width": 390, "height": 844}); p.goto(f"{B}/{path}"); p.wait_for_timeout(400); p.screenshot(path=S + f"m-roles-{path.replace('/', '-')}.png"); ok(f"/{path} fits a phone", fits(p))
     print("page errors:", json.dumps(sorted(set(errors)), indent=1))
 bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); sys.exit(f"FAILED: {bad}" if bad else 0)

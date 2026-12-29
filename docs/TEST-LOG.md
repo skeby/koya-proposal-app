@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 29 December 2026: 156 database, text, notes, dashboard, PDF and file tests, 231 browser checks and 8 webhook checks, all passing.
+Results on the current version, 29 December 2026: 157 database, text, notes, dashboard, PDF and file tests, 235 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -306,6 +306,12 @@ Also checked live: an Arabic company name, a Chinese client name and both script
 ## The theme switch, 29 December
 
 The button in the navbar became a switch in the account menu: light, dark, or the same as the device. Someone who never chose still starts in dark, and choices made before the change are kept. Seven new checks: the start without a choice, Light, System while the device changes, a reload from its first paint, a second tab, the keyboard, and a phone in a private window that refuses to save anything.
+
+## The Team page is for admins only, 29 December
+
+Everyone could open the Team page, and the database gave every role everyone's email address and role. Hiding the page alone would have left that open to anyone signed in who asked the database directly. Now a permission, `see_team`, decides both, and only the Admin role has it. Without it there is no Team in the menu, the address leads to the Dashboard, and the database returns only the person's own account and role. Names still show on proposals and in Activity: the server reads those, and only the names.
+
+A new database test asks for accounts and roles as each role. With the old read rule put back on purpose, it failed, as it should. Four new browser checks cover the address and the names, and the check on the menu changed.
 
 ## Known limits
 

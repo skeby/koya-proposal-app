@@ -209,7 +209,7 @@ with sync_playwright() as pw:
     s.set_viewport_size({"width": 1440, "height": 900}); s.goto(f"{B}/proposals/{f}"); s.get_by_role("button", name="Account menu").click(); s.get_by_role("menuitemradio", name="Light").click(); s.wait_for_timeout(900); s.keyboard.press("Escape"); s.wait_for_timeout(300); s.screenshot(path=S + "29-light.png"); s.reload(); ok("the theme is remembered", not s.evaluate("document.documentElement.classList.contains('dark')"))
     s.goto(B + "/proposals"); s.wait_for_timeout(300); s.screenshot(path=S + "30-list-light.png")
     # a bounce is noticed without anyone opening the Email page
-    y = new(company_name="Bounce Ltd"); generate(); submit(); approve(y); toast(a, "Approved"); s.goto(f"{B}/proposals/{y}/email"); send(); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); s.goto(B + "/team"); state(lookup="bounced")
+    y = new(company_name="Bounce Ltd"); generate(); submit(); approve(y); toast(a, "Approved"); s.goto(f"{B}/proposals/{y}/email"); send(); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); s.goto(B + "/clients"); state(lookup="bounced")
     alerts = lambda: sum("Email delivery failed for Bounce Ltd" in e["subject"] for e in state()["emails"]); print("waiting for the once-a-minute check", flush=True)
     for _ in range(16):
         s.goto(B + "/proposals"); s.wait_for_timeout(5000)

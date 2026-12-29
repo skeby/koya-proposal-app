@@ -42,15 +42,16 @@ The client never signs in and sees only the final proposal page. Everyone else h
 | Approve other people's proposals | | Yes | Yes | Yes |
 | Add and remove clients | | | Yes | Yes |
 | Delete other people's proposals | | | | Yes |
+| See the team | | | | Yes |
 | Run failure drills | | | | Yes |
 
 Only a proposal that was never sent can be deleted. Whoever writes proposals can delete their own.
 
-Everyone can see the clients and the team. Below, "writes", "approves" and so on mean anyone whose role has that permission.
+Everyone can see the clients. Below, "writes", "approves" and so on mean anyone whose role has that permission.
 
 Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashboard-01): sidebar on the left, navbar across the top.
 
-- **Sidebar:** Dashboard, Proposals, Clients, Team and Activity, the same for everyone. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device) and sign out.
+- **Sidebar:** Dashboard, Proposals, Clients and Activity for everyone, and Team for admins. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device) and sign out.
 - **Navbar:** sidebar toggle, page title or client name, status and the page's main action.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
@@ -65,7 +66,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Review | Who approves | Read-only proposal beside what is needed to decide: points to check, whether this is a saved client, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required). For a new client, Approve needs one tick that names the address |
 | Send | The owner | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
 | Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. Who writes can start a proposal from a client. Who manages clients can add or remove one |
-| Team | Everyone | Who has which role, and what each role allows, read from the table the database checks. Roles are changed in Supabase |
+| Team | Who sees the team (admins) | Who has which role, and what each role allows, read from the table the database checks. Everyone else is sent to the Dashboard, and the database gives them only their own account and role. Names still show on proposals and in Activity. Roles are changed in Supabase |
 | Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address. Admins have a Failure drill button: it makes the next Claude, approval, PDF, email or logging step fail once, to show how failures are handled |
 | Client page | Client | The approved version at a private link, with a PDF download |
 

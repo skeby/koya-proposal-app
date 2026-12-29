@@ -11,6 +11,7 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarMenu, SidebarMenuBadge,
   SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from "@/components/ui/sidebar"
+import { can } from "@/lib/permissions"
 import type { Me } from "@/lib/types"
 import { watchTheme } from "./theme"
 import { ThemeSwitch } from "./theme-switch"
@@ -27,7 +28,7 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, active: path === "/dashboard" },
     { title: "Proposals", href: "/proposals", icon: FileTextIcon, active: path.startsWith("/proposals"), badge: waiting },
     { title: "Clients", href: "/clients", icon: BuildingIcon, active: path === "/clients" },
-    { title: "Team", href: "/team", icon: UsersIcon, active: path === "/team" },
+    ...(can(me, "see_team") ? [{ title: "Team", href: "/team", icon: UsersIcon, active: path === "/team" }] : []),
     { title: "Activity", href: "/activity", icon: ActivityIcon, active: path === "/activity" },
   ] as { title: string; href: string; icon: typeof FileTextIcon; active: boolean; badge?: number }[]
 

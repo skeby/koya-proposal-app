@@ -1,8 +1,10 @@
 import "server-only"
 import { cache } from "react"
 import { notFound } from "next/navigation"
+import { getMe } from "@/lib/auth"
 import { clientEmails } from "@/lib/notes/copy"
 import { PAGE_SIZE } from "@/lib/pages"
+import { adminClient } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
 import { sectionText, type CurrentSections } from "@/lib/proposal/review"
 import type { Approval, Client, Content, Delivery, Event, Material, Profile, Proposal, ProposalRow, Role, SectionVersion } from "@/lib/types"
@@ -15,12 +17,25 @@ function must<T>({ data, error }: Reply<T>): T {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** People's names by id. Everyone signed in may read them. */
-export const people = cache(async (): Promise<Record<string, Profile>> => {
-  const db = await userClient()
-  const rows = must(await db.from("profiles").select("id,email,full_name,role")) as Profile[]
+/**
+ * People's names by id, for proposals and Activity. The database shows other accounts only to those who may see
+ * the team, so the server reads the names, and nothing but the names, for everyone who has a role.
+ */
+export const people = cache(async (): Promise<Record<string, Pick<Profile, "id" | "full_name">>> => {
+  if (!(await getMe())) return {}
+  const rows = must(await adminClient().from("profiles").select("id,full_name")) as Pick<Profile, "id" | "full_name">[]
   return Object.fromEntries(rows.map((p) => [p.id, p]))
 })
+
+/** The address of the person who wrote a proposal. For the server's own use, never for a page. */
+export const ownerEmail = cache(async (owner: string): Promise<string> =>
+  (must(await adminClient().from("profiles").select("email").eq("id", owner).maybeSingle()) as { email: string } | null)?.email ?? "")
+
+/** Everyone, with their email and role. Without the permission, the database returns only your own account. */
+export async function getTeam(): Promise<Profile[]> {
+  const db = await userClient()
+  return must(await db.from("profiles").select("id,email,full_name,role").order("full_name", { ascending: true })) as Profile[]
+}
 
 /** One proposal, or "not found" when it does not exist or is not this person's to see. */
 export const getProposal = cache(async (id: string): Promise<Proposal> => {
@@ -54,7 +69,7 @@ export async function getMaterials(id: string): Promise<Material[]> {
 
 /** Client addresses in the material when none of them is the one in the form. Code compares these, because a wrong address is the worst mistake to miss. */
 export async function addressesInNotes(p: Pick<Proposal, "owner_id" | "client_email">, materials: Pick<Material, "content">[]): Promise<string[]> {
-  const ours = [(await people())[p.owner_id]?.email ?? "", process.env.REPLY_TO ?? "", process.env.EMAIL_FROM ?? ""]
+  const ours = [await ownerEmail(p.owner_id), process.env.REPLY_TO ?? "", process.env.EMAIL_FROM ?? ""]
   const found = clientEmails(materials.map((m) => m.content).join("\n"), ours)
   return found.includes(p.client_email) ? [] : found
 }

@@ -1,7 +1,7 @@
 import "server-only"
 import { after } from "next/server"
 import { appUrl, env } from "@/lib/env"
-import { getApprovals, getDelivery, getProposal, people } from "@/lib/data"
+import { getApprovals, getDelivery, getProposal, ownerEmail } from "@/lib/data"
 import { emailFingerprint, renderClientEmail, type ClientEmail } from "@/lib/email/render"
 import { sendAlert, sendClientEmail } from "@/lib/email/send"
 import { AppError } from "@/lib/errors"
@@ -81,13 +81,12 @@ export async function createPdf(proposal: Proposal, approval: Approval, delivery
 
 /** The client email for the approved version, or for the current text before approval. */
 export async function buildClientEmail(proposal: Proposal, content: Content, token: string | null): Promise<ClientEmail> {
-  const owner = (await people())[proposal.owner_id]
   return renderClientEmail({
     content,
     link: token ? clientLink(token) : `${appUrl()}/p/private-link-made-on-approval`,
     from: process.env.EMAIL_FROM?.trim() || "EMAIL_FROM is not set",
     // One shared mailbox if set, otherwise the salesperson's own address.
-    replyTo: process.env.REPLY_TO?.trim() || owner?.email || "",
+    replyTo: process.env.REPLY_TO?.trim() || await ownerEmail(proposal.owner_id),
   })
 }
 

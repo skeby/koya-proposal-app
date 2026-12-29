@@ -1,18 +1,20 @@
 import type { Metadata } from "next"
+import { redirect } from "next/navigation"
 import { CheckIcon } from "lucide-react"
 import { SiteHeader } from "@/components/layout/site-header"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { pageUser } from "@/lib/auth"
-import { getRoles, people } from "@/lib/data"
-import { PERMISSIONS } from "@/lib/permissions"
+import { getRoles, getTeam } from "@/lib/data"
+import { can, PERMISSIONS } from "@/lib/permissions"
 
 export const metadata: Metadata = { title: "Team" }
 
 /** Who has which role, and what each role allows. Read from the same table the database checks. */
 export default async function TeamPage() {
-  const [me, names, roles] = await Promise.all([pageUser(), people(), getRoles()])
+  const me = await pageUser()
+  if (!can(me, "see_team")) redirect("/dashboard")
+  const [team, roles] = await Promise.all([getTeam(), getRoles()])
   const roleOf = (key: string | null) => roles.find((r) => r.key === key)
-  const team = Object.values(names).sort((a, b) => a.full_name.localeCompare(b.full_name))
   return (
     <>
       <SiteHeader title="Team" />
@@ -30,7 +32,7 @@ export default async function TeamPage() {
         </section>
         <section aria-labelledby="roles" className="grid gap-4">
           <div><h2 id="roles" className="font-semibold">What each role can do</h2>
-            <p className="text-muted-foreground text-sm">Nobody can approve their own proposal, whatever their role. Everyone can see the clients and the team.</p></div>
+            <p className="text-muted-foreground text-sm">Nobody can approve their own proposal, whatever their role. Everyone can see the clients.</p></div>
           <div className="hidden overflow-hidden rounded-lg border md:block">
             <Table>
               <TableHeader className="bg-muted/50"><TableRow><TableHead className="pl-4">Permission</TableHead>{roles.map((r) => <TableHead key={r.key} className="text-center">{r.name}</TableHead>)}</TableRow></TableHeader>

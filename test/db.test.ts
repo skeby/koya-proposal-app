@@ -771,6 +771,15 @@ describe("clients and roles", () => {
       await refuses(call("withdraw_proposal", who, id), theirs)
     }
   })
+  it("shows other accounts and roles only to those who may see the team", async () => {
+    for (const [who, role] of [[sales, "salesperson"], [boss, "approver"], [manager, "sales_manager"]]) {
+      expect(await as(who, "select id, role from profiles")).toEqual([{ id: who, role }])
+      expect(await as(who, "select key from roles")).toEqual([{ key: role }])
+    }
+    const all = (await row("select count(*)::int n from profiles")).n
+    expect(await as(admin, "select 1 from profiles")).toHaveLength(all)
+    expect(await as(admin, "select 1 from roles")).toHaveLength(4)
+  })
   it("refuses a role that approves without reading, and a permission nobody knows", async () => {
     await refuses(db.query("insert into roles values ('x','X',9,array['approve_proposals'])"), /approvers_can_read/)
     await refuses(db.query("insert into roles values ('x','X',9,array['do_anything'])"), /known_permissions/)
