@@ -78,3 +78,7 @@ export const intakeSchema = z.object({
 export const EMPTY_INTAKE = Object.fromEntries(FIELDS.map((f) => [f.key, ""])) as Record<FieldKey, string>
 
 export const isBlank = (v: string | undefined | null) => !v || v.trim() === ""
+
+/** Claude sees the form's field names. People should read "price", not "estimated_pricing". */
+export const plainWords = (text: string): string =>
+  FIELDS.reduce((s, f) => (f.key.includes("_") ? s.replaceAll(f.key, f.label.toLowerCase()) : s), text)

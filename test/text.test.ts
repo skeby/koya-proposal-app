@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { renderClientEmail, emailFingerprint } from "@/lib/email/render"
 import { findUnsupported } from "@/lib/proposal/claims"
 import { buildDocument, missingFields, parseText } from "@/lib/proposal/document"
-import { EMPTY_INTAKE, intakeSchema } from "@/lib/proposal/fields"
+import { EMPTY_INTAKE, intakeSchema, plainWords } from "@/lib/proposal/fields"
 
 const flagged = (text: string, ...given: string[]) => findUnsupported(text, given).map((w) => w.text)
 
@@ -110,5 +110,12 @@ describe("the client email", () => {
     expect(emailFingerprint(make(), "a.pdf")).toBe(emailFingerprint(make(), "a.pdf"))
     expect(emailFingerprint(make(), "a.pdf")).not.toBe(emailFingerprint(make({ client_name: "B" }), "a.pdf"))
     expect(emailFingerprint(make(), "a.pdf")).not.toBe(emailFingerprint(make(), "b.pdf"))
+  })
+})
+
+describe("words from Claude's answers", () => {
+  it("shows the form's labels and not its field names", () => {
+    expect(plainWords("estimated_pricing differs from proposed_timeline")).toBe("price differs from timeline")
+    expect(plainWords("What is the client's name?")).toBe("What is the client's name?")
   })
 })

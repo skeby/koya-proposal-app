@@ -2,7 +2,7 @@
 
 These runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version: 109 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
+Results on the current version: 110 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -123,6 +123,23 @@ On 28 December 2026 from 22:26 to 22:33: Kora Schools, Harbour Foods, Bluewave L
 | Errors in the server log | None |
 
 Noticed on the way and fixed: "4 weeks after they give us access" would have been printed for the client as it stands, so the form now points out words like "they"; and the Request changes box now has the cursor in it when it opens.
+
+## Sonnet or Haiku as the writer
+
+On 29 December 2026 at 02:20, the live app wrote three sample proposals with Sonnet 5.6, then the same three with Haiku 5.5. The prompt and the inputs were the same, apart from a full stop.
+
+| | Sonnet 5.6 | Haiku 5.5 |
+| --- | --- | --- |
+| Cost per draft | $0.0124 to $0.0142 | $0.0005 to $0.0006 |
+| Time per draft | 6.4 to 7.4 seconds | 3.5 to 5.1 seconds |
+| Claims that were not in the notes | None found | In all three: "Tenants already use WhatsApp", a report by "branch or product lines", "costs you time and material" |
+| Left something out | Nothing found | "About half" of the reports became "many", and one greeting had no name |
+| Rules | Kept | Wrote the price in the text once, after being told not to |
+| Style | The scope as a list, and a different opening each time | "A good outcome is simple" in all three, and the scope as a block of text |
+
+Sonnet stays as the writer. A cent more for each proposal is little beside a claim the client can hold the company to. Haiku stays for the input check and for sorting notes, where code copies the facts or a person sees the result first.
+
+It also showed the input check saying "the form says estimated_pricing is null". It now says "nothing", and uses the form's own labels.
 
 Tests that failed first while adding pages to Activity:
 
