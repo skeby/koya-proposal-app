@@ -19,6 +19,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Permissions, approval and saved clients are enforced on the server and in the database, not only in the page.
 - Nobody approves their own proposal, whatever their role.
 - Points to check are built in one place, `pointsToCheck`, for the salesperson and the approver.
+- A proposal that was sent is never deleted.
 - Approval belongs to one exact version. Any edit returns the proposal to Draft.
 - Regenerating a section never changes the other sections.
 - Write the delivery row before sending. Reuse its idempotency key on every retry.
@@ -40,5 +41,5 @@ Plain, direct copy. No em dashes. No marketing tone.
 - The app is live at https://proposals.koya.checkmeout.me. Pushing to `main` deploys it, so ask before pushing. Say what a step will do before a big change.
 - Ask before creating paid resources, deploying to production, deleting data or sending email to anyone other than me.
 - Explain choices as you go. I have to be able to explain all of this code.
-- After each step, run `pnpm typecheck`, `pnpm test` and the browser tests in the README. There is no linter. Record any test that failed first and its fix in `docs/TEST-LOG.md`; the submission needs it.
+- After each step, run `pnpm typecheck`, `pnpm test` and `bash test/browser.sh`. GitHub runs the same on every push, but Vercel does not wait for it. There is no linter. Record any test that failed first and its fix in `docs/TEST-LOG.md`; the submission needs it.
 - Targeted edits only. Never undo with `git checkout --`.

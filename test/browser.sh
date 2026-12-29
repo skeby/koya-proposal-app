@@ -21,7 +21,8 @@ for suite in "${suites[@]}"; do
   python3 "test/$suite.py" || failed+=("$suite")
   # The delivery reports need a proposal that was sent, which the first suite leaves behind.
   if [ "$suite" = e2e ]; then python3 test/webhook.py || failed+=(webhook); fi
-  stop; wait $app 2>/dev/null; sleep 1
+  stop; wait $app 2>/dev/null
+  for _ in $(seq 20); do curl -s -o /dev/null localhost:3000 || break; sleep 0.5; done
 done
 [ ${#failed[@]} -eq 0 ] || { echo "Failed: ${failed[*]}"; exit 1; }
 echo "All browser tests passed"

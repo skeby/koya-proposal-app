@@ -41,7 +41,10 @@ The client never signs in and sees only the final proposal page. Everyone else h
 | See everyone's proposals and activity | | Yes | Yes | Yes |
 | Approve other people's proposals | | Yes | Yes | Yes |
 | Add and remove clients | | | Yes | Yes |
+| Delete other people's proposals | | | | Yes |
 | Run failure drills | | | | Yes |
+
+Only a proposal that was never sent can be deleted. Whoever writes proposals can delete their own.
 
 Everyone can see the clients and the team. Below, "writes", "approves" and so on mean anyone whose role has that permission.
 
@@ -108,7 +111,8 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Case | What the app does | When |
 | --- | --- | --- |
 | Client name, company or email missing or invalid | Blocks generation and marks the field. An address with a comma, a full stop or brackets around it is refused here, not after approval | Must |
-| Names or text in a script the PDF font does not have, such as Arabic or Chinese | The Email page names the words that would be missing. The web page shows them | Must |
+| Names or text in Arabic or Chinese | Printed in the PDF with their own fonts, Arabic from right to left | Must |
+| Text in a script the PDF has no font for, such as Hebrew, Korean or Hindi | Named under Points to check before approval, and on the Email page. The PDF shows □ there; the web page shows the letters | Must |
 | Half an emoji or an invisible character in a file or a cut-off name | Removed before saving, so it cannot make a save fail | Must |
 | Price, timeline or scope missing | Generates, prints a visible “To confirm” marker in that section, and blocks submission until it is filled | Must |
 | Vague notes such as “they want a website” | Lists the questions to ask the client instead of guessing | Must |
@@ -137,6 +141,17 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | One of several files cannot be read | It is named with the reason; the others are used | Must |
 | Notes that are not about a client, or contain instructions for an AI | Nothing is filled, or a warning is shown | Must |
 | Names or prices misheard in a transcript | Cannot be detected. The page asks people to read the fields before saving | Known limit |
+
+### Deleting
+
+| Case | What the app does | When |
+| --- | --- | --- |
+| A proposal that was sent, or whose send was started | Cannot be deleted, by anyone. It is the record of what the client got. Its link can be turned off | Must |
+| Claude is writing it | Refused until the run is done | Must |
+| It is waiting for approval, or was just approved | Can be deleted. The approver who has it open is told that it is gone | Must |
+| Delete and Send at the same moment | The database does one after the other: either it is sent and stays, or it is gone and nothing goes out | Must |
+| The history | Activity keeps every entry with the company's name, and says who deleted it. Claude's cost still counts | Must |
+| Files | Removed from private storage. If that fails, the delete still counts and Activity says which files are left | Must |
 
 ### Claude
 

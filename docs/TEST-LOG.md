@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 29 December 2026: 146 database, text, notes, dashboard, PDF and file tests, 212 browser checks and 8 webhook checks, all passing.
+Results on the current version, 29 December 2026: 156 database, text, notes, dashboard, PDF and file tests, 222 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -256,12 +256,37 @@ The whole project was checked against the brief again, line by line, by the buil
 | A slow or fast computer clock blocked Finish sending | The server works out the time |
 | Scripts in the page could read the session cookie, and there was no Content-Security-Policy | The cookie is closed to scripts and only sent over https, and other sites cannot frame the app or take over its forms |
 
+## Deleting, Arabic and Chinese, and tests on every push, 29 December
+
+Tested on the local stand-ins:
+
+| What was done | Result |
+| --- | --- |
+| Deleted a draft, a proposal waiting for approval and an approved one | Gone from the list, the dashboard and storage. Activity keeps the history with the company's name and who deleted it |
+| Tried to delete a sent one, one whose send was started, someone else's, and one Claude was writing | Refused by the database each time, and the button is not shown |
+| Approver had it open when it was deleted | "This proposal does not exist any more. It may have been deleted." |
+| Arabic and Chinese names and text | Print in the PDF, Arabic from right to left. No warning before approval. Hebrew still raises one |
+| The GitHub steps on a clean copy, with wrong keys and addresses in `.env.local` | Everything passed, and nothing used that file |
+| A check made to fail on purpose, and code that does not compile | The run fails, as it should |
+
+What failed first:
+
+| What happened | Fix |
+| --- | --- |
+| **The browser tests read `.env.local`.** With the live keys in that file, a local test run could have reached the live app | Every setting now comes from `test/local/env.example`. |
+| The Python tests ended without an error when a check failed, so GitHub would have shown them as passed | They now end with an error |
+| The dots of some Arabic letters were in the wrong place with the first font | Another font, IBM Plex Sans Arabic, checked letter by letter |
+| A long web address got a hyphen where the line broke, which is not part of the address | It breaks without one |
+| Deleting proposals would have made room under the limit of 50 new ones a day | The limit counts what was created, not what is left |
+| The second browser suite did not start, because the first one's server was still running | The script stops the server itself, not the command that started it |
+
 ## Known limits
 
+- Vercel puts `main` online without waiting for the tests. Run them before pushing.
+
 - Scripts in the page are not limited by the Content-Security-Policy yet.
-- A proposal cannot be deleted in the app.
 - Someone who has a shared password could change it through Supabase's own address. Accounts should belong to one person.
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
 - Scans are refused. Reading them would need a separate text recognition step.
-- Some combined Yoruba tone marks, such as ọ̀, sit slightly off in the PDF. Arabic, Hebrew, Chinese and other scripts do not print there. The app says so before approval, and the web page shows them.
+- Some combined Yoruba tone marks, such as ọ̀, sit slightly off in the PDF, and Arabic vowel signs are left out of it. Hebrew, Korean, Hindi, Amharic and other scripts do not print there. The app says so before approval, and the web page shows them.
 - The check for unsupported claims finds numbers, dates and common phrases. It cannot tell whether a sentence is true.

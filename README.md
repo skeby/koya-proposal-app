@@ -42,7 +42,7 @@ Take their role away instead of deleting the account: `update public.profiles se
 
 ## How access is protected
 
-Signed-in people can only read, and only what the row rules allow: people see their own proposals, or all of them if their role allows it. Every change goes through a database function that only the server can call. The functions a person sets off check that person's permission and the proposal's state. The few that only record a result, such as a finished Claude call, are called by the server after such a check. The checks ask for a permission, such as `approve_proposals`, and never for a role's name. Hiding a button is never what protects a rule. The session cookie cannot be read by scripts in the page, and no other site can show the app in a frame.
+Signed-in people can only read, and only what the row rules allow: people see their own proposals, or all of them if their role allows it. Every change goes through a database function that only the server can call. The functions a person sets off check that person's permission and the proposal's state. The few that only record a result, such as a finished Claude call, are called by the server after such a check. The checks ask for a permission, such as `approve_proposals`, and never for a role's name. Hiding a button is never what protects a rule. A proposal that was sent cannot be deleted by anyone, and deleting one that was not leaves its history in Activity. The session cookie cannot be read by scripts in the page, and no other site can show the app in a frame.
 
 ## Limits
 
@@ -59,11 +59,13 @@ Signed-in people can only read, and only what the row rules allow: people see th
 ```bash
 pnpm typecheck
 pnpm test                       # database rules, roles, clients, text rules, notes, dashboard, the PDF and file reading
-python3 test/e2e.py             # the full flow in a browser
-python3 test/webhook.py         # delivery reports from Resend, after e2e.py
-python3 test/e2e_more.py        # review fixes, filling from notes and the dashboard, after a fresh start
-python3 test/e2e_roles.py       # clients, the team page and each role, after a fresh start
-python3 test/e2e_review.py      # fixes from the full review, after a fresh start
+bash test/browser.sh            # all four browser suites
+bash test/browser.sh e2e        # the full flow, and delivery reports from Resend
+bash test/browser.sh e2e_more   # review fixes, filling from notes and the dashboard
+bash test/browser.sh e2e_roles  # clients, the team page and each role
+bash test/browser.sh e2e_review # fixes from the full review, deleting, Arabic and Chinese
 ```
 
-`pnpm test` needs Postgres on port 54329. The Python tests need the app running through `test/local/run.sh`, which uses local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. `test/live-notes.md` has six sample notes for checking the live app by hand. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).
+GitHub runs all of this on every push (`.github/workflows/tests.yml`), except when only documents changed. The result is under Actions, and next to the commit. If a browser test fails, its screenshots are attached to the run. Vercel deploys `main` without waiting for the tests, so run them before pushing.
+
+All of them need Postgres on port 54329. The browser tests also need Python with Playwright, and `pdftotext`. They build the app with the settings in `test/local/env.example` and never with `.env.local`, on local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. `test/live-notes.md` has six sample notes for checking the live app by hand. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).
