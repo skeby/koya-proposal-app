@@ -4,18 +4,15 @@ import { CircleAlertIcon, SparklesIcon } from "lucide-react"
 import { GenerateButton, ProposalActions } from "@/components/proposal/actions"
 import { Decision } from "@/components/proposal/decision"
 import { Editor } from "@/components/proposal/editor"
-import { EmailPreview } from "@/components/proposal/email-preview"
-import { InputsSummary } from "@/components/proposal/inputs-summary"
 import { Paper } from "@/components/proposal/paper"
+import { ReviewPanel } from "@/components/proposal/review-panel"
 import { ProposalShell } from "@/components/proposal/shell"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { pageUser } from "@/lib/auth"
-import { contentOf, getApprovals, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
-import { buildClientEmail } from "@/lib/delivery"
+import { contentOf, getApprovals, getMaterials, getProposal, getRecipients, getSections, getVersions, people } from "@/lib/data"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
 import { checkSections, countToCheck, currentCheck } from "@/lib/proposal/review"
@@ -93,15 +90,12 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const content = contentOf(proposal, sections)
   const doc = buildDocument(content)
   if (deciding) {
-    const email = await buildClientEmail(proposal, content, null)
+    const recipients = await getRecipients()
     return shell(
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 text-sm lg:gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} className="p-6 sm:p-8" /></div>
-        <Tabs defaultValue="inputs" className="min-w-0">
-          <TabsList><TabsTrigger value="inputs">Inputs</TabsTrigger><TabsTrigger value="email">Client email</TabsTrigger></TabsList>
-          <TabsContent value="inputs"><InputsSummary proposal={proposal} materials={materials} checks={checks} /></TabsContent>
-          <TabsContent value="email"><EmailPreview email={email} note="The private link is created when you approve. The rest is exactly what the client will get." /></TabsContent>
-        </Tabs>
+        <ReviewPanel proposal={proposal} materials={materials} checks={checks} allowed={recipients.some((r) => r.email === proposal.client_email)}
+          asked={last?.decision === "changes_requested" ? { name: last.decided_by === me.id ? "You" : names[last.decided_by]?.full_name ?? "An approver", comment: last.comment ?? "", at: last.decided_at } : null} />
       </div>,
       <Decision proposal={proposal} warnings={countToCheck(checks, currentCheck(proposal))} />
     )

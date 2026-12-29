@@ -78,7 +78,9 @@ with sync_playwright() as pw:
     s.get_by_role("alertdialog").get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval")
     r = o.goto(f"{B}/proposals/{pid}"); ok("another salesperson cannot open it", "Nothing to show here" in o.inner_text("body"))
     a.goto(B + "/proposals"); a.screenshot(path=S + "10-approver-list.png"); a.get_by_role("link", name="Palmgrove Dental").first.click(); expect(btn(a, "Approve")).to_be_visible()
-    a.wait_for_timeout(400); a.screenshot(path=S + "11-review.png"); a.get_by_role("tab", name="Client email").click(); a.wait_for_timeout(300); a.screenshot(path=S + "12-review-email.png")
+    a.wait_for_timeout(400); a.screenshot(path=S + "11-review.png"); panel = a.get_by_role("complementary", name="For your decision")
+    ok("the approver sees what it was written from, and not the whole form again", panel.get_by_text("What it was written from").count() == 1 and a.get_by_role("tab").count() == 0 and panel.get_by_text("Client name").count() == 0)
+    ok("the approver is told that the address is not allowed yet, with a way to add it", panel.get_by_text("is not on the allowed list, so the proposal cannot be sent yet").count() == 1 and panel.get_by_role("link", name="Open Settings").count() == 1)
     btn(a, "Request changes").click(); expect(a.locator("#comment")).to_be_focused(); a.fill("#comment", "Mention the training session earlier."); btn(a, "Send back").click(); toast(a, "Sent back")
     s.goto(B + "/proposals"); ok("the list says changes were requested", s.locator("table tr").nth(1).get_by_text("Changes requested").count() == 1)
     s.goto(f"{B}/proposals/{pid}"); expect(s.get_by_text("Mention the training session earlier.")).to_be_visible(); ok("the approver's comment reaches the salesperson"); s.screenshot(path=S + "13-feedback.png")
@@ -88,7 +90,9 @@ with sync_playwright() as pw:
         d.get_by_role("button", name="Send for approval").click(); toast(p, "Sent for approval")
     def approve(i):
         a.goto(f"{B}/proposals/{i}"); btn(a, "Approve").click(); a.get_by_role("alertdialog").get_by_role("button", name="Approve").click()
-    submit(); a.set_viewport_size({"width": 390, "height": 844}); a.goto(f"{B}/proposals/{pid}"); a.wait_for_timeout(400); a.screenshot(path=S + "m-review.png")
+    submit(); a.goto(f"{B}/proposals/{pid}"); ok("the second time, the approver sees what they asked for", panel.get_by_text("Mention the training session earlier.").count() == 1 and panel.get_by_text("You,").count() == 1); a.wait_for_timeout(400); a.screenshot(path=S + "12-review-again.png")
+    a.set_viewport_size({"width": 390, "height": 844}); a.goto(f"{B}/proposals/{pid}"); a.wait_for_timeout(400); a.screenshot(path=S + "m-review.png")
+    ok("on a phone, what to check comes before the proposal and the source after it", panel.get_by_role("heading", name="Before you approve").bounding_box()["y"] < a.get_by_role("heading", name="1. Introduction").bounding_box()["y"] < panel.get_by_role("heading", name="What it was written from").bounding_box()["y"])
     ok("the approver can decide on a phone", a.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0 and a.get_by_role("heading", name="Palmgrove Dental", exact=True).bounding_box()["width"] > 60 and btn(a, "Approve").is_visible() and btn(a, "Switch between light and dark").is_visible())
     a.set_viewport_size({"width": 1440, "height": 900}); a.goto(B + "/settings"); a.wait_for_timeout(300)
     # 7 pdf failure

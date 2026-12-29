@@ -1,0 +1,77 @@
+import Link from "next/link"
+import { CircleAlertIcon, CircleCheckIcon } from "lucide-react"
+import { Ago } from "@/components/time"
+import { FIELD_LABEL, SECTION_TITLE, isBlank, type FieldKey } from "@/lib/proposal/fields"
+import { currentCheck, type SectionCheck } from "@/lib/proposal/review"
+import type { Material, Proposal } from "@/lib/types"
+
+/** The parts of the form that Claude writes from. Names, dates, timeline and price are copied by code, so they need no comparing. */
+const BASIS: FieldKey[] = ["client_needs_summary", "project_scope", "goals_and_objectives", "recommended_services"]
+
+/** On a phone the parts marked `early` come before the proposal and the rest after it. */
+function Part({ title, early, children }: { title: string; early?: boolean; children: React.ReactNode }) {
+  return <section className={`grid gap-2 border-t pt-5 first:border-t-0 first:pt-0 ${early ? "max-lg:order-first" : ""}`}><h2 className="text-base font-semibold">{title}</h2>{children}</section>
+}
+
+function Note({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
+  const Icon = ok ? CircleCheckIcon : CircleAlertIcon
+  return <div className="flex items-start gap-2"><Icon aria-label={ok ? "Fine" : "To look at"} role="img" className={`mt-0.5 size-4 shrink-0 ${ok ? "text-success" : "text-warning"}`} /><div className="grid min-w-0 gap-1.5 [overflow-wrap:anywhere]">{children}</div></div>
+}
+
+/** What the approver needs beside the proposal to decide. Everything else is in the Inputs and Email tabs. */
+export function ReviewPanel({ proposal, materials, checks, allowed, asked }: {
+  proposal: Proposal; materials: Material[]; checks: SectionCheck[]; allowed: boolean
+  /** The changes asked for the last time it was sent back. */
+  asked: { name: string; comment: string; at: string } | null
+}) {
+  const check = currentCheck(proposal)
+  const points = [
+    ...checks.flatMap((c) => [
+      ...c.warnings.map((w) => `${SECTION_TITLE[c.key]}: “${w.text}”. ${w.reason}`),
+      ...(c.stale ? [`${SECTION_TITLE[c.key]}: the inputs changed after this was written.`] : []),
+    ]),
+    ...(check?.conflicts ?? []).map((c) => `${c.topic}: the form says “${c.form_says}”, the material says “${c.material_says}”.`),
+    ...(check?.instructions_in_material ? ["Some of the material reads like commands to an AI. Claude was told to ignore them."] : []),
+  ]
+  return (
+    <aside aria-label="For your decision" tabIndex={0} className="min-w-0 gap-5 text-sm max-lg:contents lg:sticky lg:grid lg:top-17 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:pr-2">
+      <Part title="Before you approve" early>
+        {!check && <Note><p>The input check has not run on these inputs. Compare the proposal with the material yourself.</p></Note>}
+        {points.length > 0
+          ? <Note><p>The salesperson ticked these as checked. Look at them again yourself.</p><ul className="list-disc space-y-1 pl-4">{points.map((p, i) => <li key={i}>{p}</li>)}</ul></Note>
+          : check && <Note ok><p>No points to check. Every figure in the text comes from the form or the notes.</p></Note>}
+        {allowed
+          ? <Note ok><p>{proposal.client_email} is on the allowed list</p></Note>
+          : <Note><p>{proposal.client_email} is not on the allowed list, so the proposal cannot be sent yet. <Link href="/settings" className="underline underline-offset-4">Open Settings</Link></p></Note>}
+      </Part>
+      {asked && (
+        <Part title="Changes asked for last time" early>
+          <p className="whitespace-pre-line [overflow-wrap:anywhere]">{asked.comment}</p>
+          <p className="text-muted-foreground text-xs">{asked.name}, <Ago at={asked.at} /></p>
+        </Part>
+      )}
+      {check && check.questions.length > 0 && (
+        <Part title="Still open with the client">
+          <ul className="text-muted-foreground list-disc space-y-1 pl-4">{check.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ul>
+        </Part>
+      )}
+      <Part title="What it was written from">
+        {materials.length > 0 ? materials.map((m, i) => (
+          <details key={m.id} open={i === 0} className="min-w-0 rounded-lg border">
+            <summary className="cursor-pointer px-3 py-2 font-medium [overflow-wrap:anywhere]">{m.name}</summary>
+            <pre className="border-t px-3 py-2 font-sans leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">{m.content}</pre>
+          </details>
+        )) : (
+          <>
+            <p className="text-muted-foreground">No notes or files were added, so this is what the salesperson typed.</p>
+            <dl className="grid gap-3">
+              {BASIS.filter((f) => !isBlank(proposal.intake[f])).map((f) => (
+                <div key={f}><dt className="text-muted-foreground text-xs">{FIELD_LABEL[f]}</dt><dd className="mt-0.5 [overflow-wrap:anywhere] whitespace-pre-line">{proposal.intake[f]}</dd></div>
+              ))}
+            </dl>
+          </>
+        )}
+      </Part>
+    </aside>
+  )
+}

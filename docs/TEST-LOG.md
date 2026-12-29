@@ -174,6 +174,15 @@ Tests that failed first while adding pages to Activity:
 | --- | --- |
 | "A page that does not exist goes to the first one" failed | The app was right. The test looked while the loading screen was still showing; it now waits |
 
+## The approver's screen, 29 December
+
+The panel beside the proposal repeated the Inputs and Email tabs. It now holds only what is needed to decide: points to check, whether the client's address is allowed, changes asked for last time, questions still open, and the notes the proposal was written from.
+
+| What we noticed | Fix |
+| --- | --- |
+| An approver could approve a proposal that could not be sent, because the client's address was not on the allowed list. Nothing on the screen said so | A warning before approving, with a link to Settings |
+| On a phone, what to check came after the whole proposal | It now comes first |
+
 ## Known limits
 
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.

@@ -35,7 +35,8 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Koya Proposals">
+            {/* The name of the app, not a page in the menu: it links home, but does not light up like the pages do. */}
+            <SidebarMenuButton asChild tooltip="Koya Proposals" className="hover:bg-transparent hover:text-sidebar-foreground active:bg-transparent active:text-sidebar-foreground">
               <Link href="/dashboard"><FileCheckIcon /><span className="text-base font-semibold">Koya Proposals</span></Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

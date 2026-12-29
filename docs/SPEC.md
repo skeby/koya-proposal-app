@@ -47,7 +47,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Proposals | Both | List with client, status, owner, last change and any failure; approvers see what is waiting for them first |
 | New proposal | Salesperson | The 11 intake fields, with a date picker. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the form for the salesperson to check |
 | Editor | Salesperson | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview |
-| Review | Approver | Read-only proposal beside the original inputs, a tab with the client email, and Approve or Request changes (comment required) |
+| Review | Approver | Read-only proposal beside what is needed to decide: points to check, whether the client's address is allowed, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required) |
 | Send | Salesperson | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
 | Settings | Approver | Allowed recipients: add or remove an exact email address, with who added it and when. Failure drill: make the next Claude, PDF, email or logging step fail once, to show how failures are handled |
 | Activity | Both | Every generation, edit, decision, send, settings change and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address |
