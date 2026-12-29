@@ -9,9 +9,11 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Stack | Next.js, TypeScript, Tailwind and shadcn/ui on Vercel, with Supabase for sign-in, database and file storage | Keeps the Claude and email keys on the server in one codebase |
-| Approval | A separate approver role with its own sign-in; nobody approves their own proposal | The brief asks for internal approval; one person approving their own work is not a check |
+| Approval | One approval, by someone who may approve and did not write the proposal. Nobody approves their own, whatever their role | The brief asks for internal approval; one person approving their own work is not a check |
 | Delivery | The app sends the email with Resend from checkmeout.me, with a private proposal link and a PDF | Tests 6 and 7 cover email and logging failures, which need a live send |
-| Allowed recipients | Email goes only to listed addresses. The list is on the Settings page, saved in the database; only approvers can change it, and it is checked again on the server at each send | Keeps test emails away from strangers, and the list can change without a new deployment |
+| Roles | Each person has one role. A role is a named set of permissions, kept in the database, and every check asks for the permission, not the role's name | People hold one job title but do several things. Someone with two jobs gets a role that covers both, and a new role is a new row, not new code |
+| Clients | Email goes only to saved clients. A client is saved when an approver approves the first proposal for them and confirms the address, and can then be chosen for the next proposal. The server checks again at each send | Keeps emails away from strangers without a separate list to look after, and a checked address is never typed again |
+| Steps of approval | One. A second approval for large amounts is later work | Proposals can be corrected after they are sent, and every extra step needs an answer for when that person is away |
 | Supporting material | Paste text, or upload PDF, DOCX or TXT up to 4 MB each | Salespeople have files; 4 MB stays under Vercel’s default 4.5 MB request limit |
 | Editor content | Layout of [AI Proposal & Quote Generator](https://dribbble.com/shots/27375341-AI-Proposal-Quote-Generator): section list with status in the middle, live preview on the right. Neutral black and white shadcn/ui, dark by default, colour only for status | Shows progress by section and the result side by side |
 | Filling the form from notes | A button on New proposal opens a panel beside the form. The salesperson pastes anything or adds files, and Claude sorts it into the form. Nothing is saved until they save the form | Typing eleven fields after a call is slow. Keeping the notes beside the form makes checking quick |
@@ -31,11 +33,21 @@ Approval belongs to one exact version. To change an approved or sent proposal, t
 
 ## Screens and roles
 
-Two roles sign in: salesperson and approver. The client never signs in and sees only the final proposal page.
+The client never signs in and sees only the final proposal page. Everyone else has one of four roles:
+
+| Permission | Salesperson | Approver | Sales manager | Admin |
+| --- | --- | --- | --- | --- |
+| Write and send their own proposals | Yes | | Yes | Yes |
+| See everyone's proposals and activity | | Yes | Yes | Yes |
+| Approve other people's proposals | | Yes | Yes | Yes |
+| Add and remove clients | | | Yes | Yes |
+| Run failure drills | | | | Yes |
+
+Everyone can see the clients and the team. Below, "writes", "approves" and so on mean anyone whose role has that permission.
 
 Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashboard-01): sidebar on the left, navbar across the top.
 
-- **Sidebar:** Dashboard, Proposals, Activity and, for approvers, Settings. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom.
+- **Sidebar:** Dashboard, Proposals, Clients, Team and Activity, the same for everyone. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom.
 - **Navbar:** sidebar toggle, page title or client name, status, the page's main action and the theme toggle.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
@@ -43,21 +55,22 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 
 | Screen | Who | What it does |
 | --- | --- | --- |
-| Dashboard | Both | The page people land on. Salesperson: what needs them now, what is waiting for approval, what was sent in the last 30 days. Approver: decisions waiting, open failures, sent, and Claude cost in the last 24 hours against the limit. Both: a list of what to act on, and proposals by stage |
-| Proposals | Both | List with client, status, owner, last change and any failure; approvers see what is waiting for them first |
-| New proposal | Salesperson | The 11 intake fields, with a date picker. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the form for the salesperson to check |
-| Editor | Salesperson | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview |
-| Review | Approver | Read-only proposal beside what is needed to decide: points to check, whether the client's address is allowed, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required) |
-| Send | Salesperson | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
-| Settings | Approver | Allowed recipients: add or remove an exact email address, with who added it and when. Failure drill: make the next Claude, PDF, email or logging step fail once, to show how failures are handled |
-| Activity | Both | Every generation, edit, decision, send, settings change and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address |
+| Dashboard | Everyone | The page people land on, put together from what the person may do. Who writes: what needs them now, what is waiting for approval. Who approves: decisions waiting. Who sees everything: open failures, and Claude cost in the last 24 hours against the limit. Everyone: what was sent in the last 30 days, and proposals by stage |
+| Proposals | Everyone | List with client, status, owner, last change and any failure; what is waiting for this person comes first |
+| New proposal | Who writes | The 11 intake fields, with a date picker. Saved clients fills in the name, email and company. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the empty fields for the person to check, so a saved client is never replaced by a name misheard in a transcript |
+| Editor | The owner | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview |
+| Review | Who approves | Read-only proposal beside what is needed to decide: points to check, whether this is a saved client, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required). For a new client, Approve needs one tick that names the address |
+| Send | The owner | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
+| Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. Who writes can start a proposal from a client. Who manages clients can add or remove one |
+| Team | Everyone | Who has which role, and what each role allows, read from the table the database checks. Roles are changed in Supabase |
+| Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address. Admins have a Failure drill button: it makes the next Claude, PDF, email or logging step fail once, to show how failures are handled |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
 **Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.
 
 **Email preview:** the preview and the sent email come from the same code, so they cannot differ. The wording comes from the template and is not editable at the Send step, so nothing unapproved reaches the client.
 
-**Accounts:** created by hand in Supabase, with public sign-up off. A new account sees nothing until it is given a role. A Team page to invite people and manage roles is later work, considered only once everything else works.
+**Accounts:** created by hand in Supabase, with public sign-up off. A new account sees nothing until it is given a role. Inviting people and changing roles in the app is later work.
 
 ## Data and Claude calls
 
@@ -66,15 +79,16 @@ Claude writes the prose. Names, dates, timeline and price come from the form and
 | Table | Holds |
 | --- | --- |
 | profiles | User, name, role |
+| roles | Name and permissions of each role |
 | proposals | Intake fields, status, owner, current version |
 | materials | Pasted text or file, extracted text, extraction status |
 | section\_versions | One row per section per change: text, author (Claude or person), instruction used |
 | approvals | Version approved or returned, by whom, when, comment |
-| allowed\_recipients | Email address in lowercase, added by, added at |
+| clients | Name, company, email in lowercase, who saved them and when. One address can belong to several companies |
 | deliveries | Frozen version, PDF, private link, email ID, status, attempts |
 | events | Activity log, including every error |
 | ai_calls | Each Claude call: model, tokens, cost, result |
-| failure_drills | Steps an approver has set to fail once |
+| failure_drills | Steps an admin has set to fail once |
 
 | Claude call | Model | Why |
 | --- | --- | --- |
@@ -140,7 +154,9 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 
 | Case | What the app does | When |
 | --- | --- | --- |
-| Salesperson approves their own proposal | Refused by the server, not only hidden in the page | Must |
+| Someone approves their own proposal | Refused by the server for every role, admins too, not only hidden in the page | Must |
+| Someone's role changes or is taken away | Every read and every change asks the database what the role allows now | Must |
+| The proposal is large and one approval feels thin | A second approval above a set amount | Later |
 | Text changes after approval | Approval is tied to a version, so any edit returns it to Draft | Must |
 | Text changes while the approver is reading | Proposal is locked in review; the salesperson withdraws it to edit | Must |
 | Two approvers act at once | First decision counts; the second sees what happened | Must |
@@ -162,15 +178,19 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Nobody notices a failure | Alert email to the owner and a failure count on the list | Must |
 | The alert email fails too | The failure still shows in the app, which does not depend on email | Must |
 
-### Allowed recipients
+### Clients
 
 | Case | What the app does | When |
 | --- | --- | --- |
-| Client email is not on the list | A warning on the intake form; Send is refused and logged until an approver adds it | Must |
-| The list is empty | Nothing can be sent, and Send says why | Must |
-| Capital letters or spaces in an address | Trimmed and lowercased before comparing | Must |
-| Address removed after approval | Send is refused, because the list is read at the moment of sending | Must |
-| An approver login is misused to add many addresses | A daily send limit for the whole app, and each change is in Activity | Must |
+| First proposal for a client | Approve stays off until the approver ticks that this address may be emailed. That saves the client | Must |
+| A new address for a company that is already saved | The approver is told which address is saved, in case this one is a typing mistake | Must |
+| The same address for two companies | Two clients. Removing one leaves the other | Must |
+| Capital letters or spaces in an address or company | Ignored when comparing | Must |
+| Client removed after approval | Send is refused, because the clients are read at the moment of sending | Must |
+| A client is removed or their details change | Old proposals keep their own copy | Must |
+| New proposal is chosen for a client while another one is not saved yet | Nothing is filled in, so one client's name never lands on another client's notes | Must |
+| A login is misused to email many addresses | A daily send limit for the whole app, and each change is in Activity | Must |
+| Editing a client, their past proposals, several contacts per company | | Later |
 
 ### Email preview
 

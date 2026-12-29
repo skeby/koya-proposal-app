@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 /** The rules in the migration, on a real Postgres. Needs one on port 54329. */
 const base = process.env.TEST_PG ?? "postgres://postgres@localhost:54329"
 let db: pg.Client
-let sales: string, other: string, boss: string, boss2: string, stranger: string
+let sales: string, other: string, boss: string, boss2: string, stranger: string, manager: string, admin: string
 
 const intake = {
   client_name: "Amara Nwosu", client_email: " Amara@Example.com ", company_name: "Palmgrove", date_of_call: "2026-12-28", salesperson_name: "Tunde",
@@ -28,7 +28,7 @@ async function draft(values: object = intake) {
 }
 const rev = async (id: string) => (await row("select revision from proposals where id=$1", id)).revision
 const submit = async (id: string) => call("submit_proposal", sales, id, await rev(id), 0)
-const decide = async (id: string, decision = "approved", comment = "", who = boss) => call("decide_proposal", who, id, await rev(id), decision, comment)
+const decide = async (id: string, decision = "approved", comment = "", who = boss) => call("decide_proposal", who, id, await rev(id), decision, comment, true)
 async function approved() {
   const id = await draft()
   await submit(id)
@@ -36,14 +36,16 @@ async function approved() {
   await call("set_pdf", delivery, boss, "x.pdf", null)
   return { id, delivery }
 }
-const allow = () => call("add_recipient", boss, "amara@example.com")
+const allow = () => call("add_client", admin, "Amara Nwosu", "Palmgrove", "amara@example.com")
+const clients = async () => (await db.query("select client_name, company_name, email from clients order by company_name, email")).rows
+const dropClient = async () => call("remove_client", admin, (await row("select id from clients where email='amara@example.com'")).id)
 
 beforeAll(async () => {
-  const admin = new pg.Client(`${base}/postgres`)
-  await admin.connect()
-  await admin.query("drop database if exists koya_test")
-  await admin.query("create database koya_test")
-  await admin.end()
+  const root = new pg.Client(`${base}/postgres`)
+  await root.connect()
+  await root.query("drop database if exists koya_test")
+  await root.query("create database koya_test")
+  await root.end()
   db = new pg.Client(`${base}/koya_test`)
   await db.connect()
   await db.query(readFileSync("test/local/supabase-stub.sql", "utf8"))
@@ -52,20 +54,24 @@ beforeAll(async () => {
   sales = await user("sales@koya.test"); other = await user("other@koya.test"); boss = await user("boss@koya.test"); boss2 = await user("boss2@koya.test")
   stranger = await user("stranger@koya.test")
   await db.query("update profiles set role='approver' where id in ($1,$2)", [boss, boss2])
+  manager = await user("manager@koya.test"); admin = await user("admin@koya.test")
+  await db.query("update profiles set role='sales_manager' where id=$1", [manager])
+  await db.query("update profiles set role='admin' where id=$1", [admin])
   await db.query("update profiles set role='salesperson' where id in ($1,$2)", [sales, other])
 })
 afterAll(() => db.end())
-beforeEach(() => db.query("truncate proposals, allowed_recipients, ai_calls, events, failure_drills cascade"))
+beforeEach(() => db.query("truncate proposals, clients, ai_calls, events, failure_drills cascade"))
+
+const as = async (who: string | null, sql: string) => {
+  await db.query("begin")
+  try {
+    await db.query(`set local role ${who ? "authenticated" : "anon"}`)
+    await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: who })])
+    return (await db.query(sql)).rows
+  } finally { await db.query("rollback") }
+}
 
 describe("reading and writing directly", () => {
-  const as = async (who: string | null, sql: string) => {
-    await db.query("begin")
-    try {
-      await db.query(`set local role ${who ? "authenticated" : "anon"}`)
-      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: who })])
-      return (await db.query(sql)).rows
-    } finally { await db.query("rollback") }
-  }
   it("lets a salesperson read only their own proposals, and approvers all", async () => {
     await draft()
     expect(await as(sales, "select id from proposals")).toHaveLength(1)
@@ -76,9 +82,9 @@ describe("reading and writing directly", () => {
   })
   it("gives an account without a role nothing at all", async () => {
     await draft()
-    for (const t of ["profiles", "proposals", "section_versions", "allowed_recipients", "events", "ai_calls", "deliveries"]) expect(await as(stranger, `select 1 from ${t}`)).toHaveLength(0)
+    for (const t of ["profiles", "proposals", "section_versions", "clients", "roles", "events", "ai_calls", "deliveries"]) expect(await as(stranger, `select 1 from ${t}`)).toHaveLength(0)
     await refuses(call("create_proposal", stranger, intake), /no role yet/)
-    await refuses(call("add_recipient", stranger, "a@b.co"), /no role yet/)
+    await refuses(call("add_client", stranger, "A", "B", "a@b.co"), /no role yet/)
   })
   it("ends access to their own proposals when someone's role is taken away", async () => {
     await draft()
@@ -89,7 +95,7 @@ describe("reading and writing directly", () => {
     } finally { await db.query("update profiles set role='salesperson' where id=$1", [sales]) }
   })
   it("blocks signed-out visitors from every table", async () => {
-    for (const t of ["profiles", "proposals", "materials", "section_versions", "current_sections", "approvals", "deliveries", "allowed_recipients", "ai_calls", "events", "failure_drills"]) {
+    for (const t of ["profiles", "proposals", "materials", "section_versions", "current_sections", "approvals", "deliveries", "clients", "roles", "ai_calls", "events", "failure_drills"]) {
       await refuses(as(null, `select * from ${t}`), /permission denied/)
     }
   })
@@ -97,7 +103,8 @@ describe("reading and writing directly", () => {
     const id = await draft()
     await refuses(as(sales, `update proposals set status='approved' where id='${id}'`), /permission denied/)
     await refuses(as(sales, `update profiles set role='approver'`), /permission denied/)
-    await refuses(as(sales, `insert into allowed_recipients values ('a@b.co','${sales}')`), /permission denied/)
+    await refuses(as(sales, `insert into clients (client_name, company_name, email, saved_by) values ('A','B','a@b.co','${sales}')`), /permission denied/)
+    await refuses(as(sales, `update roles set permissions = (select permissions from roles where key='admin')`), /permission denied/)
     await refuses(as(sales, `select decide_proposal('${boss}','${id}',1,'approved','')`), /permission denied/)
     await refuses(as(sales, `select client_page('x')`), /permission denied/)
     await refuses(as(sales, `select private.snapshot('${id}')`), /permission denied/)
@@ -193,7 +200,7 @@ describe("approval", () => {
   it("refuses a salesperson, and an approver on their own proposal", async () => {
     const id = await draft()
     await submit(id)
-    await refuses(decide(id, "approved", "", sales), /Only an approver/)
+    await refuses(decide(id, "approved", "", sales), /cannot approve proposals/)
     await db.query("update profiles set role='approver' where id=$1", [sales])
     await refuses(decide(id, "approved", "", sales), /cannot approve your own/)
     await db.query("update profiles set role='salesperson' where id=$1", [sales])
@@ -202,7 +209,7 @@ describe("approval", () => {
     const id = await draft()
     await submit(id)
     const r = await rev(id)
-    await call("decide_proposal", boss, id, r, "approved", "")
+    await call("decide_proposal", boss, id, r, "approved", "", true)
     await refuses(call("decide_proposal", boss2, id, r, "changes_requested", "no"), /boss already approved/)
     await refuses(call("withdraw_proposal", sales, id), /already decided/)
   })
@@ -215,7 +222,6 @@ describe("approval", () => {
   })
   it("needs the approval again after any edit", async () => {
     const { id, delivery } = await approved()
-    await allow()
     await refuses(call("edit_section", sales, id, "pricing", 1, "x"), /Edit proposal first/)
     await call("reopen_proposal", sales, id)
     expect((await call("begin_send", sales, id, delivery, false)).code).toBe("not_approved")
@@ -223,11 +229,12 @@ describe("approval", () => {
 })
 
 describe("sending", () => {
-  it("refuses without approval, off the list, or without a PDF, and logs each refusal", async () => {
+  it("refuses without approval, without a saved client, or without a PDF, and logs each refusal", async () => {
     const id = await draft()
     expect((await call("begin_send", sales, id, crypto.randomUUID(), false)).code).toBe("not_approved")
     const a = await approved()
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("recipient")
+    await dropClient()
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("client")
     await allow()
     await db.query("update deliveries set pdf_path=null where id=$1", [a.delivery])
     expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("pdf")
@@ -235,15 +242,15 @@ describe("sending", () => {
     expect((await row("select status from proposals where id=$1", a.id)).status).toBe("approved")
   })
   it("matches addresses whatever the capitals or spaces", async () => {
-    await call("add_recipient", boss, "  AMARA@example.COM ")
+    await call("add_client", admin, "Amara Nwosu", " PALMGROVE ", "  AMARA@example.COM ")
     const a = await approved()
     expect((await call("begin_send", sales, a.id, a.delivery, false)).ok).toBe(true)
   })
-  it("refuses an address removed after approval", async () => {
-    await allow()
+  it("refuses a client removed after approval, even if another company has the same address", async () => {
+    await call("add_client", admin, "Amara Nwosu", "Lantern Books", "amara@example.com")
     const a = await approved()
-    await call("remove_recipient", boss, "amara@example.com")
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("recipient")
+    await call("remove_client", admin, (await row("select id from clients where company_name='Palmgrove'")).id)
+    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("client")
   })
   it("refuses if the content no longer matches what was approved", async () => {
     await allow()
@@ -418,10 +425,10 @@ describe("rules that are easy to lose", () => {
     await db.query("insert into proposals(owner_id, intake) select $1, '{}' from generate_series(1,49)", [sales])
     await refuses(call("create_proposal", sales, intake), /50 new proposals/)
   })
-  it("logs changes to the allowed list", async () => {
+  it("logs changes to the clients", async () => {
     await allow()
-    await call("remove_recipient", boss, "amara@example.com")
-    expect((await db.query("select type from events order by id")).rows.map((r) => r.type)).toEqual(["settings.recipient_added", "settings.recipient_removed"])
+    await dropClient()
+    expect((await db.query("select type from events order by id")).rows.map((r) => r.type)).toEqual(["client.saved", "client.removed"])
   })
   it("remembers that changes were asked for until it is submitted again", async () => {
     const id = await draft()
@@ -446,7 +453,6 @@ describe("rules that are easy to lose", () => {
 describe("found by the second review and the first live run", () => {
   const status = async (id: string) => (await row("select status from proposals where id=$1", id)).status
   const sent = async (resend = "re_1") => {
-    await db.query("insert into allowed_recipients(email, added_by) values ('amara@example.com', $1) on conflict do nothing", [boss])
     const a = await approved()
     await call("begin_send", sales, a.id, a.delivery, false)
     await call("finish_send", sales, a.delivery, "sent", resend, null, null)
@@ -513,7 +519,7 @@ describe("filling the form from notes", () => {
   const begin = (who = sales) => call("begin_fill", who, "claude-haiku-5-5", 0.01)
   const calls = () => row("select count(*)::int n, sum(cost_usd)::float cost, bool_or(ok) ok, max(error) error from ai_calls")
   it("is for salespeople, and records the call before it starts", async () => {
-    await refuses(begin(boss), /Only a salesperson/)
+    await refuses(begin(boss), /cannot write or send/)
     await refuses(begin(stranger), /no role yet/)
     const id = await begin()
     expect(await calls()).toEqual({ n: 1, cost: 0.01, ok: false, error: "did not finish" })
@@ -579,14 +585,96 @@ describe("the client link", () => {
   })
 })
 
-describe("settings", () => {
-  it("is for approvers, checks addresses and refuses duplicates", async () => {
-    await refuses(call("add_recipient", sales, "a@b.co"), /Only an approver/)
-    await refuses(call("add_recipient", boss, "not an email"), /full email address/)
+describe("clients and roles", () => {
+  it("saves a new client with the first approval, and only if the approver confirms the address", async () => {
+    const id = await draft()
+    await submit(id)
+    const approve = async (save: boolean) => call("decide_proposal", boss, id, await rev(id), "approved", "", save)
+    await refuses(approve(false), /Amara Nwosu at Palmgrove is a new client. Confirm that the app may email amara@example.com/)
+    expect((await row("select status from proposals where id=$1", id)).status).toBe("in_review")
+    await approve(true)
+    expect(await clients()).toEqual([{ client_name: "Amara Nwosu", company_name: "Palmgrove", email: "amara@example.com" }])
+    expect((await row("select actor_id, proposal_id from events where type='client.saved'"))).toEqual({ actor_id: boss, proposal_id: id })
+    // The same client again needs no confirming, and is not saved twice.
+    const next = await draft({ ...intake, company_name: "PALMGROVE" })
+    await submit(next)
+    await call("decide_proposal", boss, next, await rev(next), "approved", "", false)
+    expect(await clients()).toHaveLength(1)
+  })
+  it("treats the same address at another company as a new client", async () => {
     await allow()
-    await refuses(allow(), /already on the list/)
-    await refuses(call("set_drill", sales, "email", true), /Only an approver/)
-    await call("set_drill", boss, "email", true)
+    const id = await draft({ ...intake, company_name: "Lantern Books" })
+    await submit(id)
+    await refuses(call("decide_proposal", boss, id, await rev(id), "approved", "", false), /new client/)
+    await decide(id)
+    expect((await clients()).map((c) => c.company_name)).toEqual(["Lantern Books", "Palmgrove"])
+  })
+  it("does not save a client when changes are asked for", async () => {
+    const id = await draft()
+    await submit(id)
+    await decide(id, "changes_requested", "Shorter")
+    expect(await clients()).toHaveLength(0)
+  })
+  it("checks what is typed and refuses the same client twice", async () => {
+    await refuses(call("add_client", admin, "A", "B", "not an email"), /full email address/)
+    await refuses(call("add_client", admin, " ", "B", "a@b.co"), /name and company/)
+    await allow()
+    await refuses(call("add_client", manager, "Amara", "palmgrove", " AMARA@example.com"), /already saved for palmgrove/)
+    await refuses(call("remove_client", admin, crypto.randomUUID()), /already removed/)
+  })
+  it("lets each role do exactly what it allows", async () => {
+    const id = await draft()
+    await submit(id)
+    const allowed = async (work: Promise<unknown>) => work.then(() => true, (e: Error) => { expect(e.message).toMatch(/^Your role cannot/); return false })
+    const found: Record<string, boolean[]> = {}
+    for (const [name, who] of Object.entries({ sales: other, boss, manager, admin })) {
+      found[name] = [
+        await allowed(call("create_proposal", who, intake)),
+        (await as(who, `select 1 from proposals where id='${id}'`)).length === 1,
+        // Refused for its text only once the role is allowed to decide.
+        await allowed(decide(id, "changes_requested", "", who).catch((e) => { if (!/Say what needs/.test(e.message)) throw e })),
+        await allowed(call("add_client", who, "A", `Company of ${name}`, "a@b.co")),
+        await allowed(call("set_drill", who, "email", true)),
+      ]
+    }
+    expect(found).toEqual({
+      sales: [true, false, false, false, false], boss: [false, true, true, false, false],
+      manager: [true, true, true, true, false], admin: [true, true, true, true, true],
+    })
+  })
+  it("never lets anyone decide on their own proposal, whatever their role", async () => {
+    for (const who of [manager, admin]) {
+      const id = await call("create_proposal", who, intake)
+      const run = await call("begin_run", who, id, "draft")
+      await call("save_run", who, id, run, SIX, null)
+      await call("submit_proposal", who, id, await rev(id), 0)
+      await refuses(decide(id, "approved", "", who), /cannot approve your own proposal/)
+      await refuses(decide(id, "changes_requested", "x", who), /cannot approve your own proposal/)
+      await decide(id, "approved", "", who === admin ? manager : admin)
+      expect((await row("select status from proposals where id=$1", id)).status).toBe("approved")
+    }
+  })
+  it("does not let someone change or send a proposal that is not theirs, whatever their role", async () => {
+    const a = await approved()
+    for (const who of [manager, admin]) {
+      await refuses(call("begin_send", who, a.id, a.delivery, false), /belongs to someone else/)
+      await refuses(call("reopen_proposal", who, a.id), /belongs to someone else/)
+    }
+  })
+  it("refuses a role that approves without reading, and a permission nobody knows", async () => {
+    await refuses(db.query("insert into roles values ('x','X',9,array['approve_proposals'])"), /approvers_can_read/)
+    await refuses(db.query("insert into roles values ('x','X',9,array['do_anything'])"), /known_permissions/)
+    await refuses(db.query("update profiles set role='owner' where id=$1", [sales]), /profiles_role_known/)
+  })
+  it("follows a role that changes", async () => {
+    await db.query("begin")
+    await db.query("update roles set permissions = array_remove(permissions, 'manage_clients') where key='sales_manager'")
+    await refuses(call("add_client", manager, "A", "B", "a@b.co"), /cannot add or remove clients/)
+    await db.query("rollback")
+  })
+  it("runs a failure drill once, for admins only", async () => {
+    await refuses(call("set_drill", boss, "email", true), /cannot run failure drills/)
+    await call("set_drill", admin, "email", true)
     expect(await call("take_drill", "email")).toBe(true)
     expect(await call("take_drill", "email")).toBe(false)
   })

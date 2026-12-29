@@ -12,7 +12,7 @@ import { useAction } from "@/components/use-action"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { runIsLive } from "@/lib/proposal/status"
-import type { Proposal, Role } from "@/lib/types"
+import type { Proposal } from "@/lib/types"
 
 export function GenerateButton({ proposal, anyway = false, label = "Generate proposal", variant = "default", confirm }: {
   proposal: Pick<Proposal, "id">; anyway?: boolean; label?: string; variant?: "default" | "outline"; confirm?: string
@@ -70,13 +70,13 @@ export function EditButton({ proposal }: { proposal: Proposal }) {
 }
 
 /** The main action in the navbar, which depends on where the proposal is and who is looking. */
-export function ProposalActions({ proposal, mine, role, written, page, children }: {
-  proposal: Proposal; mine: boolean; role: Role; written: boolean; page: "proposal" | "inputs" | "email" | "activity"; children?: React.ReactNode
+export function ProposalActions({ proposal, mine, decides, written, page, children }: {
+  proposal: Proposal; mine: boolean; decides: boolean; written: boolean; page: "proposal" | "inputs" | "email" | "activity"; children?: React.ReactNode
 }) {
   const { busy, run } = useAction()
   const base = `/proposals/${proposal.id}`
   if (!mine) {
-    if (role === "approver" && proposal.status === "in_review" && page !== "proposal") {
+    if (decides && proposal.status === "in_review" && page !== "proposal") {
       return <Button asChild size="sm"><Link href={base}>Review and decide</Link></Button>
     }
     return <>{children}</>

@@ -1,0 +1,83 @@
+"""Clients, the team page and what each role can do, through the browser. Run on a fresh start."""
+import json, re, subprocess
+from playwright.sync_api import sync_playwright, expect
+B = "http://localhost:3000"; S = "/tmp/shots/"
+sql = lambda q: subprocess.run(["psql", "-h", "localhost", "-p", "54329", "-U", "postgres", "-d", "koya", "-Atc", q], capture_output=True, text=True, check=True).stdout.strip()
+results, errors = [], []
+def ok(name, cond=True, note=""):
+    results.append((name, bool(cond))); print(("PASS " if cond else "FAIL ") + name + (f"  [{note}]" if note else ""), flush=True)
+with sync_playwright() as pw:
+    br = pw.chromium.launch()
+    def person(name):
+        p = br.new_context(viewport={"width": 1440, "height": 900}).new_page(); p.set_default_timeout(15000)
+        p.on("pageerror", lambda e: errors.append(f"{name}: {str(e)[:300]}")); p.on("dialog", lambda d: d.accept())
+        p.goto(B + "/sign-in"); p.fill("#email", f"{name}@koya.test"); p.fill("#password", f"{name}-local"); p.click("button[type=submit]"); p.wait_for_url(lambda u: "/sign-in" not in u); return p
+    sales, approver, manager, admin = (person(n) for n in ("sales", "approver", "manager", "admin")); everyone = {"sales": sales, "approver": approver, "manager": manager, "admin": admin}
+    toast = lambda p, t: expect(p.locator("[data-sonner-toast]").filter(has_text=re.compile(t)).first).to_be_visible(timeout=30000)
+    btn = lambda p, n: p.get_by_role("button", name=n, exact=True)
+    dialog = lambda p: p.get_by_role("alertdialog")
+    def new(p, **over):
+        p.goto(B + "/proposals/new"); btn(p, "Fill with a made-up client").click()
+        for k, v in over.items(): p.fill("#" + k, v)
+        btn(p, "Save and continue").click(); p.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); return p.url.split("/")[-2]
+    def submit(p):
+        btn(p, "Generate proposal").first.click(); p.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"), timeout=30000); expect(btn(p, "Send for approval")).to_be_visible(timeout=30000)
+        btn(p, "Send for approval").click(); dialog(p).get_by_role("button", name="Send for approval").click(); toast(p, "Sent for approval")
+    def fits(p): return p.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+
+    # pages and buttons, by role
+    seen = {}
+    for name, p in everyone.items():
+        p.goto(B + "/clients"); p.wait_for_timeout(300)
+        seen[name] = (p.locator("[data-slot=sidebar] nav a, [data-slot=sidebar-content] a").all_inner_texts(), btn(p, "Add client").count() == 1)
+    ok("everyone has the same five pages, and no Settings", all(v[0] == ["Dashboard", "Proposals", "Clients", "Team", "Activity"] for v in seen.values()), str(seen["admin"][0]))
+    ok("only a manager and an admin can add clients", [v[1] for v in seen.values()] == [False, False, True, True]); sales.screenshot(path=S + "70-clients-empty.png")
+    for name, p in everyone.items(): p.goto(B + "/proposals"); p.wait_for_timeout(200)
+    ok("everyone except the approver can start a proposal", [p.get_by_role("link", name="New proposal").count() > 0 for p in everyone.values()] == [True, False, True, True])
+    approver.goto(B + "/proposals/new"); approver.wait_for_url("**/dashboard"); ok("and the approver is sent away from the form")
+    for p in everyone.values(): p.goto(B + "/activity"); p.wait_for_timeout(200)
+    drill = lambda p: p.get_by_role("button", name=re.compile("^Failure drill"))
+    ok("only an admin can run a failure drill", [drill(p).count() for p in everyone.values()] == [0, 0, 0, 1])
+    drill(admin).click(); admin.locator("#claude").click(); expect(admin.locator("#claude")).to_be_checked(); admin.keyboard.press("Escape"); admin.wait_for_timeout(300); ok("the button says when a drill is on", admin.get_by_role("button", name="Failure drill: 1 on").count() == 1); admin.screenshot(path=S + "71-drill-on.png")
+    drill(admin).click(); admin.locator("#claude").click(); expect(admin.locator("#claude")).not_to_be_checked(); admin.keyboard.press("Escape")
+
+    # the team page
+    approver.goto(B + "/team"); approver.wait_for_timeout(300); approver.screenshot(path=S + "72-team.png", full_page=True); body = approver.inner_text("#content")
+    ok("the team page names each person's role, and who has none", all(x in body for x in ["Tunde Bakare", "Salesperson", "Femi Cole", "Sales manager", "Kemi Ojo", "Ngozi Eze (you)", "No role, so no access"]))
+    ticks = lambda label: [c.get_by_role("img", name="Yes").count() for c in approver.locator("table tr").filter(has_text=label).locator("td").all()[1:]]
+    ok("and shows what the database allows", ticks("Approve other people") == [0, 1, 1, 1] and ticks("Write and send") == [1, 0, 1, 1] and ticks("Run failure drills") == [0, 0, 0, 1])
+
+    # someone who writes and approves
+    mine = new(manager, company_name="Manager Ltd"); submit(manager); theirs = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+kora@resend.dev"); submit(sales)
+    manager.goto(B + "/dashboard"); manager.wait_for_timeout(400); manager.screenshot(path=S + "73-dashboard-manager.png", full_page=True); box = lambda title: manager.locator("section").filter(has=manager.get_by_role("heading", name=title, exact=True))
+    ok("a manager's dashboard separates what to decide from their own proposals", "Kora Schools" in box("Waiting for your decision").inner_text() and "Manager Ltd" not in box("Waiting for your decision").inner_text() and "Manager Ltd" in box("With the approver").inner_text() and "Kora Schools" not in box("With the approver").inner_text())
+    ok("the sidebar counts only what they can act on", manager.get_by_label("1 waiting for you").count() == 1)
+    manager.goto(f"{B}/proposals/{mine}"); manager.wait_for_timeout(300); ok("a manager cannot approve their own proposal", btn(manager, "Approve").count() == 0 and btn(manager, "Withdraw").count() == 1)
+    manager.goto(f"{B}/proposals/{theirs}"); expect(btn(manager, "Approve")).to_be_visible(); ok("but can decide on someone else's", btn(manager, "Approve").count() == 1 and btn(manager, "Request changes").count() == 1)
+    admin.goto(f"{B}/proposals/{mine}"); btn(admin, "Approve").click(); dialog(admin).get_by_role("checkbox").click(); dialog(admin).get_by_role("button", name="Approve").click(); toast(admin, "Approved"); ok("another person can approve the manager's")
+
+    # saving a client while approving, and using them again
+    btn(manager, "Approve").click(); manager.wait_for_timeout(300); d = dialog(manager)
+    ok("approving a new client needs one tick that names the address", d.get_by_role("button", name="Approve").is_disabled() and "Save Bisi Ade at Kora Schools as a client, and allow emails to delivered+kora@resend.dev" in d.inner_text()); d.get_by_role("checkbox").click(); manager.wait_for_timeout(200); manager.screenshot(path=S + "74-approve.png")
+    d.get_by_role("button", name="Approve").click(); toast(manager, "Approved"); sales.goto(B + "/clients"); expect(sales.locator("table").get_by_text("Kora Schools", exact=True)).to_be_visible(); sales.wait_for_timeout(300); sales.screenshot(path=S + "75-clients.png"); ok("the client is on the Clients page, for the salesperson too", sales.get_by_role("button", name=re.compile("^Remove ")).count() == 0)
+    sales.get_by_role("link", name="New proposal for Kora Schools").click(); sales.wait_for_url("**/proposals/new"); val = lambda k: sales.input_value("#" + k)
+    ok("New proposal on a client fills in their details", [val("client_name"), val("client_email"), val("company_name")] == ["Bisi Ade", "delivered+kora@resend.dev", "Kora Schools"] and sales.get_by_text("A saved client.").count() == 1); sales.wait_for_timeout(300); sales.screenshot(path=S + "76-new-from-client.png")
+    sales.fill("#client_needs_summary", "Notes for Kora."); sales.get_by_role("link", name="Clients").click(); sales.wait_for_url("**/clients"); sales.get_by_role("link", name="New proposal for Manager Ltd").click(); toast(sales, "not saved yet"); ok("it never puts one client's name on another client's notes", val("company_name") == "Kora Schools" and val("client_needs_summary") == "Notes for Kora.")
+    btn(sales, "Saved clients").click(); sales.wait_for_timeout(300); sales.screenshot(path=S + "77-picker.png"); sales.get_by_placeholder("Search by company, name or email").fill("amara"); sales.wait_for_timeout(200); found = sales.get_by_role("option"); names = found.all_inner_texts(); sales.keyboard.press("Enter")
+    ok("the picker finds a client by name and works with the keyboard", len(names) == 1 and "Manager Ltd" in names[0] and val("company_name") == "Manager Ltd" and val("client_name") == "Amara Nwosu" and val("client_needs_summary") == "Notes for Kora.", str(names))
+    sales.fill("#client_email", "someone@else.example"); ok("a changed address is a new client again", sales.get_by_text("A new client. The approver confirms this address.").count() == 1)
+
+    # notes never replace a saved client
+    sales.reload(); sales.wait_for_timeout(300); btn(sales, "Saved clients").click(); sales.get_by_role("option").filter(has_text="Kora Schools").click(); btn(sales, "Fill from notes").click(); sales.locator("#notes-panel textarea").fill("Call with Bissy Addey of Cora Skools, bissy@cora.example. They need a school portal in 6 weeks for ₦2,000,000."); btn(sales, "Fill in the form").click(); expect(sales.get_by_text(re.compile("filled from your notes")).first).to_be_visible(timeout=30000)
+    ok("a name misheard in the notes does not replace the saved client", [val("client_name"), val("client_email"), val("company_name")] == ["Bisi Ade", "delivered+kora@resend.dev", "Kora Schools"])
+
+    # the second proposal for a client, and a likely typing mistake
+    sales.reload(); again = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+kora@resend.dev"); submit(sales); approver.goto(f"{B}/proposals/{again}"); btn(approver, "Approve").click(); ok("a saved client needs no tick", dialog(approver).get_by_role("checkbox").count() == 0 and dialog(approver).get_by_role("button", name="Approve").is_enabled()); btn(approver, "Cancel").click()
+    typo = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+cora@resend.dev"); submit(sales); approver.goto(f"{B}/proposals/{typo}"); expect(btn(approver, "Approve")).to_be_visible(); approver.wait_for_timeout(300); said = approver.get_by_text("delivered+cora@resend.dev is new. Kora Schools is saved with delivered+kora@resend.dev.").count() == 1; btn(approver, "Approve").click(); approver.wait_for_timeout(300); approver.screenshot(path=S + "78-typo.png"); ok("a different address for a known company is pointed out", said and dialog(approver).get_by_text("Kora Schools is already saved with delivered+kora@resend.dev. Check that this address is right too.").count() == 1); btn(approver, "Cancel").click()
+
+    # the list with many clients, and on a phone
+    sql("insert into clients (client_name, company_name, email, saved_by) select 'Person '||n, 'Company '||lpad(n::text,2,'0'), 'p'||n||'@x.example', (select id from profiles where email='admin@koya.test') from generate_series(1,23) n")
+    admin.goto(B + "/clients"); admin.wait_for_timeout(300); ok("the list holds 20 a page", admin.locator("tbody tr").count() == 20 and admin.get_by_text("1 to 20 of 25").count() == 1); admin.goto(B + "/clients?page=9"); admin.wait_for_url(re.compile("/clients$")); ok("a page that does not exist goes to the first one")
+    for p, path in ((admin, "clients"), (approver, "team"), (sales, "proposals/new"), (manager, "dashboard")): p.set_viewport_size({"width": 390, "height": 844}); p.goto(f"{B}/{path}"); p.wait_for_timeout(400); p.screenshot(path=S + f"m-roles-{path.replace('/', '-')}.png"); ok(f"/{path} fits a phone", fits(p))
+    print("page errors:", json.dumps(sorted(set(errors)), indent=1))
+bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None

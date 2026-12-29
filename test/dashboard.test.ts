@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest"
+import { otherAddresses, savedClient } from "@/lib/clients"
 import { byStage, openFailure, sentLately, stepFor } from "@/lib/dashboard"
-import type { Delivery, Proposal } from "@/lib/types"
+import { can, onProposal, type Permission } from "@/lib/permissions"
+import { waitingFor } from "@/lib/proposal/status"
+import type { Delivery, Me, Proposal } from "@/lib/types"
 
 const now = Date.parse("2026-12-28T12:00:00Z")
 const at = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString()
-const p = (some: Partial<Proposal>) => ({ id: "p1", company_name: "Palmgrove", status: "draft", updated_at: at(1), submitted_at: null, returned_at: null, last_error: null, run_id: null, ...some }) as Proposal
+const p = (some: Partial<Proposal>) => ({ id: "p1", owner_id: "tunde", company_name: "Palmgrove", status: "draft", updated_at: at(1), submitted_at: null, returned_at: null, last_error: null, run_id: null, ...some }) as Proposal
 const d = (some: Partial<Delivery>) => ({ id: "d1", proposal_id: "p1", outcome: null, sent_at: null, delivered_at: null, pdf_path: "x.pdf", pdf_error: null, error: null, ...some }) as Delivery
 const error = { step: "claude", kind: "draft", message: "Claude is busy.", at: at(1) }
 
+const person = (id: string, ...permissions: Permission[]) => ({ id, permissions }) as unknown as Me
+const seller = person("tunde", "write_proposals"), approver = person("ngozi", "see_all_proposals", "approve_proposals")
+const both = (id: string) => person(id, "write_proposals", "see_all_proposals", "approve_proposals")
+
 describe("what a person should do next", () => {
   it("gives a salesperson one step for each proposal that needs them", () => {
-    const step = (proposal: Partial<Proposal>, delivery?: Partial<Delivery>) => stepFor(p(proposal), "salesperson", delivery && d(delivery), { comment: "Shorter" }, now)
+    const step = (proposal: Partial<Proposal>, delivery?: Partial<Delivery>) => stepFor(p(proposal), seller, delivery && d(delivery), { comment: "Shorter" }, now)
     expect(step({})).toBeNull()
     expect(step({ last_error: error })?.text).toBe("Claude is busy.")
     expect(step({ returned_at: at(2) })).toMatchObject({ kind: "change", text: "The approver asked for changes: “Shorter”", at: at(2) })
@@ -29,11 +36,40 @@ describe("what a person should do next", () => {
     expect(sending(60)?.action).toBe("Finish sending")
   })
   it("gives an approver what is waiting and what has failed, and nothing else", () => {
-    const step = (proposal: Partial<Proposal>, delivery?: Partial<Delivery>) => stepFor(p(proposal), "approver", delivery && d(delivery), { owner: "Tunde Bakare" }, now)
+    const step = (proposal: Partial<Proposal>, delivery?: Partial<Delivery>) => stepFor(p(proposal), approver, delivery && d(delivery), { owner: "Tunde Bakare" }, now)
     expect(step({ status: "in_review", submitted_at: at(5) })).toMatchObject({ kind: "decide", text: "From Tunde Bakare.", at: at(5) })
     expect(step({ status: "approved" }, {})).toBeNull()
     expect(step({ returned_at: at(1) })).toBeNull()
     expect(step({ status: "delivery_failed" }, { outcome: "bounced" })?.kind).toBe("fix")
+  })
+  it("gives someone who does both jobs the right one for each proposal", () => {
+    const step = (me: Me, proposal: Partial<Proposal>, delivery?: Partial<Delivery>) => stepFor(p(proposal), me, delivery && d(delivery), {}, now)
+    expect(step(both("tunde"), { status: "in_review" })).toBeNull()
+    expect(step(both("ada"), { status: "in_review" })).toMatchObject({ kind: "decide", own: false })
+    expect(step(both("tunde"), { status: "approved" }, {})).toMatchObject({ kind: "send", own: true })
+    expect(step(both("ada"), { status: "approved" }, {})).toBeNull()
+    expect([both("tunde"), both("ada"), seller, approver].map((me) => waitingFor(p({ status: "in_review" }), me))).toEqual([false, true, false, true])
+    expect(waitingFor(p({ status: "approved" }), both("ada"))).toBe(false)
+  })
+  it("never makes someone both the owner and the approver", () => {
+    expect(onProposal(both("tunde"), p({}))).toEqual({ mine: true, decides: false })
+    expect(onProposal(both("ada"), p({}))).toEqual({ mine: false, decides: true })
+    // Someone who may no longer write proposals still cannot approve their old ones.
+    expect(onProposal(person("tunde", "approve_proposals", "see_all_proposals"), p({}))).toEqual({ mine: false, decides: false })
+    expect(can(seller, "manage_clients")).toBe(false)
+  })
+})
+
+describe("saved clients", () => {
+  const saved = [{ email: "amara@example.com", company_name: "Palmgrove" }, { email: "amara@example.com", company_name: "Lantern Books" }]
+  it("needs the address and the company to match, whatever the capitals or spaces", () => {
+    expect(savedClient(saved, { client_email: " Amara@Example.com ", company_name: "palmgrove " })).toBe(saved[0])
+    expect(savedClient(saved, { client_email: "amara@example.com", company_name: "Adire House" })).toBeUndefined()
+    expect(savedClient(saved, { client_email: "amara@exmaple.com", company_name: "Palmgrove" })).toBeUndefined()
+  })
+  it("finds the other addresses of a company, to catch a typing mistake", () => {
+    expect(otherAddresses(saved, { client_email: "amara@exmaple.com", company_name: "PALMGROVE" })).toEqual(["amara@example.com"])
+    expect(otherAddresses(saved, { client_email: "amara@example.com", company_name: "Palmgrove" })).toEqual([])
   })
 })
 

@@ -1,0 +1,57 @@
+import type { Metadata } from "next"
+import { CheckIcon } from "lucide-react"
+import { SiteHeader } from "@/components/layout/site-header"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { pageUser } from "@/lib/auth"
+import { getRoles, people } from "@/lib/data"
+import { PERMISSIONS } from "@/lib/permissions"
+
+export const metadata: Metadata = { title: "Team" }
+
+/** Who has which role, and what each role allows. Read from the same table the database checks. */
+export default async function TeamPage() {
+  const [me, names, roles] = await Promise.all([pageUser(), people(), getRoles()])
+  const roleOf = (key: string | null) => roles.find((r) => r.key === key)
+  const team = Object.values(names).sort((a, b) => a.full_name.localeCompare(b.full_name))
+  return (
+    <>
+      <SiteHeader title="Team" />
+      <div className="grid flex-1 content-start gap-12 p-4 lg:p-6">
+        <section aria-labelledby="people" className="grid gap-4">
+          <h2 id="people" className="font-semibold">People</h2>
+          <ul className="divide-y rounded-lg border text-sm">
+            {team.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3">
+                <div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-medium">{p.full_name}{p.id === me.id && <span className="text-muted-foreground font-normal"> (you)</span>}</p><p className="text-muted-foreground text-xs">{p.email}</p></div>
+                <p className={roleOf(p.role) ? "" : "text-muted-foreground"}>{roleOf(p.role)?.name ?? "No role, so no access"}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section aria-labelledby="roles" className="grid gap-4">
+          <div><h2 id="roles" className="font-semibold">What each role can do</h2>
+            <p className="text-muted-foreground text-sm">Nobody can approve their own proposal, whatever their role. Everyone can see the clients and the team.</p></div>
+          <div className="hidden overflow-hidden rounded-lg border md:block">
+            <Table>
+              <TableHeader className="bg-muted/50"><TableRow><TableHead className="pl-4">Permission</TableHead>{roles.map((r) => <TableHead key={r.key} className="text-center">{r.name}</TableHead>)}</TableRow></TableHeader>
+              <TableBody>
+                {PERMISSIONS.map((p) => (
+                  <TableRow key={p.key}>
+                    <TableCell className="py-3 pl-4">{p.label}</TableCell>
+                    {roles.map((r) => <TableCell key={r.key} className="text-center">{r.permissions.includes(p.key) ? <CheckIcon role="img" aria-label="Yes" className="mx-auto size-4" /> : <span className="sr-only">No</span>}</TableCell>)}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <ul className="divide-y rounded-lg border text-sm md:hidden">
+            {roles.map((r) => (
+              <li key={r.key} className="grid gap-1.5 px-4 py-3"><p className="font-medium">{r.name}</p>
+                <ul className="text-muted-foreground list-disc space-y-0.5 pl-4">{PERMISSIONS.filter((p) => r.permissions.includes(p.key)).map((p) => <li key={p.key}>{p.label}</li>)}</ul></li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </>
+  )
+}

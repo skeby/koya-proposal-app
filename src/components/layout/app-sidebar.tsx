@@ -1,6 +1,6 @@
 "use client"
 
-import { ActivityIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LayoutDashboardIcon, LogOutIcon, SettingsIcon } from "lucide-react"
+import { ActivityIcon, BuildingIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LayoutDashboardIcon, LogOutIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
@@ -11,10 +11,10 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarMenu, SidebarMenuBadge,
   SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from "@/components/ui/sidebar"
-import type { Profile } from "@/lib/types"
+import type { Me } from "@/lib/types"
 
 /** The shadcn dashboard-01 sidebar, with this app's pages. */
-export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
+export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
   const path = usePathname()
   const { setOpenMobile, isMobile } = useSidebar()
   useEffect(() => setOpenMobile(false), [path, setOpenMobile])
@@ -23,12 +23,12 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
   const items = [
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, active: path === "/dashboard" },
     { title: "Proposals", href: "/proposals", icon: FileTextIcon, active: path.startsWith("/proposals"), badge: waiting },
+    { title: "Clients", href: "/clients", icon: BuildingIcon, active: path === "/clients" },
+    { title: "Team", href: "/team", icon: UsersIcon, active: path === "/team" },
     { title: "Activity", href: "/activity", icon: ActivityIcon, active: path === "/activity" },
-    ...(me.role === "approver" ? [{ title: "Settings", href: "/settings", icon: SettingsIcon, active: path === "/settings" }] : []),
   ] as { title: string; href: string; icon: typeof FileTextIcon; active: boolean; badge?: number }[]
 
   const initials = me.full_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()
-  const role = me.role === "approver" ? "Approver" : "Salesperson"
 
   return (
     <Sidebar collapsible="icon" variant="inset">
@@ -68,7 +68,7 @@ export function AppSidebar({ me, waiting }: { me: Profile; waiting: number }) {
                   <Avatar className="size-8 rounded-lg"><AvatarFallback className="rounded-lg">{initials}</AvatarFallback></Avatar>
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-medium">{me.full_name}</span>
-                    <span className="text-muted-foreground truncate text-xs">{role}</span>
+                    <span className="text-muted-foreground truncate text-xs">{me.role}</span>
                   </div>
                   <ChevronsUpDownIcon className="ml-auto size-4" />
                 </SidebarMenuButton>

@@ -4,7 +4,8 @@ import { Materials } from "@/components/proposal/materials"
 import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
 import { pageUser } from "@/lib/auth"
-import { getMaterials, getProposal, getRecipients, getSections } from "@/lib/data"
+import { getClients, getMaterials, getProposal, getSections } from "@/lib/data"
+import { onProposal } from "@/lib/permissions"
 import { runIsLive } from "@/lib/proposal/status"
 import { today } from "@/lib/today"
 
@@ -13,12 +14,12 @@ export const metadata: Metadata = { title: "Inputs" }
 export default async function InputsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [materials, recipients, sections] = await Promise.all([getMaterials(id), getRecipients(), getSections(id)])
-  const mine = proposal.owner_id === me.id && me.role === "salesperson"
+  const [materials, clients, sections] = await Promise.all([getMaterials(id), getClients(), getSections(id)])
+  const { mine, decides } = onProposal(me, proposal)
   const readOnly = !mine || proposal.status !== "draft" || runIsLive(proposal)
   return (
     <ProposalShell proposal={proposal} tab="inputs"
-      actions={<ProposalActions proposal={proposal} mine={mine} role={me.role} written={Object.keys(sections).length === 6} page="inputs" />}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="inputs" />}>
       {mine && proposal.status !== "draft" && (
         <p className="text-muted-foreground mb-6 text-sm">
           {proposal.status === "in_review" ? "These inputs are locked while the approver reads the proposal. Withdraw it to make changes." : "These inputs belong to the approved version. Choose Edit proposal to change them; it will need approval again."}
@@ -26,7 +27,7 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
       )}
       <div className="grid gap-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <SavedInputs key={JSON.stringify(proposal.intake)} proposal={{ id, revision: proposal.revision, intake: proposal.intake }}
-          today={today()} allowed={recipients.map((r) => r.email)} readOnly={readOnly} />
+          today={today()} clients={clients} readOnly={readOnly} />
         <Materials id={id} items={materials} readOnly={readOnly} />
       </div>
     </ProposalShell>

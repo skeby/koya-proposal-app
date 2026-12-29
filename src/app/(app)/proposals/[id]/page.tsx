@@ -12,7 +12,9 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pageUser } from "@/lib/auth"
-import { contentOf, getApprovals, getMaterials, getProposal, getRecipients, getSections, getVersions, people } from "@/lib/data"
+import { contentOf, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
+import { otherAddresses, savedClient } from "@/lib/clients"
+import { onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
 import { checkSections, countToCheck, currentCheck } from "@/lib/proposal/review"
@@ -26,18 +28,18 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
   const [sections, materials, versions, approvals, names] = await Promise.all([getSections(id), getMaterials(id), getVersions(id), getApprovals(id), people()])
-  const mine = proposal.owner_id === me.id && me.role === "salesperson"
+  const { mine, decides } = onProposal(me, proposal)
   const written = Object.keys(sections).length === 6
   const live = runIsLive(proposal)
   const problem = runProblem(proposal)
   const checks = checkSections(proposal.intake, materials, sections, proposal.inputs_hash)
   const last = approvals[0]
-  const deciding = me.role === "approver" && proposal.status === "in_review" && proposal.owner_id !== me.id
+  const deciding = decides && proposal.status === "in_review"
   const base = `/proposals/${id}`
 
   const shell = (children: React.ReactNode, actions?: React.ReactNode) => (
     <ProposalShell proposal={proposal} tab="proposal"
-      actions={<ProposalActions proposal={proposal} mine={mine} role={me.role} written={written} page="proposal">{actions ?? <></>}</ProposalActions>}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={written} page="proposal">{actions ?? <></>}</ProposalActions>}>
       {mine && problem && (
         <Alert variant="destructive" className="mb-6"><CircleAlertIcon /><AlertTitle>The last run failed</AlertTitle>
           <AlertDescription><p>{problem}</p>{!written && <div className="mt-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /></div>}</AlertDescription></Alert>
@@ -90,14 +92,14 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const content = contentOf(proposal, sections)
   const doc = buildDocument(content)
   if (deciding) {
-    const recipients = await getRecipients()
+    const clients = await getClients(), saved = Boolean(savedClient(clients, proposal)), others = otherAddresses(clients, proposal)
     return shell(
       <div className="grid items-start gap-6 text-sm lg:gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} className="p-6 sm:p-8" /></div>
-        <ReviewPanel proposal={proposal} materials={materials} checks={checks} allowed={recipients.some((r) => r.email === proposal.client_email)}
+        <ReviewPanel proposal={proposal} materials={materials} checks={checks} saved={saved} others={others}
           asked={last?.decision === "changes_requested" ? { name: last.decided_by === me.id ? "You" : names[last.decided_by]?.full_name ?? "An approver", comment: last.comment ?? "", at: last.decided_at } : null} />
       </div>,
-      <Decision proposal={proposal} warnings={countToCheck(checks, currentCheck(proposal))} />
+      <Decision proposal={proposal} warnings={countToCheck(checks, currentCheck(proposal))} isNew={!saved} others={others} />
     )
   }
 

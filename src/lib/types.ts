@@ -1,13 +1,20 @@
+import type { Permission } from "@/lib/permissions"
 import type { FieldKey, SectionKey } from "@/lib/proposal/fields"
 
-export type Role = "salesperson" | "approver"
 export type Status = "draft" | "in_review" | "approved" | "sending" | "sent" | "delivery_failed"
 export type Intake = Record<FieldKey, string>
 export type Sections = Partial<Record<SectionKey, string>>
 /** What an approver decides on and what the client receives. */
 export type Content = { intake: Intake; sections: Sections }
 
-export type Profile = { id: string; email: string; full_name: string; role: Role }
+/** A named set of permissions. The app never checks the name, only what the role allows. */
+export type Role = { key: string; name: string; position: number; permissions: Permission[] }
+export type Profile = { id: string; email: string; full_name: string; role: string | null }
+/** The person who is signed in, with what their role allows. */
+export type Me = Omit<Profile, "role"> & { role: string; permissions: Permission[] }
+
+/** Someone the app may email. Saved when their first proposal is approved, or by hand. */
+export type Client = { id: string; client_name: string; company_name: string; email: string; saved_by: string; saved_at: string }
 
 export type InputCheck = {
   enough_detail: boolean

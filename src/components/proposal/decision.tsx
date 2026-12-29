@@ -6,13 +6,16 @@ import { decideProposal } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
 import { useAction } from "@/components/use-action"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import type { Proposal } from "@/lib/types"
 
-export function Decision({ proposal, warnings }: { proposal: Proposal; warnings: number }) {
+/** `others`: addresses already saved for the same company, which make a new one worth a second look. */
+export function Decision({ proposal, warnings, isNew, others }: { proposal: Proposal; warnings: number; isNew: boolean; others: string[] }) {
   const { busy, run } = useAction()
   const [comment, setComment] = useState("")
+  const [confirmed, setConfirmed] = useState(false)
   return (
     <>
       <Confirm busy={busy} title="Ask for changes?" action="Send back" disabled={!comment.trim()} description="It goes back to the salesperson as a draft, with your comment."
@@ -20,12 +23,22 @@ export function Decision({ proposal, warnings }: { proposal: Proposal; warnings:
         onConfirm={(close) => run(() => decideProposal(proposal.id, proposal.revision, "changes_requested", comment), { success: "Sent back with your comment", then: () => { setComment(""); close() } })}>
         <div className="grid gap-2"><Label htmlFor="comment">What needs to change?</Label><Textarea id="comment" value={comment} maxLength={2000} rows={4} onChange={(e) => setComment(e.target.value)} /></div>
       </Confirm>
-      <Confirm busy={busy} title={`Approve the proposal for ${proposal.company_name}?`} action="Approve"
+      <Confirm busy={busy} title={`Approve the proposal for ${proposal.company_name}?`} action="Approve" disabled={isNew && !confirmed}
         description={`${warnings ? `There ${warnings === 1 ? "is 1 point" : `are ${warnings} points`} to check, listed on this page. ` : ""}This approves the version you are reading. Any later edit removes the approval. The salesperson sends it to ${proposal.client_email}.`}
         trigger={<Button size="sm">Approve</Button>}
-        onConfirm={(close) => run(() => decideProposal(proposal.id, proposal.revision, "approved", ""), {
+        onConfirm={(close) => run(() => decideProposal(proposal.id, proposal.revision, "approved", "", isNew && confirmed), {
           then: (problem) => { if (problem) toast.error(problem, { duration: 10_000 }); else toast.success("Approved. The salesperson can send it now."); close() },
-        })} />
+        })}>
+        {isNew && (
+          <div className="grid gap-3 rounded-lg border p-3 text-sm">
+            <div className="flex items-start gap-2">
+              <Checkbox id="save-client" checked={confirmed} onCheckedChange={(v) => setConfirmed(v === true)} />
+              <Label htmlFor="save-client" className="block leading-snug font-normal [overflow-wrap:anywhere]">Save {proposal.client_name} at {proposal.company_name} as a client, and allow emails to <span className="font-medium">{proposal.client_email}</span></Label>
+            </div>
+            {others.length > 0 && <p className="text-warning [overflow-wrap:anywhere]">{proposal.company_name} is already saved with {others.join(", ")}. Check that this address is right too.</p>}
+          </div>
+        )}
+      </Confirm>
     </>
   )
 }

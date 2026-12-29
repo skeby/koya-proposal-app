@@ -29,10 +29,12 @@ with sync_playwright() as pw:
         btn(s, "Send for approval").click()
         if dialog(s).get_by_role("checkbox").count(): dialog(s).get_by_role("checkbox").click()
         dialog(s).get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval")
-    def approve(i): a.goto(f"{B}/proposals/{i}"); btn(a, "Approve").click(); dialog(a).get_by_role("button", name="Approve").click(); toast(a, "Approved")
+    def approve(i):
+        a.goto(f"{B}/proposals/{i}"); btn(a, "Approve").click()
+        if dialog(a).get_by_role("checkbox").count(): dialog(a).get_by_role("checkbox").click()
+        dialog(a).get_by_role("button", name="Approve").click(); toast(a, "Approved")
     def send(i, label="Send to client"): s.goto(f"{B}/proposals/{i}/email"); btn(s, label).first.click(); dialog(s).get_by_role("button", name=label).click()
     def to_sent(name): i = new(company_name=name); generate(); submit(); approve(i); send(i); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000); return i
-    a.goto(B + "/settings"); a.fill("#recipient", "delivered@resend.dev"); btn(a, "Add address").click(); a.wait_for_timeout(500)
 
     # an old Claude error does not stay on a proposal that moved on
     i = new(company_name="Old Error Ltd"); generate(); s.locator("#section-timeline > button").click(); state(claude="badkey"); btn(s, "Regenerate").click(); expect(s.get_by_text("key was rejected").first).to_be_visible(timeout=30000); state(claude="ok")
@@ -79,11 +81,12 @@ with sync_playwright() as pw:
     btn(s, "Send for approval").click(); d = dialog(s); s.wait_for_timeout(200); s.screenshot(path=S + "43-confirm.png")
     ok("disagreements, hidden instructions and private prices must be ticked before approval", d.get_by_text("a budget of ₦2,000,000").count() == 1 and d.get_by_text("commands to an AI").count() == 1 and d.get_by_text("in the notes, but not in the form").count() >= 1 and d.get_by_role("button", name="Send for approval").is_disabled())
     d.get_by_role("checkbox").click(); d.get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); ok("the approver sees the same points", all(a.get_by_text(x).count() >= 1 for x in ["ticked these as checked", "a budget of ₦2,000,000", "commands to an AI", "in the notes, but not in the form"]))
-    panel_ = a.get_by_role("complementary", name="For your decision"); ok("the notes are open beside the proposal", panel_.get_by_text("we can go down to ₦2.8m").is_visible() and panel_.get_by_text("delivered@resend.dev is on the allowed list").count() == 1); a.wait_for_timeout(300); a.screenshot(path=S + "44-review-points.png")
-    i2 = new(company_name="Typed Only Ltd"); generate(); submit(); a.goto(f"{B}/proposals/{i2}"); ok("without notes, the approver compares with what was typed", panel_.get_by_text("No notes or files were added").count() == 1 and panel_.get_by_text("Project scope").count() == 1 and panel_.get_by_text("No points to check").count() == 1); a.wait_for_timeout(300); a.screenshot(path=S + "45-review-typed.png")
+    # The page arrives in pieces, so wait for the last part of the panel before counting anything in it.
+    panel_ = a.get_by_role("complementary", name="For your decision"); shown = lambda: expect(panel_.get_by_role("heading", name="What it was written from")).to_be_visible(); expect(panel_.get_by_text("Disagree Ltd is a new client")).to_be_visible(); ok("the notes are open beside the proposal", panel_.get_by_text("we can go down to ₦2.8m").is_visible() and panel_.get_by_text("Disagree Ltd is a new client").count() == 1); a.wait_for_timeout(300); a.screenshot(path=S + "44-review-points.png")
+    i2 = new(company_name="Typed Only Ltd"); generate(); submit(); a.goto(f"{B}/proposals/{i2}"); shown(); ok("without notes, the approver compares with what was typed", panel_.get_by_text("No notes or files were added").count() == 1 and panel_.get_by_text("Project scope").count() == 1 and panel_.get_by_text("No points to check").count() == 1); a.wait_for_timeout(300); a.screenshot(path=S + "45-review-typed.png")
     ok("nothing is said about open questions when there are none", panel_.get_by_text("Still open with the client").count() == 0)
-    sql(f"""update proposals set input_check = jsonb_set(input_check, '{{questions}}', '[{{"field":"timeline","question":"Which clinic starts first?"}}]') where id='{i2}'"""); a.reload(); ok("a question still open with the client reaches the approver", panel_.get_by_text("Which clinic starts first?").count() == 1)
-    sql(f"update proposals set input_check = null where id='{i2}'"); a.reload(); ok("the approver is told when the input check has not run", panel_.get_by_text("The input check has not run on these inputs").count() == 1 and panel_.get_by_text("No points to check").count() == 0)
+    sql(f"""update proposals set input_check = jsonb_set(input_check, '{{questions}}', '[{{"field":"timeline","question":"Which clinic starts first?"}}]') where id='{i2}'"""); a.reload(); shown(); ok("a question still open with the client reaches the approver", panel_.get_by_text("Which clinic starts first?").count() == 1)
+    sql(f"update proposals set input_check = null where id='{i2}'"); a.reload(); shown(); ok("the approver is told when the input check has not run", panel_.get_by_text("The input check has not run on these inputs").count() == 1 and panel_.get_by_text("No points to check").count() == 0)
     a.goto(B + "/dashboard"); logo = a.get_by_role("link", name="Koya Proposals"); logo.hover(); a.wait_for_timeout(300); ok("the app's name does not light up like a page in the menu", logo.evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)")
 
     # signing in and out
@@ -164,7 +167,8 @@ with sync_playwright() as pw:
     ok("the approver sees waiting proposals and the Claude cost", stat(a, "Waiting for your decision") == sql("select count(*) from proposals where status='in_review'") and stat(a, "Claude cost").startswith("$"))
     ok("someone with no proposals gets a way to start, not zeros", o.locator("dl").count() == 0 and o.get_by_role("link", name="New proposal").count() >= 1)
     for p, who in ((s, "sales"), (a, "approver")): p.set_viewport_size({"width": 390, "height": 844}); p.wait_for_timeout(300); p.screenshot(path=S + f"m-dashboard-{who}.png"); ok(f"the {who} dashboard fits a phone", p.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0); p.set_viewport_size({"width": 1440, "height": 900})
-    a.goto(B + "/settings"); a.wait_for_timeout(300); a.screenshot(path=S + "63-settings.png"); a.goto(B + "/activity"); a.wait_for_timeout(300); a.screenshot(path=S + "64-activity.png")
+    sql("select add_client((select id from profiles where email='admin@koya.test'), 'Ada', 'Added by hand', 'ada@x.example')")
+    a.goto(B + "/activity"); a.wait_for_timeout(300); a.screenshot(path=S + "64-activity.png")
 
     # Activity, 20 entries to a page
     count = lambda q="true": int(sql(f"select count(*) from events where {q}")); rows = lambda p: p.locator("main ol > li, ol.divide-y > li").count(); link = lambda p, n: p.get_by_role("link", name=n, exact=True)

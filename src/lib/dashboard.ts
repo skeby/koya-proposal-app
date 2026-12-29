@@ -1,8 +1,9 @@
+import { can, onProposal } from "@/lib/permissions"
 import { runProblem, STATUS } from "@/lib/proposal/status"
-import type { Delivery, Proposal, Role, Status } from "@/lib/types"
+import type { Delivery, Me, Proposal, Status } from "@/lib/types"
 
 /** One thing a person can act on, with the page that solves it. */
-export type Step = { id: string; company: string; kind: "decide" | "send" | "change" | "fix"; text: string; at: string; action: string; href: string }
+export type Step = { id: string; company: string; own: boolean; kind: "decide" | "send" | "change" | "fix"; text: string; at: string; action: string; href: string }
 
 /** What failed on this proposal and has not been fixed. Null if nothing has. */
 export function openFailure(p: Proposal, d: Delivery | undefined, now = Date.now()): { text: string; action: string; page: string } | null {
@@ -16,12 +17,14 @@ export function openFailure(p: Proposal, d: Delivery | undefined, now = Date.now
 }
 
 /** What this person should do about one proposal, if anything. */
-export function stepFor(p: Proposal, role: Role, d: Delivery | undefined, about: { comment?: string; owner?: string }, now = Date.now()): Step | null {
-  const base = { id: p.id, company: p.company_name }
+export function stepFor(p: Proposal, me: Me, d: Delivery | undefined, about: { comment?: string; owner?: string }, now = Date.now()): Step | null {
+  const { mine, decides } = onProposal(me, p)
+  const base = { id: p.id, company: p.company_name, own: mine }
   const failure = openFailure(p, d, now)
-  if (role === "approver") {
-    if (p.status === "in_review") return { ...base, kind: "decide", text: `From ${about.owner ?? "a salesperson"}.`, at: p.submitted_at ?? p.updated_at, action: "Review", href: `/proposals/${p.id}` }
-    return failure && { ...base, kind: "fix", text: failure.text, at: p.updated_at, action: "Open", href: `/proposals/${p.id}${failure.page}` }
+  if (!mine) {
+    if (decides && p.status === "in_review") return { ...base, kind: "decide", text: `From ${about.owner ?? "a salesperson"}.`, at: p.submitted_at ?? p.updated_at, action: "Review", href: `/proposals/${p.id}` }
+    // Someone else has to fix it, but whoever oversees the work should know.
+    return failure && can(me, "see_all_proposals") ? { ...base, kind: "fix", text: failure.text, at: p.updated_at, action: "Open", href: `/proposals/${p.id}${failure.page}` } : null
   }
   if (failure) return { ...base, kind: "fix", text: failure.text, at: p.updated_at, action: failure.action, href: `/proposals/${p.id}${failure.page}` }
   if (p.status === "draft" && p.returned_at) return { ...base, kind: "change", text: about.comment ? `The approver asked for changes: “${about.comment}”` : "The approver asked for changes.", at: p.returned_at, action: "Make the change", href: `/proposals/${p.id}` }

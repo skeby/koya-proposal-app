@@ -1,4 +1,5 @@
-import type { Proposal, Role, Status } from "@/lib/types"
+import { onProposal } from "@/lib/permissions"
+import type { Me, Proposal, Status } from "@/lib/types"
 
 export const STATUS: Record<Status, { label: string; tone: "neutral" | "warning" | "success" | "error" }> = {
   draft: { label: "Draft", tone: "neutral" },
@@ -10,8 +11,9 @@ export const STATUS: Record<Status, { label: string; tone: "neutral" | "warning"
 }
 
 /** What this person needs to act on. Shown first in the list and counted in the sidebar. */
-export function waitingFor(p: Proposal, role: Role): boolean {
-  if (role === "approver") return p.status === "in_review"
+export function waitingFor(p: Proposal, me: Me): boolean {
+  const { mine, decides } = onProposal(me, p)
+  if (!mine) return decides && p.status === "in_review"
   return p.status === "approved" || p.status === "delivery_failed" || p.status === "sending" || Boolean(p.returned_at) || runProblem(p) !== null
 }
 

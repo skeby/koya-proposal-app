@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import type { Role, Status } from "@/lib/types"
+import type { Status } from "@/lib/types"
 
 export type Row = {
   id: string; company: string; client: string; status: Status; owner: string
@@ -35,7 +35,8 @@ function Note({ row }: { row: Row }) {
   return null
 }
 
-export function ProposalList({ rows, role }: { rows: Row[]; role: Role }) {
+/** `everyone`: the list holds other people's proposals too, so it says whose each one is. */
+export function ProposalList({ rows, writes, everyone }: { rows: Row[]; writes: boolean; everyone: boolean }) {
   const [filter, setFilter] = useState("all")
   const shown = rows.filter(FILTERS.find((f) => f.key === filter)!.match)
 
@@ -46,10 +47,10 @@ export function ProposalList({ rows, role }: { rows: Row[]; role: Role }) {
           <EmptyMedia variant="icon"><FileTextIcon /></EmptyMedia>
           <EmptyTitle>No proposals yet</EmptyTitle>
           <EmptyDescription>
-            {role === "approver" ? "Proposals sent for approval will appear here." : "Add the notes from a client call and Claude writes the first draft."}
+            {writes ? "Add the notes from a client call and Claude writes the first draft." : "Proposals sent for approval will appear here."}
           </EmptyDescription>
         </EmptyHeader>
-        {role === "salesperson" && <EmptyContent><Button asChild><Link href="/proposals/new">New proposal</Link></Button></EmptyContent>}
+        {writes && <EmptyContent><Button asChild><Link href="/proposals/new">New proposal</Link></Button></EmptyContent>}
       </Empty>
     )
   }
@@ -74,7 +75,7 @@ export function ProposalList({ rows, role }: { rows: Row[]; role: Role }) {
               <TableHeader className="bg-muted/50">
                 <TableRow>
                   <TableHead className="pl-4">Client</TableHead><TableHead>Status</TableHead>
-                  {role === "approver" && <TableHead>Salesperson</TableHead>}
+                  {everyone && <TableHead>Salesperson</TableHead>}
                   <TableHead>Note</TableHead><TableHead className="pr-4 text-right">Last change</TableHead>
                 </TableRow>
               </TableHeader>
@@ -86,7 +87,7 @@ export function ProposalList({ rows, role }: { rows: Row[]; role: Role }) {
                       <span className="text-muted-foreground block truncate text-xs">{row.client}</span>
                     </TableCell>
                     <TableCell><StatusBadge status={row.status} /></TableCell>
-                    {role === "approver" && <TableCell className="max-w-40 truncate">{row.owner}</TableCell>}
+                    {everyone && <TableCell className="max-w-40 truncate">{row.owner}</TableCell>}
                     <TableCell className="text-muted-foreground max-w-80 truncate text-sm"><Note row={row} /></TableCell>
                     <TableCell className="text-muted-foreground pr-4 text-right text-sm"><Ago at={row.updated} /></TableCell>
                   </TableRow>

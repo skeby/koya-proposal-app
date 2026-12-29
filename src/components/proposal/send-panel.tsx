@@ -16,8 +16,8 @@ import type { Delivery, Status } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Props = {
-  id: string; status: Status; mine: boolean; approver: boolean; approvedBy: string | null
-  delivery: Delivery | null; to: string; allowed: boolean; missing: string[]; seen: string | null; link: string | null
+  id: string; status: Status; mine: boolean; decides: boolean; managesClients: boolean; approvedBy: string | null
+  delivery: Delivery | null; to: string; saved: boolean; missing: string[]; seen: string | null; link: string | null
   /** Links from versions sent before this one. They keep working until someone turns them off. */
   earlier: { id: string; on: boolean; link: string; at: string }[]
 }
@@ -49,7 +49,7 @@ export function SendPanel(p: Props) {
   }, [settled])
 
   const tooOld = unknown && d?.first_attempt_at && now - Date.parse(d.first_attempt_at) > 23 * 3600_000
-  const ready = Boolean(live && p.mine && !sent && p.allowed && d.pdf_path && p.missing.length === 0 && settled)
+  const ready = Boolean(live && p.mine && !sent && p.saved && d.pdf_path && p.missing.length === 0 && settled)
   const label = unfinished || unknown ? "Finish sending" : p.status === "delivery_failed" ? "Send again" : "Send to client"
   const send = (force: boolean) => (close: () => void) =>
     run(() => sendToClient(p.id, d!.id, p.seen!, force), { success: `Sent to ${p.to}`, quiet: true, then: close, failed: close })
@@ -74,8 +74,9 @@ export function SendPanel(p: Props) {
         <h2 id="checks" className="mb-3 font-semibold">Before it goes out</h2>
         <ul className="grid gap-2.5 text-sm">
           <Check ok={live ? true : null}>{live ? `Approved by ${p.approvedBy ?? "an approver"}` : p.status === "in_review" ? "Waiting for approval" : "Needs approval first"}</Check>
-          <Check ok={p.allowed}>
-            {p.allowed ? `${p.to} is on the allowed list` : <>{p.to} is not on the allowed list. {p.approver ? <Link href="/settings" className="underline underline-offset-4">Add it in Settings</Link> : "Ask an approver to add it in Settings."}</>}
+          <Check ok={p.saved ? true : live ? false : null}>
+            {p.saved ? `${p.to} belongs to a saved client` : !live ? `New client. The approver confirms ${p.to}`
+              : <>{p.to} was removed from the clients, so nothing can be sent. {p.managesClients ? <Link href="/clients" className="underline underline-offset-4">Add them again</Link> : "Ask someone who manages clients to add them again."}</>}
           </Check>
           <Check ok={live ? (d.pdf_path ? true : d.pdf_error ? false : null) : null}>
             {!live ? "The PDF is made on approval" : <>
@@ -120,7 +121,7 @@ export function SendPanel(p: Props) {
           <div className="flex flex-wrap gap-2">
             {d.link_enabled && d.first_attempt_at && <Button asChild size="sm" variant="outline"><a href={p.link} target="_blank" rel="noreferrer"><ExternalLinkIcon />Open</a></Button>}
             {d.link_enabled && d.first_attempt_at && <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(p.link!).then(() => toast.success("Link copied"), () => toast.error("Your browser blocked copying. Open the link instead."))}><CopyIcon />Copy</Button>}
-            {(p.mine || p.approver) && d.first_attempt_at && (d.link_enabled ? (
+            {(p.mine || p.decides) && d.first_attempt_at && (d.link_enabled ? (
               <Confirm busy={busy} title="Turn off the client link?" action="Turn off" description="The client will no longer be able to open the proposal online. They keep the PDF from the email. You can turn it back on."
                 trigger={<Button size="sm" variant="ghost">Turn off</Button>} onConfirm={(close) => run(() => setClientLink(d.id, false), { success: "Link turned off", then: close })} />
             ) : <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setClientLink(d.id, true), { success: "Link turned on" })}>Turn on</Button>)}
@@ -138,7 +139,7 @@ export function SendPanel(p: Props) {
                 <span>Sent <Ago at={e.at} />{!e.on && <span className="text-muted-foreground"> (off)</span>}</span>
                 <span className="flex gap-1">
                   {e.on && <Button asChild size="sm" variant="ghost"><a href={e.link} target="_blank" rel="noreferrer">Open</a></Button>}
-                  {(p.mine || p.approver) && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setClientLink(e.id, !e.on), { success: e.on ? "Link turned off" : "Link turned on" })}>{e.on ? "Turn off" : "Turn on"}</Button>}
+                  {(p.mine || p.decides) && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setClientLink(e.id, !e.on), { success: e.on ? "Link turned off" : "Link turned on" })}>{e.on ? "Turn off" : "Turn on"}</Button>}
                 </span>
               </li>
             ))}

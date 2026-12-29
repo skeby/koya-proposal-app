@@ -4,7 +4,7 @@ import { notFound } from "next/navigation"
 import { PAGE_SIZE } from "@/lib/pages"
 import { userClient } from "@/lib/supabase/server"
 import type { CurrentSections } from "@/lib/proposal/review"
-import type { Approval, Content, Delivery, Event, Material, Profile, Proposal, SectionVersion, Sections } from "@/lib/types"
+import type { Approval, Client, Content, Delivery, Event, Material, Profile, Proposal, Role, SectionVersion, Sections } from "@/lib/types"
 
 type Reply<T> = { data: T | null; error: { message: string } | null }
 function must<T>({ data, error }: Reply<T>): T {
@@ -101,9 +101,16 @@ export async function getEvents({ page, proposal, failures = false }: { page: nu
   return { rows, total: reply.count ?? rows.length }
 }
 
-export async function getRecipients(): Promise<{ email: string; added_by: string; added_at: string }[]> {
+/** Everyone the app may email, by company. */
+export async function getClients(): Promise<Client[]> {
   const db = await userClient()
-  return must(await db.from("allowed_recipients").select("*").order("added_at", { ascending: false }))
+  return must(await db.from("clients").select("*").order("company_name", { ascending: true }).limit(1000)) as Client[]
+}
+
+/** The roles and what each one allows, from the narrowest to the widest. */
+export async function getRoles(): Promise<Role[]> {
+  const db = await userClient()
+  return must(await db.from("roles").select("*").order("position", { ascending: true })) as Role[]
 }
 
 export async function getDrills(): Promise<string[]> {

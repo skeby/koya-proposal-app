@@ -80,7 +80,7 @@ function parseNotes(input: unknown): Source[] {
 /** Saves a new proposal, together with the notes it was filled from. */
 export async function createProposal(input: unknown, notes: unknown = []): Promise<Result<string>> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     const id = await rpc<string>("create_proposal", { p_actor: me.id, p_intake: parseIntake(input), p_notes: parseNotes(notes) })
     refresh()
     return id
@@ -90,7 +90,7 @@ export async function createProposal(input: unknown, notes: unknown = []): Promi
 /** Reads one file for the notes panel. Nothing is stored: there is no proposal to keep it with yet. */
 export async function readNotesFile(form: FormData): Promise<Result<Source>> {
   return attempt(async () => {
-    await actionUser("salesperson")
+    await actionUser("write_proposals")
     const { name, bytes } = await fileFrom(form)
     return { name, text: await readFileText(name, bytes) }
   })
@@ -99,7 +99,7 @@ export async function readNotesFile(form: FormData): Promise<Result<Source>> {
 /** Sorts the notes into the form. Saves nothing, except a record of the Claude call. */
 export async function fillFromNotes(input: unknown): Promise<Result<Fill>> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     const notes = parseNotes(input)
     if ((notes.map((n) => n.text).join(" ").match(/[\p{L}\p{N}]{2,}/gu)?.length ?? 0) < 5) throw new AppError("There is not enough text here to use. Add a little more.")
     try {
@@ -114,7 +114,7 @@ export async function fillFromNotes(input: unknown): Promise<Result<Fill>> {
 
 export async function saveInputs(id: string, revision: number, input: unknown): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     await rpc("update_intake", { p_actor: me.id, p_id: id, p_intake: parseIntake(input), p_revision: revision })
     refresh()
   })
@@ -122,7 +122,7 @@ export async function saveInputs(id: string, revision: number, input: unknown): 
 
 export async function pasteMaterial(id: string, name: string, text: string): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     const title = cleanText(name).replace(/\s+/g, " ").slice(0, 120) || "Pasted notes"
     await rpc("add_material", {
       p_actor: me.id, p_id: id, p_material: crypto.randomUUID(), p_kind: "paste", p_name: title,
@@ -142,7 +142,7 @@ async function fileFrom(form: FormData) {
 
 export async function uploadMaterial(id: string, form: FormData): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     const { name, bytes } = await fileFrom(form)
     const content = await readFileText(name, bytes)
     const material = crypto.randomUUID()
@@ -167,7 +167,7 @@ export async function uploadMaterial(id: string, form: FormData): Promise<Result
 
 export async function removeMaterial(id: string, material: string): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     const path = await rpc<string | null>("remove_material", { p_actor: me.id, p_id: id, p_material: material })
     if (path) {
       const { error } = await adminClient().storage.from("materials").remove([path])
@@ -191,7 +191,7 @@ async function claudeRun(
   id: string, kind: "draft" | "check" | SectionKey,
   work: (run: string, me: { id: string }) => Promise<RunOutcome>
 ): Promise<RunOutcome> {
-  const me = await actionUser("salesperson")
+  const me = await actionUser("write_proposals")
   const run = await rpc<string>("begin_run", { p_actor: me.id, p_id: id, p_kind: kind })
   try {
     if (await rpc<boolean>("take_drill", { p_step: "claude" })) throw drillError()
@@ -274,7 +274,7 @@ export async function regenerateSection(id: string, section: string, instruction
 
 export async function saveSection(id: string, section: string, base: number, content: string): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     const text = cleanText(content)
     if (text.length > 12_000) throw new AppError("A section can be up to 12,000 characters.")
     await rpc("edit_section", { p_actor: me.id, p_id: id, p_section: sectionKey.parse(section), p_base: base, p_content: text })
@@ -284,7 +284,7 @@ export async function saveSection(id: string, section: string, base: number, con
 
 export async function restoreSection(id: string, section: string, base: number, version: number): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     await rpc("restore_section", { p_actor: me.id, p_id: id, p_section: sectionKey.parse(section), p_base: base, p_version: version })
     refresh()
   })
@@ -294,7 +294,7 @@ export async function restoreSection(id: string, section: string, base: number, 
 
 export async function submitForApproval(id: string, revision: number, checked: number): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
     const toCheck = countToCheck(checkSections(proposal.intake, materials, sections, proposal.inputs_hash), currentCheck(proposal))
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
@@ -305,18 +305,18 @@ export async function submitForApproval(id: string, revision: number, checked: n
 
 export async function withdrawProposal(id: string): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     await rpc("withdraw_proposal", { p_actor: me.id, p_id: id })
     refresh()
   })
 }
 
-export async function decideProposal(id: string, revision: number, decision: "approved" | "changes_requested", comment: string): Promise<Result<string | null>> {
+export async function decideProposal(id: string, revision: number, decision: "approved" | "changes_requested", comment: string, saveClient = false): Promise<Result<string | null>> {
   return attempt(async () => {
-    const me = await actionUser("approver")
+    const me = await actionUser("approve_proposals")
     await rpc("decide_proposal", {
       p_actor: me.id, p_id: id, p_revision: revision, p_decision: z.enum(["approved", "changes_requested"]).parse(decision),
-      p_comment: cleanText(comment).slice(0, 2000),
+      p_comment: cleanText(comment).slice(0, 2000), p_save_client: saveClient === true,
     })
     let problem: string | null = null
     if (decision === "approved") problem = await makePdf(id, me.id)
@@ -344,7 +344,7 @@ export async function retryPdf(id: string): Promise<Result> {
 
 export async function reopenProposal(id: string): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     await rpc("reopen_proposal", { p_actor: me.id, p_id: id })
     refresh()
   })
@@ -354,7 +354,7 @@ export async function reopenProposal(id: string): Promise<Result> {
 
 export async function sendToClient(id: string, delivery: string, seen: string, force: boolean): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     try {
       await sendProposal(me.id, id, delivery, seen, force)
     } finally {
@@ -374,7 +374,7 @@ export async function checkDelivery(id: string, delivery: string): Promise<Deliv
 
 export async function markSent(id: string, delivery: string): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("salesperson")
+    const me = await actionUser("write_proposals")
     await rpc("mark_sent", { p_actor: me.id, p_id: id, p_delivery: delivery })
     refresh()
   })
@@ -388,27 +388,33 @@ export async function setClientLink(delivery: string, enabled: boolean): Promise
   })
 }
 
-// ---------- settings ----------
+// ---------- clients ----------
 
-export async function addRecipient(email: string): Promise<Result> {
+const clientSchema = intakeSchema.pick({ client_name: true, company_name: true, client_email: true })
+
+export async function addClient(input: unknown): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("approver")
-    await rpc("add_recipient", { p_actor: me.id, p_email: email })
+    const me = await actionUser("manage_clients")
+    const parsed = clientSchema.safeParse(input)
+    if (!parsed.success) throw new AppError(parsed.error.issues[0].message)
+    await rpc("add_client", { p_actor: me.id, p_name: parsed.data.client_name, p_company: parsed.data.company_name, p_email: parsed.data.client_email })
     refresh()
   })
 }
 
-export async function removeRecipient(email: string): Promise<Result> {
+export async function removeClient(id: string): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("approver")
-    await rpc("remove_recipient", { p_actor: me.id, p_email: email })
+    const me = await actionUser("manage_clients")
+    await rpc("remove_client", { p_actor: me.id, p_id: id })
     refresh()
   })
 }
+
+// ---------- failure drills ----------
 
 export async function setDrill(step: string, on: boolean): Promise<Result> {
   return attempt(async () => {
-    const me = await actionUser("approver")
+    const me = await actionUser("run_drills")
     await rpc("set_drill", { p_actor: me.id, p_step: z.enum(["claude", "pdf", "email", "logging"]).parse(step), p_on: on })
     refresh()
   })

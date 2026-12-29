@@ -16,7 +16,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import type { Result } from "@/lib/errors"
 import { FIELDS, intakeSchema, isBlank, type FieldKey } from "@/lib/proposal/fields"
-import type { Intake } from "@/lib/types"
+import { savedClient } from "@/lib/clients"
+import type { Client, Intake } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 const GROUPS: { title: string; note: string; fields: FieldKey[] }[] = [
@@ -43,12 +44,14 @@ const SPAN: Partial<Record<FieldKey, string>> = {
 /** What to say under a field after a fill, and whether it needs a look. */
 export type Hint = { needsLook: boolean; body: React.ReactNode }
 
-export function IntakeForm({ intake, today, allowed, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside }: {
-  intake: ReturnType<typeof useIntake>; today: string; allowed: string[]
+type Saved = Pick<Client, "email" | "company_name">[]
+
+export function IntakeForm({ intake, today, clients, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside, picker }: {
+  intake: ReturnType<typeof useIntake>; today: string; clients: Saved
   save: (values: Intake) => Promise<Result<unknown>>
   isNew?: boolean; readOnly?: boolean
   /** Why saving has to wait, if it does. */
-  hold?: string; hints?: Partial<Record<FieldKey, Hint>>; onDiscard?: () => void; aside?: React.ReactNode
+  hold?: string; hints?: Partial<Record<FieldKey, Hint>>; onDiscard?: () => void; aside?: React.ReactNode; picker?: React.ReactNode
 }) {
   const { values, dirty } = intake
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
@@ -76,8 +79,8 @@ export function IntakeForm({ intake, today, allowed, save, isNew = false, readOn
       : { success: "Inputs saved", then: () => intake.saved(parsed.data) })
   }
 
-  const email = values.client_email.trim().toLowerCase()
-  const notAllowed = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && !allowed.includes(email)
+  const complete = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(values.client_email.trim()) && !isBlank(values.company_name)
+  const saved = complete && Boolean(savedClient(clients, values))
   const future = values.date_of_call > today
 
   return (
@@ -87,7 +90,8 @@ export function IntakeForm({ intake, today, allowed, save, isNew = false, readOn
           <fieldset key={group.title} disabled={busy || readOnly} className="grid gap-x-8 gap-y-4 @4xl:grid-cols-[13rem_minmax(0,1fr)]">
             <legend className="contents">
               <span><span className="block font-semibold">{group.title}</span>
-                {group.note && !readOnly && <span className="text-muted-foreground mt-0.5 block text-sm text-pretty">{group.note}</span>}</span>
+                {group.note && !readOnly && <span className="text-muted-foreground mt-0.5 block text-sm text-pretty">{group.note}</span>}
+                {group.title === "Client" && picker && <span className="mt-3 block">{picker}</span>}</span>
             </legend>
             <div className="grid gap-x-4 gap-y-5 @xl:grid-cols-12">
               {group.fields.map((key) => {
@@ -109,10 +113,11 @@ export function IntakeForm({ intake, today, allowed, save, isNew = false, readOn
                     <div id={`${key}-note`} className={cn("text-xs", over || errors[key] ? "text-destructive" : "text-muted-foreground")}>
                       {over ? `${values[key].length.toLocaleString("en")} of ${field.max.toLocaleString("en")} characters. Shorten it before you save.`
                         : errors[key] ??
-                          (key === "client_email" && notAllowed ? <span className="text-warning">This address is not on the allowed list yet. An approver has to add it before you can send.</span>
-                            : key === "date_of_call" && future ? <span className="text-warning">This date is in the future. Check it.</span>
+                          (key === "date_of_call" && future ? <span className="text-warning">This date is in the future. Check it.</span>
                             : hint ? <div className={cn("flex gap-1.5", hint.needsLook && "text-warning")}>{hint.needsLook && <CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />}<div className="min-w-0 [overflow-wrap:anywhere]">{hint.body}</div></div>
-                            : readOnly && isBlank(values[key]) ? "Not filled in." : readOnly ? "" : field.hint)}
+                            : readOnly && isBlank(values[key]) ? "Not filled in." : readOnly ? ""
+                            : key === "client_email" && complete ? (saved ? "A saved client." : "A new client. The approver confirms this address.")
+                            : field.hint)}
                     </div>
                   </div>
                 )
@@ -135,9 +140,9 @@ export function IntakeForm({ intake, today, allowed, save, isNew = false, readOn
 }
 
 /** The inputs of a saved proposal. */
-export function SavedInputs({ proposal, today, allowed, readOnly }: {
-  proposal: { id: string; revision: number; intake: Intake }; today: string; allowed: string[]; readOnly: boolean
+export function SavedInputs({ proposal, today, clients, readOnly }: {
+  proposal: { id: string; revision: number; intake: Intake }; today: string; clients: Saved; readOnly: boolean
 }) {
   const intake = useIntake({ start: proposal.intake, memory: inputsKey(proposal.id), readOnly })
-  return <IntakeForm intake={intake} today={today} allowed={allowed} readOnly={readOnly} save={(values) => saveInputs(proposal.id, proposal.revision, values)} />
+  return <IntakeForm intake={intake} today={today} clients={clients} readOnly={readOnly} save={(values) => saveInputs(proposal.id, proposal.revision, values)} />
 }

@@ -11,7 +11,7 @@ export const maxDuration = 300
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await pageUser()
-  const waiting = (await listProposals()).filter((p) => waitingFor(p, me.role)).length
+  const waiting = (await listProposals()).filter((p) => waitingFor(p, me)).length
   const open = (await cookies()).get("koya_sidebar")?.value !== "false"
   return (
     <SidebarFrame remembered={open}>

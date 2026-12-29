@@ -6,14 +6,14 @@ Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
 
 ## How it works
 
-1. **Inputs.** The salesperson fills in the form, or chooses **Fill from notes** and pastes whatever they have: notes, an email, a call transcript, or files (PDF, Word, text, .vtt or .srt, up to 4 MB). Claude Haiku 5.5 sorts it into the form and the salesperson checks it. Names, price and timeline are copied from the notes by code, word for word, and anything unclear is left empty with the choices shown.
+1. **Inputs.** The salesperson fills in the form, chooses a saved client to start with, or chooses **Fill from notes** and pastes whatever they have: notes, an email, a call transcript, or files (PDF, Word, text, .vtt or .srt, up to 4 MB). Claude Haiku 5.5 sorts it into the form and the salesperson checks it. Names, price and timeline are copied from the notes by code, word for word, and anything unclear is left empty with the choices shown.
 2. **Check.** Claude Haiku 5.5 looks for gaps, disagreements between the form and the files, and hidden instructions.
 3. **Draft.** Claude Sonnet 5.6 writes the six sections. The app itself prints names, dates, the timeline and the price, exactly as typed.
 4. **Edit.** Each section can be edited, regenerated on its own, or restored from its history. Numbers, dates and common promises that are not in the inputs are flagged for a person to check. The check compares words and numbers, so it does not replace reading the text.
-5. **Approve.** An approver reads the proposal and the client email, then approves it or asks for changes. Nobody can approve their own proposal, and any edit removes the approval.
-6. **Send.** The email goes only to addresses an approver has added in Settings. Every step and failure is in the activity log.
+5. **Approve.** Someone else reads the proposal beside the notes it was written from, then approves it or asks for changes. The first time a client is approved, the approver confirms their address and the client is saved. Nobody can approve their own proposal, and any edit removes the approval.
+6. **Send.** The email goes only to saved clients. Every step and failure is in the activity log.
 
-If Claude, the PDF, the email or the logging fails, the page says which step failed and what to do next, and the person at `ALERT_EMAIL` gets an email. Approvers can make each step fail once from Settings, to show this.
+If Claude, the PDF, the email or the logging fails, the page says which step failed and what to do next, and the person at `ALERT_EMAIL` gets an email. An admin can make each step fail once with **Failure drill** on the Activity page, to show this.
 
 ## Set it up
 
@@ -32,11 +32,11 @@ update public.profiles set role = 'salesperson', full_name = 'Tunde Bakare' wher
 update public.profiles set role = 'approver', full_name = 'Ngozi Eze' where email = 'ngozi@example.com';
 ```
 
-You need at least one of each.
+The roles are `salesperson`, `approver`, `sales_manager` and `admin`. The Team page shows what each one can do. To change that, or to add a role, change the `permissions` in the `roles` table. You need at least one person who writes and another who approves.
 
 ## How access is protected
 
-Signed-in people can only read, and only what the row rules allow: salespeople see their own proposals, approvers see all. Every change goes through a database function that only the server can call, and the function checks the person's role and the proposal's state. Hiding a button is never what protects a rule.
+Signed-in people can only read, and only what the row rules allow: people see their own proposals, or all of them if their role allows it. Every change goes through a database function that only the server can call, and the function checks the person's permission and the proposal's state. The checks ask for a permission, such as `approve_proposals`, and never for a role's name. Hiding a button is never what protects a rule.
 
 ## Limits
 
@@ -52,10 +52,11 @@ Signed-in people can only read, and only what the row rules allow: salespeople s
 
 ```bash
 pnpm typecheck
-pnpm test                       # database rules, text rules, notes, dashboard and file reading
+pnpm test                       # database rules, roles, clients, text rules, notes, dashboard and file reading
 python3 test/e2e.py             # the full flow in a browser
 python3 test/webhook.py         # delivery reports from Resend, after e2e.py
 python3 test/e2e_more.py        # review fixes, filling from notes and the dashboard, after a fresh start
+python3 test/e2e_roles.py       # clients, the team page and each role, after a fresh start
 ```
 
 `pnpm test` needs Postgres on port 54329. The Python tests need the app running through `test/local/run.sh`, which uses local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. `test/live-notes.md` has six sample notes for checking the live app by hand. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).

@@ -1,9 +1,12 @@
 "use client"
 
 import { ClipboardListIcon, XIcon } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { createProposal, fillFromNotes } from "@/app/actions"
 import { SiteHeader } from "@/components/layout/site-header"
+import { ClientPicker } from "@/components/proposal/client-picker"
 import { IntakeForm, REQUIRED, type Hint } from "@/components/proposal/intake-form"
 import { FillSummary, NO_NOTES, NotesPanel, type Notes, type Summary } from "@/components/proposal/notes-panel"
 import { useIntake } from "@/components/proposal/use-intake"
@@ -14,7 +17,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { useWide } from "@/hooks/use-wide"
 import type { Fill, Filled, Left } from "@/lib/notes/fill"
 import { EMPTY_INTAKE, FIELDS, isBlank, type FieldKey } from "@/lib/proposal/fields"
-import type { Intake } from "@/lib/types"
+import type { Client, Intake } from "@/lib/types"
 
 /** A made-up client, so the app can be tried without typing eleven fields. */
 const SAMPLE: Partial<Intake> = {
@@ -31,7 +34,13 @@ const SAMPLE: Partial<Intake> = {
 type Done = { about: boolean; instructions: boolean; fields: Partial<Record<FieldKey, Filled>>; left: Partial<Record<FieldKey, Left>>; before: Partial<Intake>; kept: FieldKey[] }
 type Kept = { notes: Notes; done: Done | null; open: boolean }
 
-export function NewProposal({ me, salesperson, today, allowed }: { me: string; salesperson: string; today: string; allowed: string[] }) {
+const detailsOf = (c: Client): Partial<Intake> => ({ client_name: c.client_name, client_email: c.email, company_name: c.company_name })
+
+export function NewProposal({ me, salesperson, today, clients, picked }: {
+  me: string; salesperson: string; today: string; clients: Client[]
+  /** The client whose "New proposal" button was pressed. */
+  picked: Client | null
+}) {
   const [start] = useState<Intake>(() => ({ ...EMPTY_INTAKE, salesperson_name: salesperson, date_of_call: today }))
   const intake = useIntake({ start, memory: newInputsKey(me) })
   const memory = newNotesKey(me)
@@ -44,6 +53,16 @@ export function NewProposal({ me, salesperson, today, allowed }: { me: string; s
 
   const hasNotes = Boolean(notes.text.trim() || notes.files.length)
   useEffect(() => keep(memory, hasNotes || done ? { notes, done, open } : undefined), [memory, hasNotes, notes, done, open])
+
+  const router = useRouter()
+  useEffect(() => {
+    if (!picked) return
+    // Never put one client's name on notes that were being typed for another.
+    if (intake.dirty || hasNotes) toast.info("You have a proposal here that is not saved yet. Save or discard it, then choose the client.", { duration: 10_000 })
+    else intake.merge(detailsOf(picked))
+    router.replace("/proposals/new", { scroll: false })
+    // Only when the page opens with a client in its address.
+  }, [picked])
 
   const pieces = () => [...(notes.text.trim() ? [{ name: "Call notes", text: notes.text }] : []), ...notes.files]
 
@@ -133,7 +152,8 @@ export function NewProposal({ me, salesperson, today, allowed }: { me: string; s
             </div>
           )}
           <div className="flex-1 [&>form]:h-full">
-            <IntakeForm isNew intake={intake} onDiscard={() => change({ done: null })} today={today} allowed={allowed} hints={hints} hold={filling.busy ? "Reading your notes. You can save when the form is filled." : undefined}
+            <IntakeForm isNew intake={intake} onDiscard={() => change({ done: null })} today={today} clients={clients} hints={hints}
+              picker={clients.length > 0 && <ClientPicker clients={clients} onPick={(c) => intake.merge(detailsOf(c))} />} hold={filling.busy ? "Reading your notes. You can save when the form is filled." : undefined}
               save={async (values) => {
                 const result = await createProposal(values, notes.keepWith ? pieces().map((p, i) => ({ ...p, name: i === 0 && notes.text.trim() ? p.name : `${p.name} (text)` })) : [])
                 if (result.ok) keep(memory, undefined)

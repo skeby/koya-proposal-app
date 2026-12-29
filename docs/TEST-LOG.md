@@ -176,12 +176,25 @@ Tests that failed first while adding pages to Activity:
 
 ## The approver's screen, 29 December
 
-The panel beside the proposal repeated the Inputs and Email tabs. It now holds only what is needed to decide: points to check, whether the client's address is allowed, changes asked for last time, questions still open, and the notes the proposal was written from.
+The panel beside the proposal repeated the Inputs and Email tabs. It now holds only what is needed to decide: points to check, whether this is a saved client, changes asked for last time, questions still open, and the notes the proposal was written from.
 
 | What we noticed | Fix |
 | --- | --- |
-| An approver could approve a proposal that could not be sent, because the client's address was not on the allowed list. Nothing on the screen said so | A warning before approving, with a link to Settings |
+| An approver could approve a proposal that could not be sent, because the client's address was not on the allowed list. Nothing on the screen said so | The list is gone. The approver confirms a new client's address in the approve box, which saves the client |
 | On a phone, what to check came after the whole proposal | It now comes first |
+
+## Clients and roles, 29 December
+
+Saved clients replaced the list of allowed addresses, and roles became sets of permissions. The database now has a test that tries every action with every role, one that lets a manager and an admin try to approve their own proposals, and one that checks that a changed role takes effect at once. The move from the old list was tried on a copy with old data: two companies with the same address became two clients, and addresses that were never approved were left out.
+
+Tests that failed first:
+
+| What happened | Fix |
+| --- | --- |
+| Two approval tests were refused: "is a new client" and "already saved" | The new rule was right. The tests now confirm the address, and do not add a client who is already saved |
+| The browser test found "Kora Schools" twice in the table | The second is the hidden name of the New proposal button. The test now looks for the exact text |
+| "The notes are open beside the proposal" failed | The app was right. The test looked before the page had finished loading; it now waits |
+| "The salesperson's total counts only what they may see" failed | The test relied on an entry from the old Settings page. It now adds a client by hand, which only people who see everything are shown |
 
 ## Known limits
 

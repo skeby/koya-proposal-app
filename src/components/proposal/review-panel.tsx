@@ -1,4 +1,3 @@
-import Link from "next/link"
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react"
 import { Ago } from "@/components/time"
 import { FIELD_LABEL, SECTION_TITLE, isBlank, type FieldKey } from "@/lib/proposal/fields"
@@ -19,8 +18,10 @@ function Note({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
 }
 
 /** What the approver needs beside the proposal to decide. Everything else is in the Inputs and Email tabs. */
-export function ReviewPanel({ proposal, materials, checks, allowed, asked }: {
-  proposal: Proposal; materials: Material[]; checks: SectionCheck[]; allowed: boolean
+export function ReviewPanel({ proposal, materials, checks, saved, others, asked }: {
+  proposal: Proposal; materials: Material[]; checks: SectionCheck[]
+  /** Whether this is a saved client, and which other addresses their company is saved with. */
+  saved: boolean; others: string[]
   /** The changes asked for the last time it was sent back. */
   asked: { name: string; comment: string; at: string } | null
 }) {
@@ -40,9 +41,9 @@ export function ReviewPanel({ proposal, materials, checks, allowed, asked }: {
         {points.length > 0
           ? <Note><p>The salesperson ticked these as checked. Look at them again yourself.</p><ul className="list-disc space-y-1 pl-4">{points.map((p, i) => <li key={i}>{p}</li>)}</ul></Note>
           : check && <Note ok><p>No points to check. Every figure in the text comes from the form or the notes.</p></Note>}
-        {allowed
-          ? <Note ok><p>{proposal.client_email} is on the allowed list</p></Note>
-          : <Note><p>{proposal.client_email} is not on the allowed list, so the proposal cannot be sent yet. <Link href="/settings" className="underline underline-offset-4">Open Settings</Link></p></Note>}
+        {saved
+          ? <Note ok><p>{proposal.client_email} belongs to a saved client.</p></Note>
+          : <Note><p>{others.length ? `${proposal.client_email} is new. ${proposal.company_name} is saved with ${others.join(", ")}.` : `${proposal.company_name} is a new client.`} Check that {others.length ? "this address" : proposal.client_email} is right. You confirm it when you approve.</p></Note>}
       </Part>
       {asked && (
         <Part title="Changes asked for last time" early>
