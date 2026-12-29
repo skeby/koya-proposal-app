@@ -3,6 +3,7 @@ import { renderClientEmail, emailFingerprint } from "@/lib/email/render"
 import { findUnsupported } from "@/lib/proposal/claims"
 import { buildDocument, missingFields, parseText } from "@/lib/proposal/document"
 import { EMPTY_INTAKE, intakeSchema, plainWords } from "@/lib/proposal/fields"
+import { onlyMissing } from "@/lib/proposal/review"
 
 const flagged = (text: string, ...given: string[]) => findUnsupported(text, given).map((w) => w.text)
 
@@ -50,6 +51,16 @@ describe("figures and promises nobody gave us", () => {
     expect(words("We can do this for ₦2,800,000.")).toEqual(["₦2,800,000"])
     expect(words("We can do this for 2.8 million.")).toEqual(["2.8 million"])
     expect(words("The price is ₦3.2m. You lose 40 orders a week.")).toEqual([])
+  })
+  it("lets Claude count its own list, but only if the count is right and names nothing", () => {
+    const list = "\n\n- An order page\n- A kitchen screen\n- A daily report\n\nTaking payments is not included."
+    for (const intro of ["We will build three things:", "We will build 3 main parts:", "The work has three clear steps:"]) expect(flagged(intro + list, "x"), intro).toEqual([])
+    expect(flagged("We will build three things:\n1. A page\n2. A screen\n3. A report", "x")).toEqual([])
+    expect(flagged("We will build four things:" + list, "x")).toEqual(["four things"])
+    expect(flagged("We will connect three branches:" + list, "x")).toEqual(["three branches"])
+    expect(flagged("We will finish three weeks earlier:" + list, "x")).toContain("three weeks")
+    expect(flagged("We will build three things.", "x")).toEqual(["three things"])
+    expect(flagged("We will build three things for 40 rooms:" + list, "x")).toEqual(["40"])
   })
   it("ignores list numbering and ordinary words", () => {
     expect(flagged("1. Sign\n2. Start\nOne team, first step, someone.", "x")).toEqual([])
@@ -114,6 +125,17 @@ describe("the client email", () => {
 })
 
 describe("words from Claude's answers", () => {
+  it("does not call something a disagreement when one side only leaves it out", () => {
+    const only = (form_says: string, material_says: string) => onlyMissing({ form_says, material_says })
+    // The two from the live test on 29 December.
+    expect(only("Client email is a@b.co, company Coral Bay Hotel; no location details given", "Site visit notes describe 72 rooms on 4 floors, which the form does not mention")).toBe(true)
+    expect(only("Recommended services list only the order page", "Night manager wants a message, which is not in the recommended services")).toBe(true)
+    expect(only("The form doesn't say who trains the staff", "Ada trains the staff")).toBe(true)
+    for (const [form, material] of [
+      ["₦3,200,000", "a budget of ₦2,000,000"], ["nothing", "₦2,000,000"], ["Taking payments is not included", "They want guests to pay on the page"],
+      ["6 weeks", "They need it before 20 January"], ["Amara Nwosu", "Amarachi Nwosu"], ["No training", "Training for 12 staff"], ["Training is not in stock", "x"],
+    ]) expect(only(form, material), `${form} / ${material}`).toBe(false)
+  })
   it("shows the form's labels and not its field names", () => {
     expect(plainWords("estimated_pricing differs from proposed_timeline")).toBe("price differs from timeline")
     expect(plainWords("What is the client's name?")).toBe("What is the client's name?")

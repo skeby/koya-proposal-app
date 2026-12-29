@@ -29,6 +29,15 @@ export function checkSections(
   })
 }
 
+/**
+ * True if what Claude calls a disagreement is only something one side leaves out, such as "the form does
+ * not mention the number of rooms". Both sides have to say something, and it has to differ. A side that
+ * says something is not included is different: that is part of the scope, so it stays.
+ */
+export const onlyMissing = (c: { form_says: string; material_says: string }) =>
+  [c.form_says, c.material_says].some((s) =>
+    /\b(?:(?:do|does|did|is|are|was|were)(?: not|n[’']t)|not) (?:\w+ )?(?:mention(?:ed|s)?|list(?:ed|s)?|stated?|specif(?:y|ied)|given|say|said)\b|\bno (?:[\w-]+ ){0,4}(?:given|mentioned|stated|listed|specified)\b|\bnot in the (?:form|recommended services|services|scope|material|notes)\b/i.test(s))
+
 /** The input check, if it was made on the inputs as they are now. */
 export const currentCheck = (p: Pick<Proposal, "input_check" | "inputs_hash">) =>
   p.input_check?.inputs_hash === p.inputs_hash ? p.input_check : null

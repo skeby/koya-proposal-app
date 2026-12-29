@@ -84,6 +84,21 @@ export function figuresIn(text: string): Figure[] {
   return found
 }
 
+/**
+ * "We will build three things:" above a list of exactly three is Claude counting its own list, not a
+ * claim. Only plain words such as "things" or "parts" count, and only if the number is right. A line
+ * like "three branches:" still has to be in the inputs.
+ */
+const LIST_AFTER = /^(.*:)[ \t]*\n\s*((?:(?:[-*•]|\d+[.)])[ \t].*(?:\n[ \t]*\n?|$))+)/gm
+function withoutListCounts(text: string): string {
+  return text.replace(LIST_AFTER, (whole, intro: string, list: string) => {
+    const items = list.split("\n").filter((l) => /^(?:[-*•]|\d+[.)])\s/.test(l)).length
+    const word = Object.keys(SMALL).find((w) => SMALL[w] === items)
+    const count = new RegExp(`\\b(?:${word ? `${word}|` : ""}${items})\\s+(?:(?:main|key|clear|simple|connected)\\s+)?(?:things|parts|pieces|items|steps|points|areas)\\b`, "i")
+    return intro.replace(count, "these") + whole.slice(intro.length)
+  })
+}
+
 const REASON = (f: Figure) =>
   f.kind === null ? "This number is not in the inputs." : f.kind === "%" ? "This percentage is not in the inputs."
     : f.money ? "This amount is not in the inputs." : "This length of time is not in the inputs."
@@ -101,7 +116,7 @@ export function findUnsupported(text: string, form: string[], notes: string[] = 
   const backs = (f: Figure) => (k: Figure) => k.value === f.value && (!f.kind || k.kind === f.kind)
   const warnings = new Map<string, string>()
   // List numbering at the start of a line is layout, not a claim. "24/7" has its own rule below.
-  const body = text.replace(/^\s*\d+[.)]\s+/gm, "")
+  const body = withoutListCounts(text).replace(/^\s*\d+[.)]\s+/gm, "")
 
   for (const f of figuresIn(body.replace(/\b24\s?\/\s?7\b/g, " "))) {
     if (inForm.some(backs(f))) continue

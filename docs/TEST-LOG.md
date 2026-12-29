@@ -218,12 +218,12 @@ On 29 December 2026 from 04:25 to 04:33, on commit d64fc41, with live Claude and
 
 Also checked: New proposal on the Clients page fills in the saved name, email and company. Signing out in one browser left the other one signed in. The server log holds only the drills.
 
-False alarms seen, not wrong text:
+False alarms seen, not wrong text. Both are fixed in Claude's instructions and in the code, so it does not depend on Claude alone:
 
-| What it said | Why it is wrong |
-| --- | --- |
-| "three things" is a number that is not in the inputs | Claude counted its own list of three |
-| The form and the material disagree about "client location and contact" | Only the PDF gives the number of rooms. A fact that is in one place only is not a disagreement |
+| What it said | Why it is wrong | Fix |
+| --- | --- | --- |
+| "three things" is a number that is not in the inputs | Claude counted its own list of three | A count of "things", "parts" or similar is accepted above a list of exactly that many. "Three branches" or a wrong count is still flagged |
+| The form and the material disagree about "client location and contact" | Only the PDF gives the number of rooms | A side that only leaves something out is not a disagreement. "Payments are not included" against "they want to take payments" still is |
 
 ## Known limits
 

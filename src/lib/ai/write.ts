@@ -1,6 +1,7 @@
 import "server-only"
 import { z } from "zod"
 import { cleanText, plainWords, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
+import { onlyMissing } from "@/lib/proposal/review"
 import type { InputCheck, Intake, Material, Sections } from "@/lib/types"
 import { askClaude, CHECKER, ClaudeError, forProposal, WRITER } from "./client"
 import { checkPrompt, draftPrompt, sectionPrompt } from "./prompts"
@@ -61,7 +62,7 @@ export async function checkInputs(who: Who, given: Given): Promise<Omit<InputChe
     questions: (c.enough_detail || c.questions.length ? c.questions : BASIC_QUESTIONS)
       .slice(0, 5).map((q) => ({ field: q.field, question: plainWords(tidy(q.question)).slice(0, 300) })),
     conflicts: given.materials.length
-      ? c.conflicts.slice(0, 5).map((x) => ({
+      ? c.conflicts.filter((x) => !onlyMissing(x)).slice(0, 5).map((x) => ({
           topic: plainWords(tidy(x.topic)).slice(0, 80), form_says: /\bnull\b/.test(x.form_says) ? "nothing" : plainWords(tidy(x.form_says)).slice(0, 200), material_says: tidy(x.material_says).slice(0, 200),
         }))
       : [],
