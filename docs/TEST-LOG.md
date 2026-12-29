@@ -124,6 +124,33 @@ On 28 December 2026 from 22:26 to 22:33: Kora Schools, Harbour Foods, Bluewave L
 
 Noticed on the way and fixed: "4 weeks after they give us access" would have been printed for the client as it stands, so the form now points out words like "they"; and the Request changes box now has the cursor in it when it opens.
 
+## The seven tests, on the live app
+
+On 29 December 2026 from 02:41 to 02:52, on commit 794c637, with live Claude and Resend.
+
+| Test | What was done | Result |
+| --- | --- | --- |
+| Normal generation | Lantern Books, typed in full by hand | All six sections in 7 seconds. Names, date, timeline and price match the form. No figure was flagged |
+| Missing information | Oakfield Events, without a timeline or price | Both sections say "To confirm". Sending for approval is refused: "Still to confirm: timeline, price" |
+| Supporting material | A PDF with facts that are not in the form: no internet most afternoons, 6,500 titles, busy in late August | None of them in the draft before the upload, all of them in the draft after it, each in the section it belongs to |
+| Section regeneration | Rewrote the Lantern Books timeline with an instruction | Only the timeline changed. The other five sections have the same checksum before and after |
+| Human approval | Opened an approved proposal in one tab, reopened it for editing in a second, then pressed Send in the first | "This proposal is not approved, so it was not sent." Recorded in Activity, nothing went out. The database gave the same answer when it was asked directly for three proposals that were never approved |
+| Delivery and logging | Lantern Books approved and sent to a Gmail inbox | In the inbox with the PDF, and confirmed as delivered after 8 seconds. The private link opens without signing in. Activity has all 11 steps with person and time |
+| Failure handling | Each of the four steps made to fail once | See below |
+
+| Step made to fail | What the person sees | Recovery |
+| --- | --- | --- |
+| Claude | "Claude could not be reached", at the top of the proposal. The old text and the typed instruction are still there | Regenerate worked |
+| PDF | "The PDF could not be created." The approval is kept and Send is off | Create the PDF again worked |
+| Email | "Resend refused the email, so nothing was sent." | Send again worked, and it was delivered |
+| Logging | "The email went out, but saving the record failed. The client will not get a second email." | Finish sending worked after a minute, with the same key. One email |
+
+Each failure also sent an alert email with the step, the reason and a link. All four arrived.
+
+Sign-out was checked as well: it goes to the sign-in page, and a link to a proposal then asks for sign-in first.
+
+Known gap: when saving the record fails, Activity has no entry for that failure, because writing the entry is what failed. The Email page, the alert email and the server log do show it.
+
 ## Sonnet or Haiku as the writer
 
 On 29 December 2026 at 02:20, the live app wrote three sample proposals with Sonnet 5.6, then the same three with Haiku 5.5. The prompt and the inputs were the same, apart from a full stop.

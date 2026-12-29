@@ -200,8 +200,8 @@ The seven rows match the evidence table on the Week 3 submission page.
 The form closes on Friday at 23:59, but the pod presentation is at 18:00, so the app has to be ready for the presentation.
 
 1. **Monday 28 December:** spec and design confirmed; app built, reviewed twice by a second agent and deployed; Week 2 retro at 18:00; first live run with Claude and Resend passed; review fixes, filling from notes and the dashboard built.
-2. **Tuesday 29 December:** those deployed; six sample notes run live.
-3. **Wednesday 30 December:** all seven tests live on the version to be presented, Sonnet and Haiku compared on three sample proposals; office hours at 18:30.
+2. **Tuesday 29 December:** those deployed; sample notes run live; Sonnet and Haiku compared on three sample proposals; all seven tests, four failure drills and sign-out passed live.
+3. **Wednesday 30 December:** seven tests again only if the app changes; evidence and one-pager started; office hours at 18:30.
 4. **Thursday 31 December:** evidence table and draft one-pager; office hours at 18:00. No more changes to the app after the evening.
 5. **Friday 1 January:** one-pager (a page and a half at most), video with one failure shown live and future improvements, reflection sheet, link check in a private window, then present at 18:00 and submit.
 
