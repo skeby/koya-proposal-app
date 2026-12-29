@@ -62,7 +62,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Dashboard | Everyone | The page people land on, put together from what the person may do. Who writes: what needs them now, what is waiting for approval. Who approves: decisions waiting. Who sees everything: open failures, and Claude cost in the last 24 hours against the limit. Everyone: what was sent in the last 30 days, and proposals by stage |
 | Proposals | Everyone | List with client, status, owner, last change and any failure, 20 to a page; what is waiting for this person comes first |
 | New proposal | Who writes | The 11 intake fields, with a date picker. Saved clients fills in the name, email and company. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the empty fields for the person to check, so a saved client is never replaced by a name misheard in a transcript |
-| Editor | The owner | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview |
+| Editor | The owner | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview. Send for approval names the people who can approve, and so does the page while it waits, because only admins can look that up on the Team page |
 | Review | Who approves | Read-only proposal beside what is needed to decide: points to check, whether this is a saved client, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required). For a new client, Approve needs one tick that names the address |
 | Send | The owner | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
 | Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. Who writes can start a proposal from a client. Who manages clients can add or remove one |
@@ -179,7 +179,8 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Text changes while the approver is reading | Proposal is locked in review; the salesperson withdraws it to edit | Must |
 | Two approvers act at once | First decision counts; the second sees what happened | Must |
 | The decision cannot be saved, for example because the database is down | The dialog says so and stays open with the comment and tick. The proposal stays in review, the reason is in Activity, an alert goes out, and the same button tries again | Must |
-| Approver never responds | List shows how long it has waited | Must |
+| Approver never responds | The list shows how long it has waited, and the proposal names who can approve it | Must |
+| Nobody else can approve | The app says so, before and after sending for approval, instead of naming nobody | Must |
 | Reminder email to the approver | Sent after a set number of hours | Later |
 
 ### Delivery and logging

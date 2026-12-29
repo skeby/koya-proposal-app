@@ -53,8 +53,20 @@ with sync_playwright() as pw:
     ticks = lambda label: [c.get_by_role("img", name="Yes").count() for c in admin.locator("table tr").filter(has_text=label).locator("td").all()[1:]]
     ok("and shows what the database allows", ticks("Approve other people") == [0, 1, 1, 1] and ticks("Write and send") == [1, 0, 1, 1] and ticks("Run failure drills") == [0, 0, 0, 1] and ticks("Delete other people") == [0, 0, 0, 1] and ticks("See the team") == [0, 0, 0, 1])
 
+    # who can approve, for people who cannot open the team page
+    who = "Femi Cole, Kemi Ojo or Ngozi Eze"; first = new(sales, company_name="Asks Ltd"); btn(sales, "Generate proposal").first.click(); sales.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"), timeout=30000); expect(btn(sales, "Send for approval")).to_be_visible(timeout=30000)
+    page = sales.request.get(f"{B}/proposals/{first}").text(); ok("a draft page is sent no name it does not show", "Tunde Bakare" in page and "Sam Obi" not in page and not re.search(r"(approver|manager|admin|other)@koya\.test", page))
+    btn(sales, "Send for approval").click(); d = dialog(sales); ok("the salesperson sees who can approve before sending", f"{who} can approve this exact version." in d.inner_text(), d.inner_text()[:160]); sales.wait_for_timeout(300); sales.screenshot(path=S + "72b-who-can-approve.png")
+    d.get_by_role("button", name="Send for approval").click(); toast(sales, "Sent for approval"); expect(sales.get_by_text(f"Waiting for {who}.")).to_be_visible(); ok("and who it is waiting for afterwards"); sales.wait_for_timeout(5000); sales.screenshot(path=S + "72c-waiting-for.png")
+    had = sql("select string_agg(quote_literal(key), ',') from roles where 'approve_proposals' = any(permissions)"); sql("update roles set permissions = array_remove(permissions, 'approve_proposals')")
+    sales.reload(); ok("when nobody else can approve, it says so instead of waiting in silence", sales.get_by_text("Nobody else can approve proposals at the moment.").count() == 1)
+    btn(sales, "Withdraw").click(); sales.wait_for_timeout(300)
+    if dialog(sales).count(): dialog(sales).get_by_role("button", name="Withdraw").click()
+    expect(btn(sales, "Send for approval")).to_be_visible(timeout=30000); btn(sales, "Send for approval").click(); ok("and before sending too", "Nobody else can approve proposals at the moment" in dialog(sales).inner_text()); btn(sales, "Cancel").click()
+    sql(f"update roles set permissions = array_append(permissions, 'approve_proposals') where key in ({had})")
+
     # someone who writes and approves
-    mine = new(manager, company_name="Manager Ltd"); submit(manager); theirs = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+kora@resend.dev"); submit(sales)
+    mine = new(manager, company_name="Manager Ltd"); submit(manager); expect(manager.get_by_text("Waiting for Kemi Ojo or Ngozi Eze.")).to_be_visible(); ok("nobody is named as the approver of their own proposal"); theirs = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+kora@resend.dev"); submit(sales)
     manager.goto(B + "/dashboard"); manager.wait_for_timeout(400); manager.screenshot(path=S + "73-dashboard-manager.png", full_page=True); box = lambda title: manager.locator("section").filter(has=manager.get_by_role("heading", name=title, exact=True))
     ok("a manager's dashboard separates what to decide from their own proposals", "Kora Schools" in box("Waiting for your decision").inner_text() and "Manager Ltd" not in box("Waiting for your decision").inner_text() and "Manager Ltd" in box("With the approver").inner_text() and "Kora Schools" not in box("With the approver").inner_text())
     ok("the sidebar counts only what they can act on", manager.get_by_label("1 waiting for you").count() == 1)

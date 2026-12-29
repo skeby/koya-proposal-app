@@ -12,13 +12,13 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pageUser } from "@/lib/auth"
-import { addressesInNotes, contentOf, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
+import { addressesInNotes, approversFor, contentOf, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
 import { otherAddresses, savedClient } from "@/lib/clients"
 import { onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
 import { checkSections, currentCheck, pointsToCheck } from "@/lib/proposal/review"
-import { runIsLive, runProblem } from "@/lib/proposal/status"
+import { anyOf, runIsLive, runProblem } from "@/lib/proposal/status"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   return { title: (await getProposal((await params).id)).company_name }
@@ -82,9 +82,11 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   }
 
   if (mine && proposal.status === "draft") {
+    // The page reaches the browser with everything passed to the editor, so it gets the names it shows and no others.
+    const writers = new Set([...Object.values(sections), ...versions].map((v) => v.author_id))
     return shell(
       <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} addresses={await addressesInNotes(proposal, materials)} me={me.id}
-        names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))}
+        names={Object.fromEntries(Object.values(names).filter((p) => writers.has(p.id)).map((p) => [p.id, p.full_name]))} approvers={await approversFor(proposal.owner_id)}
         feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by]?.full_name ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
     )
   }
@@ -105,10 +107,11 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   }
 
   const approver = last?.decision === "approved" ? names[last.decided_by]?.full_name : null
+  const approvers = proposal.status === "in_review" ? anyOf(await approversFor(proposal.owner_id)) : ""
   return shell(
     <div className="mx-auto max-w-3xl">
       <p className="text-muted-foreground mb-4 text-sm">
-        {proposal.status === "in_review" ? "Waiting for an approver. The text is locked until they decide."
+        {proposal.status === "in_review" ? (approvers ? `Waiting for ${approvers}. The text is locked until they decide.` : "Nobody else can approve proposals at the moment. Ask whoever runs the app. The text is locked until someone decides.")
           : proposal.status === "draft" ? "The salesperson is still working on this."
           : `Approved by ${approver ?? "an approver"}. This is the version the client gets.`}
         {proposal.status === "draft" && missingFields(proposal.intake).length > 0 && " Some details are still to confirm."}

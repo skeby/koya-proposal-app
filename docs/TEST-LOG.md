@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 29 December 2026: 157 database, text, notes, dashboard, PDF and file tests, 235 browser checks and 8 webhook checks, all passing.
+Results on the current version, 29 December 2026: 158 database, text, notes, dashboard, PDF and file tests, 241 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -312,6 +312,15 @@ The button in the navbar became a switch in the account menu: light, dark, or th
 Everyone could open the Team page, and the database gave every role everyone's email address and role. Hiding the page alone would have left that open to anyone signed in who asked the database directly. Now a permission, `see_team`, decides both, and only the Admin role has it. Without it there is no Team in the menu, the address leads to the Dashboard, and the database returns only the person's own account and role. Names still show on proposals and in Activity: the server reads those, and only the names.
 
 A new database test asks for accounts and roles as each role. With the old read rule put back on purpose, it failed, as it should. Four new browser checks cover the address and the names, and the check on the menu changed.
+
+## Who can approve, 29 December
+
+Two things were left over from the change above, found by checking the live app as the salesperson:
+
+- With the Team page gone, a salesperson could not find out who can approve. A waiting proposal said only "Waiting for an approver". The box that sends it for approval and the waiting page now name those people, never the author, and say so when there is nobody.
+- The draft page was sent the full name of everyone with an account, although it showed only those who had written a version. It now gets the names it shows and no others.
+
+One new code test and six new browser checks cover both. With the old list of names put back on purpose, the check on the page's data failed, as it should.
 
 ## Known limits
 

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 import { getMe } from "@/lib/auth"
 import { clientEmails } from "@/lib/notes/copy"
 import { PAGE_SIZE } from "@/lib/pages"
+import { can } from "@/lib/permissions"
 import { adminClient } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
 import { sectionText, type CurrentSections } from "@/lib/proposal/review"
@@ -30,6 +31,21 @@ export const people = cache(async (): Promise<Record<string, Pick<Profile, "id" 
 /** The address of the person who wrote a proposal. For the server's own use, never for a page. */
 export const ownerEmail = cache(async (owner: string): Promise<string> =>
   (must(await adminClient().from("profiles").select("email").eq("id", owner).maybeSingle()) as { email: string } | null)?.email ?? "")
+
+/**
+ * The names of the people who can approve what this person writes: everyone whose role allows it, except the
+ * person themselves. A salesperson cannot open the Team page, and has to know who to ask.
+ */
+export const approversFor = cache(async (owner: string): Promise<string[]> => {
+  if (!(await getMe())) return []
+  const db = adminClient()
+  const [everyone, roles] = await Promise.all([
+    db.from("profiles").select("id,full_name,role").order("full_name", { ascending: true }), db.from("roles").select("key,permissions"),
+  ])
+  const allowed = (must(roles) as Pick<Role, "key" | "permissions">[]).filter((r) => can(r, "approve_proposals")).map((r) => r.key)
+  return (must(everyone) as Pick<Profile, "id" | "full_name" | "role">[])
+    .filter((p) => p.id !== owner && p.role && allowed.includes(p.role)).map((p) => p.full_name)
+})
 
 /** Everyone, with their email and role. Without the permission, the database returns only your own account. */
 export async function getTeam(): Promise<Profile[]> {

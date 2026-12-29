@@ -31,7 +31,10 @@ type Props = {
   proposal: Proposal; sections: CurrentSections; versions: SectionVersion[]; materials: Material[]
   /** Addresses in the notes, if the one in the form is not among them. */
   addresses: string[]
+  /** Only of the people who wrote a version that is shown here. */
   names: Record<string, string>; me: string; feedback: { name: string; comment: string; at: string } | null
+  /** Who can approve it. */
+  approvers: string[]
 }
 
 /** Typed text, and the version it was typed on. If someone saves a newer one meanwhile, it is not overwritten without asking. */
@@ -39,7 +42,7 @@ type Edit = { text: string; base: number }
 
 const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored" }
 
-export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback }: Props) {
+export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback, approvers }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)
   const memory = sectionsKey(proposal.id)
   const [edits, setEdits] = useState<Partial<Record<SectionKey, Edit>>>(() => getKept(memory) ?? {})
@@ -84,7 +87,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
   useEffect(() => setNavbar(document.getElementById("page-action")), [])
   const current = currentCheck(proposal)
   // A new key when the text or the check changes: "I checked these points" must not carry over to other points.
-  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} />
+  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} approvers={approvers} />
 
   return (
     <Tabs value={view} onValueChange={setView}>

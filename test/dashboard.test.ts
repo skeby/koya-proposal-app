@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { otherAddresses, savedClient } from "@/lib/clients"
 import { byStage, openFailure, sentLately, stepFor } from "@/lib/dashboard"
 import { can, onProposal, type Permission } from "@/lib/permissions"
-import { waitingFor } from "@/lib/proposal/status"
+import { anyOf, waitingFor } from "@/lib/proposal/status"
 import type { Delivery, Me, Proposal } from "@/lib/types"
 
 const now = Date.parse("2026-12-28T12:00:00Z")
@@ -57,6 +57,13 @@ describe("what a person should do next", () => {
     // Someone who may no longer write proposals still cannot approve their old ones.
     expect(onProposal(person("tunde", "approve_proposals", "see_all_proposals"), p({}))).toEqual({ mine: false, decides: false })
     expect(can(seller, "manage_clients")).toBe(false)
+  })
+})
+
+describe("who can approve", () => {
+  it("names up to three people, then counts the rest", () => {
+    expect([[], ["Ngozi"], ["Ngozi", "Femi"], ["Ngozi", "Femi", "Kemi"], ["Ngozi", "Femi", "Kemi", "Sam"]].map(anyOf))
+      .toEqual(["", "Ngozi", "Ngozi or Femi", "Ngozi, Femi or Kemi", "Ngozi, Femi or 2 others"])
   })
 })
 

@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { FIELD_LABEL, type FieldKey } from "@/lib/proposal/fields"
+import { anyOf } from "@/lib/proposal/status"
 import type { Proposal } from "@/lib/types"
 
-export function SubmitDialog({ proposal, missing, points, unsaved }: {
-  proposal: Proposal; missing: FieldKey[]; points: string[]; unsaved: boolean
+export function SubmitDialog({ proposal, missing, points, unsaved, approvers }: {
+  proposal: Proposal; missing: FieldKey[]; points: string[]; unsaved: boolean; approvers: string[]
 }) {
   const { busy, error, run } = useAction()
   const [checked, setChecked] = useState(false)
@@ -26,7 +27,8 @@ export function SubmitDialog({ proposal, missing, points, unsaved }: {
         unsaved ? "You have unsaved changes. Save or discard them first."
           : inputs ? "You have changes in Inputs that are not saved. Save or discard them first."
           : missing.length ? <>Still to confirm: {missing.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")}. <Link className="text-foreground underline underline-offset-4" href={`/proposals/${proposal.id}/inputs#${missing[0]}`}>Fill these in</Link> first.</>
-          : "An approver reads this exact version. It is locked until they decide, but you can withdraw it."
+          : approvers.length ? `${anyOf(approvers)} can approve this exact version. It is locked until they decide, but you can withdraw it.`
+          : "Nobody else can approve proposals at the moment, so this one would have to wait. Ask whoever runs the app."
       }
       onConfirm={(close) => run(() => submitForApproval(proposal.id, proposal.revision, points.length), { success: "Sent for approval", then: close })}>
       {!blocked && points.length > 0 && (

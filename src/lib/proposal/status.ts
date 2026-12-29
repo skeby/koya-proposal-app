@@ -10,6 +10,12 @@ export const STATUS: Record<Status, { label: string; tone: "neutral" | "warning"
   delivery_failed: { label: "Delivery failed", tone: "error" },
 }
 
+/** "Ngozi Eze", "Ngozi Eze or Femi Cole", "Ngozi Eze, Femi Cole or 3 others". Empty when there is nobody. */
+export function anyOf(names: string[]): string {
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names
+  return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} or ${shown.at(-1)}`
+}
+
 /** What this person needs to act on. Shown first in the list and counted in the sidebar. */
 export function waitingFor(p: ProposalRow, me: Me): boolean {
   const { mine, decides } = onProposal(me, p)
