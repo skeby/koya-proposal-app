@@ -1,5 +1,5 @@
 """Browser checks for what the full review of 29 December found, on the local stand-ins. Run after a fresh start."""
-import json, re, subprocess, urllib.request
+import json, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright, expect
 B = "http://localhost:3000"; S = "/tmp/shots/"
 def state(**kw):
@@ -93,6 +93,28 @@ with sync_playwright() as pw:
     s.goto(B + "/proposals?show=failed"); ok("the list says why, in the same words as the dashboard", s.locator("table tr").filter(has_text="Unclear Ltd").get_by_text("The app stopped before it could save how the send ended.").count() == 1)
     sql(f"update proposals set status='approved' where id='{i}'; update deliveries set outcome=null, pdf_path=null, pdf_error='x' where proposal_id='{i}'"); s.goto(B + "/proposals?show=failed"); ok("a PDF that failed is listed as a failure, not as ready to send", s.locator("table tr").filter(has_text="Unclear Ltd").get_by_text("The PDF could not be created").count() == 1)
 
+    # deleting a proposal that was never sent
+    stored = lambda i: [f for f in json.load(urllib.request.urlopen("http://localhost:54402/files")) if i in f]
+    trash = lambda p: p.get_by_role("button", name="Delete this proposal")
+    i = new(company_name="Mistake Ltd"); s.set_input_files("input[type=file]", {"name": "brief.txt", "mimeType": "text/plain", "buffer": b"The front desk opens at seven and the Lekki clinic goes first in the pilot."}); toast(s, "Added"); generate(); had = len(stored(i))
+    s.locator("#section-pricing > button").click(); s.fill("#text-pricing", "Typed but never saved."); s.wait_for_timeout(200); s.screenshot(path=S + "90-delete-button.png")
+    trash(s).click(); s.wait_for_timeout(300); s.screenshot(path=S + "91-delete-confirm.png"); btn(s, "Cancel").click(); s.wait_for_timeout(200); kept = status(i) == "draft"
+    trash(s).click(); dialog(s).get_by_role("button", name="Delete").click(); toast(s, "Deleted the proposal for Mistake Ltd"); s.wait_for_url("**/proposals"); s.wait_for_timeout(500)
+    ok("a draft can be deleted after a confirmation, with its files", kept and had == 1 and status(i) == "" and stored(i) == [] and s.locator("table tr").filter(has_text="Mistake Ltd").count() == 0, f"{had} file before, {len(stored(i))} after")
+    asks = s.evaluate("() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented }"); ok("text that was typed there and not saved is forgotten", asks is False)
+    s.goto(f"{B}/proposals/{i}"); ok("its page is gone", s.get_by_text("Nothing to show here").count() == 1)
+    s.goto(B + "/activity"); s.wait_for_timeout(300); s.screenshot(path=S + "92-delete-log.png"); ok("Activity keeps its history, with the name", s.get_by_text("Deleted the proposal for Mistake Ltd. It was a draft and had never been sent").count() == 1 and s.get_by_text("Mistake Ltd (deleted)").count() >= 3)
+    i = new(company_name="Waiting Ltd"); generate(); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); expect(btn(a, "Approve")).to_be_visible(); ok("an approver cannot delete it", trash(a).count() == 0)
+    m.goto(f"{B}/proposals/{i}"); expect(btn(m, "Approve")).to_be_visible(); trash(m).click(); m.wait_for_timeout(300); m.screenshot(path=S + "93-delete-other.png"); whose = dialog(m).get_by_text("This is Tunde Bakare's proposal").count(); dialog(m).get_by_role("button", name="Delete").click(); toast(m, "Deleted the proposal for Waiting Ltd")
+    btn(a, "Approve").click(); dialog(a).get_by_role("checkbox").click(); dialog(a).get_by_role("button", name="Approve").click(); toast(a, "does not exist any more. It may have been deleted"); expect(a.get_by_text("Nothing to show here")).to_be_visible(); ok("an admin can delete someone else's, and the approver who had it open is told", whose == 1 and status(i) == "")
+    s.goto(B + "/activity"); ok("the salesperson sees who deleted it", s.locator("li").filter(has_text="Deleted the proposal for Waiting Ltd").get_by_text("Kemi Ojo").count() >= 1)
+    sent = sql("select id from proposals where status='sent' limit 1"); s.goto(f"{B}/proposals/{sent}"); s.wait_for_timeout(300); ok("a proposal that was sent has no delete button", trash(s).count() == 0)
+
+    # Arabic and Chinese, on the page and in the PDF
+    i = new(company_name="شركة النور", client_name="王小明"); generate(); s.locator("#section-introduction > button").click(); s.fill("#text-introduction", "شكرا لكم على وقتكم. نريد أن تصل كل الطلبات إلى المطبخ.\n\n- صفحة الطلب\n- تقرير يومي\n\n感谢您抽出时间与我们交谈。"); btn(s, "Save").click(); toast(s, "Introduction saved"); s.wait_for_timeout(500); s.screenshot(path=S + "94-arabic.png")
+    ok("Arabic and Chinese raise no warning", s.get_by_text("Left out of the PDF").count() == 0); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); press_approve(); toast(a, "Approved"); r = s.context.request.get(f"{B}/proposals/{i}/pdf"); open("/tmp/shots/arabic.pdf", "wb").write(r.body()); words = subprocess.run(["pdftotext", "/tmp/shots/arabic.pdf", "-"], capture_output=True, text=True).stdout
+    ok("the PDF prints both", "王小明" in words and "感谢您抽出时间与我们交谈" in words and "□" not in words and len(r.body()) < 100_000, f"{len(r.body())} bytes")
+
     # a sign-in link cannot lead to another site
     r = s.context.request.get(B + "/sign-in?next=/.//evil.example/login", max_redirects=0); ok("a sign-in link cannot lead to another site", r.headers.get("location", "").endswith("/dashboard") and "evil" not in r.headers.get("location", ""), r.headers.get("location"))
 
@@ -102,7 +124,7 @@ with sync_playwright() as pw:
     asked = json.dumps(state()["asked"][-2:]); ok("an address in the notes that differs from the form is pointed out to both people", shown and panel == 1); ok("Claude is not given the address in the form", "delivered@resend.dev" not in asked and "Address Ltd" in asked)
 
     # a name the PDF cannot print
-    i = new(company_name="Letters Ltd", client_name="王小明"); generate(); ok("the salesperson is told before approval what the PDF cannot print", s.get_by_text("Left out of the PDF").count() == 1); btn(s, "Send for approval").click(); ok("and it is one of the points to tick", dialog(s).get_by_text("The PDF cannot print “王小明”").count() == 1); btn(s, "Cancel").click(); s.goto(f"{B}/proposals/{i}/email"); s.wait_for_timeout(300); s.screenshot(path=S + "84-letters.png"); ok("the Email page names what the PDF cannot print", s.get_by_text("The PDF cannot print “王小明”").count() == 1)
+    i = new(company_name="Letters Ltd", client_name="김민수"); generate(); ok("the salesperson is told before approval what the PDF cannot print", s.get_by_text("Left out of the PDF").count() == 1); btn(s, "Send for approval").click(); ok("and it is one of the points to tick", dialog(s).get_by_text("The PDF cannot print “김민수”").count() == 1); btn(s, "Cancel").click(); s.goto(f"{B}/proposals/{i}/email"); s.wait_for_timeout(300); s.screenshot(path=S + "84-letters.png"); ok("the Email page names what the PDF cannot print", s.get_by_text("The PDF cannot print “김민수”").count() == 1)
 
     # half an emoji at the end of a name that is cut to length
     i = new(company_name="Emoji Ltd"); s.set_input_files("input[type=file]", {"name": "x" * 119 + "😀.txt", "mimeType": "text/plain", "buffer": b"The front desk opens at seven and the Lekki clinic goes first in the pilot."}); toast(s, "Added"); ok("a file name cut in the middle of an emoji is saved", sql(f"select count(*) from materials where proposal_id='{i}'") == "1")
@@ -132,4 +154,4 @@ with sync_playwright() as pw:
     s.get_by_role("button", name="Try again").click(); s.wait_for_timeout(1500); q.get_by_role("button", name="Try again").click(); q.wait_for_timeout(1500)
     ok("with the database down, people and clients see our own page, and Try again works once it is back", mine == 1 and theirs == 1 and rows() > 0 and q.get_by_text("Prepared for").count() == 1, f"{mine} {theirs} {rows()}"); del errors[known:]
     print("console errors:", json.dumps(sorted(set(errors)), indent=1))
-bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None
+bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); sys.exit(f"FAILED: {bad}" if bad else 0)

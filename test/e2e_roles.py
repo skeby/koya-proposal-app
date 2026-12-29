@@ -1,5 +1,5 @@
 """Clients, the team page and what each role can do, through the browser. Run on a fresh start."""
-import json, re, subprocess
+import json, re, subprocess, sys
 from playwright.sync_api import sync_playwright, expect
 B = "http://localhost:3000"; S = "/tmp/shots/"
 sql = lambda q: subprocess.run(["psql", "-h", "localhost", "-p", "54329", "-U", "postgres", "-d", "koya", "-Atc", q], capture_output=True, text=True, check=True).stdout.strip()
@@ -49,7 +49,7 @@ with sync_playwright() as pw:
     approver.goto(B + "/team"); approver.wait_for_timeout(300); approver.screenshot(path=S + "72-team.png", full_page=True); body = approver.inner_text("#content")
     ok("the team page names each person's role, and who has none", all(x in body for x in ["Tunde Bakare", "Salesperson", "Femi Cole", "Sales manager", "Kemi Ojo", "Ngozi Eze (you)", "No role, so no access"]))
     ticks = lambda label: [c.get_by_role("img", name="Yes").count() for c in approver.locator("table tr").filter(has_text=label).locator("td").all()[1:]]
-    ok("and shows what the database allows", ticks("Approve other people") == [0, 1, 1, 1] and ticks("Write and send") == [1, 0, 1, 1] and ticks("Run failure drills") == [0, 0, 0, 1])
+    ok("and shows what the database allows", ticks("Approve other people") == [0, 1, 1, 1] and ticks("Write and send") == [1, 0, 1, 1] and ticks("Run failure drills") == [0, 0, 0, 1] and ticks("Delete other people") == [0, 0, 0, 1])
 
     # someone who writes and approves
     mine = new(manager, company_name="Manager Ltd"); submit(manager); theirs = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+kora@resend.dev"); submit(sales)
@@ -84,4 +84,4 @@ with sync_playwright() as pw:
     admin.goto(B + "/clients"); admin.wait_for_timeout(300); ok("the list holds 20 a page", admin.locator("tbody tr").count() == 20 and admin.get_by_text("1 to 20 of 25").count() == 1); admin.goto(B + "/clients?page=9"); admin.wait_for_url(re.compile("/clients$")); ok("a page that does not exist goes to the first one")
     for p, path in ((admin, "clients"), (approver, "team"), (sales, "proposals/new"), (manager, "dashboard")): p.set_viewport_size({"width": 390, "height": 844}); p.goto(f"{B}/{path}"); p.wait_for_timeout(400); p.screenshot(path=S + f"m-roles-{path.replace('/', '-')}.png"); ok(f"/{path} fits a phone", fits(p))
     print("page errors:", json.dumps(sorted(set(errors)), indent=1))
-bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None
+bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); sys.exit(f"FAILED: {bad}" if bad else 0)

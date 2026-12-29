@@ -1,5 +1,5 @@
 """Browser checks for what the second review and the first live run found, on the local stand-ins. Run after a fresh start."""
-import json, re, subprocess, urllib.request
+import json, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright, expect
 B = "http://localhost:3000"; S = "/tmp/shots/"
 def state(**kw):
@@ -182,4 +182,4 @@ with sync_playwright() as pw:
     long = sql("select proposal_id from events where proposal_id is not null group by 1 order by count(*) desc limit 1"); n = count(f"proposal_id='{long}'"); a.goto(f"{B}/proposals/{long}/activity"); ok("a proposal's own Activity is paged the same way", rows(a) == min(20, n) and (n <= 20 or a.get_by_text(f"1 to 20 of {n}").count() == 1), str(n))
     a.set_viewport_size({"width": 390, "height": 844}); a.goto(B + "/activity?page=2"); a.wait_for_timeout(300); a.screenshot(path=S + "m-activity.png"); ok("Activity fits a phone", a.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0 and link(a, "Next").is_visible()); a.set_viewport_size({"width": 1440, "height": 900})
     print("page errors:", json.dumps(sorted(set(errors)), indent=1))
-bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None
+bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); sys.exit(f"FAILED: {bad}" if bad else 0)

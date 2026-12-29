@@ -216,4 +216,4 @@ with sync_playwright() as pw:
     s.goto(B + "/proposals"); s.wait_for_timeout(500); state(lookup="sent")
     ok("a bounce shows in the list and sends one alert", s.locator("table tr").filter(has_text="Bounce Ltd").get_by_text("Delivery failed").count() == 1 and alerts() == 1)
     print("console errors:", json.dumps(sorted(set(errors)), indent=1))
-bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None
+bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); sys.exit(f"FAILED: {bad}" if bad else 0)

@@ -133,6 +133,24 @@ export async function pasteMaterial(id: string, name: string, text: string): Pro
   })
 }
 
+/** Removes a proposal that was never sent, then its stored files. The page moves on by itself, so nothing is refreshed here. */
+export async function deleteProposal(id: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser()
+    const company = await rpc<string>("delete_proposal", { p_actor: me.id, p_id: id })
+    for (const bucket of ["materials", "proposal-pdfs"]) {
+      const store = adminClient().storage.from(bucket)
+      const { data, error } = await store.list(id)
+      const failed = error ?? (data?.length ? (await store.remove(data.map((f) => `${id}/${f.name}`))).error : null)
+      if (!failed) continue
+      await rpc("log_note", {
+        p_id: null, p_actor: me.id, p_type: "proposal.files_left", p_summary: `The proposal for ${company} was deleted, but its stored files could not be`,
+        p_detail: { step: "storage", raw: failed.message.slice(0, 500), company, path: `${bucket}/${id}` }, p_level: "error",
+      })
+    }
+  })
+}
+
 async function fileFrom(form: FormData) {
   const file = form.get("file")
   if (!(file instanceof File)) throw new AppError("Choose a file first.")

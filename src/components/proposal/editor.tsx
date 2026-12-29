@@ -160,7 +160,7 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
         <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like commands to an AI. Claude was told to ignore them. Check where the file came from.</p></div>
       )}
       {holes.length > 0 && (
-        <div><h3 className="text-warning font-medium">Left out of the PDF</h3><p>The PDF cannot print {holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{holes.length > 5 && " and more"}. The web page shows it. Write it in Latin letters if the PDF matters.</p></div>
+        <div><h3 className="text-warning font-medium">Left out of the PDF</h3><p>The PDF cannot print {holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{holes.length > 5 && " and more"}. The web page shows it. Write it in another way if the PDF matters.</p></div>
       )}
       {flagged.length > 0 && (
         <div><h3 className="text-warning font-medium">Check in the text</h3>

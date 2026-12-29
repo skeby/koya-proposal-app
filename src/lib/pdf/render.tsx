@@ -3,20 +3,25 @@ import path from "node:path"
 import { Document, Font, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer"
 import type { Block, DocSection, ProposalDoc, Run } from "@/lib/proposal/document"
 
-// Inter, because Geist and the built-in PDF fonts have no naira sign.
-const font = (file: string) => path.join(process.cwd(), "assets", "fonts", file)
-Font.register({
-  family: "Inter",
-  fonts: [{ src: font("Inter_400Regular.ttf") }, { src: font("Inter_600SemiBold.ttf"), fontWeight: 600 }],
-})
-Font.registerHyphenationCallback((word) => {
-  // Break only words too long for the line, such as a pasted web address.
+/**
+ * Each character is drawn with the first of these fonts that has it. Inter comes first, because Geist and the
+ * built-in PDF fonts have no naira sign. A PDF only carries the characters it uses, so it stays small.
+ */
+const FONTS = ["Inter", "IBMPlexSansArabic", "NotoSansSC"]
+const file = (name: string) => path.join(process.cwd(), "assets", "fonts", name)
+for (const family of FONTS) {
+  Font.register({ family, fonts: [{ src: file(`${family}_400Regular.ttf`) }, { src: file(`${family}_600SemiBold.ttf`), fontWeight: 600 }] })
+}
+Font.registerHyphenationCallback((word, split) => {
+  // Chinese and Japanese have no spaces, so the library decides where their lines may end.
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) return split(word)
+  // Break only words too long for the line, such as a pasted web address. Without a hyphen, which would look like part of the address.
   if (word.length <= 45) return [word]
-  return word.match(/.{1,40}/gu) ?? [word]
+  return (word.match(/.{1,40}/gu) ?? [word]).map((string) => ({ string, hyphen: null }))
 })
 
 const s = StyleSheet.create({
-  page: { fontFamily: "Inter", fontSize: 10.5, lineHeight: 1.55, color: "#171717", paddingVertical: 56, paddingHorizontal: 60 },
+  page: { fontFamily: FONTS, fontSize: 10.5, lineHeight: 1.55, color: "#171717", paddingVertical: 56, paddingHorizontal: 60 },
   title: { fontSize: 22, fontWeight: 600, lineHeight: 1.25, marginBottom: 16 },
   facts: { borderTop: "1pt solid #e5e5e5", borderBottom: "1pt solid #e5e5e5", paddingVertical: 10, marginBottom: 24, flexDirection: "row", gap: 24 },
   fact: { flexGrow: 1, flexBasis: 0 },
@@ -32,32 +37,44 @@ const s = StyleSheet.create({
   footer: { position: "absolute", top: 800, fontSize: 8, color: "#737373", lineHeight: 1.2 },
 })
 
-/** Set before anything is drawn. True for the characters the font can print. */
-let inFont: (code: number) => boolean = () => true
-async function loadFont() {
-  await Font.load({ fontFamily: "Inter", fontWeight: 400 })
-  const { data } = Font.getFont({ fontFamily: "Inter", fontWeight: 400 }) as unknown as { data: { hasGlyphForCodePoint: (code: number) => boolean } }
-  inFont = (code) => data.hasGlyphForCodePoint(code)
-}
+type Style = Record<string, string | number>
+type Glyphs = { data: { hasGlyphForCodePoint: (code: number) => boolean } }
+/** Whether any of the fonts has this character. They have to be loaded first. */
+const inFonts = (code: number) => FONTS.some((fontFamily) => (Font.getFont({ fontFamily, fontWeight: 400 }) as unknown as Glyphs).data.hasGlyphForCodePoint(code))
+const loadFonts = () => Promise.all(FONTS.map((fontFamily) => Font.load({ fontFamily, fontWeight: 400 })))
+
+/** Arabic vowel signs, which everyday writing leaves out. The library draws them beside their letter, so the PDF leaves them out too. */
+const VOWELS = /[\u064b-\u065f\u0670]/g
+
+/** A line that starts with Arabic or Hebrew runs from right to left. A name inside an English line needs nothing. */
+const side = (text: string) => (/^\P{L}*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(text) ? { direction: "rtl" as const } : {})
+const textOf = (runs: Run[]) => runs.map((r) => r.text).join("")
 
 /**
- * A character the font does not have would print as a different one, such as "C" for "元". Emoji are only
+ * A character no font has would print as a different one, such as "C" for "元". Emoji are only
  * decoration, so they go. Anything else becomes "□", so that a gap can be seen. The app warns about these before approval.
  */
 const plain = (text: string) =>
-  [...text.normalize("NFC")].map((c) => (/\s/.test(c) || inFont(c.codePointAt(0)!) ? c : /[\p{Extended_Pictographic}\p{Cf}\p{Mn}\p{Me}\p{Emoji_Modifier}\p{Regional_Indicator}]/u.test(c) ? "" : "□")).join("")
+  [...text.normalize("NFC").replace(VOWELS, "")].map((c) => (/\s/.test(c) || inFonts(c.codePointAt(0)!) ? c : /[\p{Extended_Pictographic}\p{Cf}\p{Mn}\p{Me}\p{Emoji_Modifier}\p{Regional_Indicator}]/u.test(c) ? "" : "□")).join("")
 
-const Runs = ({ runs }: { runs: Run[] }) => (
-  <>{runs.map((r, i) => <Text key={i} style={r.bold ? { fontWeight: 600 } : {}}>{plain(r.text)}</Text>)}</>
-)
+/** One paragraph or item. The library reads the direction from each piece, so each piece says it too. */
+function Runs({ runs, style }: { runs: Run[]; style: Style }) {
+  const from = side(textOf(runs))
+  return <Text style={{ ...style, ...from }}>{runs.map((r, i) => <Text key={i} style={{ ...from, ...(r.bold ? { fontWeight: 600 } : {}) }}>{plain(r.text)}</Text>)}</Text>
+}
 
 /** An item stays on one page, unless it is so long that it might not fit on one. */
 const isLong = (runs: Run[]) => runs.reduce((n, r) => n + r.text.length, 0) > 1500
 /** A price of a few lines stays in one box. A very long one has to be able to go on to the next page. */
 const isTall = (value: string) => value.split("\n").length > 15
-const Item = ({ runs }: { runs: Run[] }) => (
-  <View style={s.item} wrap={isLong(runs)}><Text style={s.bullet}>•</Text><Text style={{ flex: 1 }}><Runs runs={runs} /></Text></View>
-)
+function Item({ runs }: { runs: Run[] }) {
+  const right = "direction" in side(textOf(runs))
+  return (
+    <View style={{ ...s.item, ...(right ? { flexDirection: "row-reverse" } : {}) }} wrap={isLong(runs)}>
+      <Text style={{ ...s.bullet, ...(right ? { textAlign: "right" } : {}) }}>•</Text><Runs runs={runs} style={{ flex: 1 }} />
+    </View>
+  )
+}
 
 /** A heading stays on the same page as the start of what follows it, such as the price box. */
 function Section({ section }: { section: DocSection }) {
@@ -77,15 +94,15 @@ function Section({ section }: { section: DocSection }) {
 
 function PdfBlock({ block }: { block: Block }) {
   switch (block.type) {
-    case "heading": return <Text style={s.sub} minPresenceAhead={30}>{plain(block.text)}</Text>
-    case "paragraph": return <Text style={s.paragraph}><Runs runs={block.runs} /></Text>
+    case "heading": return <Text style={{ ...s.sub, ...side(block.text) }} minPresenceAhead={30}>{plain(block.text)}</Text>
+    case "paragraph": return <Runs runs={block.runs} style={s.paragraph} />
     case "list": return (
       <View style={{ marginBottom: 5 }}>
         {block.items.map((runs, i) => <Item key={i} runs={runs} />)}
       </View>
     )
     case "fact": return (
-      <View style={s.box} wrap={isTall(block.value)}><Text style={s.label}>{block.label}</Text><Text style={s.value}>{plain(block.value)}</Text></View>
+      <View style={s.box} wrap={isTall(block.value)}><Text style={s.label}>{block.label}</Text><Text style={{ ...s.value, ...side(block.value) }}>{plain(block.value)}</Text></View>
     )
     // An approved proposal has no gaps. If one ever got here, stop rather than print it.
     case "gap": throw new Error(`The approved proposal is missing: ${block.label}`)
@@ -93,7 +110,7 @@ function PdfBlock({ block }: { block: Block }) {
 }
 
 export async function renderPdf(doc: ProposalDoc): Promise<Buffer> {
-  await loadFont()
+  await loadFonts()
   return renderToBuffer(
     <Document title={doc.title} author="Koya Talent" language="en">
       <Page size="A4" style={s.page}>

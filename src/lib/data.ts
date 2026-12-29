@@ -77,10 +77,10 @@ export async function getApprovals(id: string): Promise<Approval[]> {
 }
 
 /** Every approved version's delivery, newest first. */
-export async function getDeliveries(id: string): Promise<Delivery[]> {
+export const getDeliveries = cache(async (id: string): Promise<Delivery[]> => {
   const db = await userClient()
   return must(await db.from("deliveries").select("*").eq("proposal_id", id).order("created_at", { ascending: false })) as Delivery[]
-}
+})
 
 export const getDelivery = async (id: string): Promise<Delivery | null> => (await getDeliveries(id))[0] ?? null
 

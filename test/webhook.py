@@ -1,5 +1,5 @@
 """Signs webhooks the way Resend does and posts them to the local app. Run after e2e.py."""
-import base64, hashlib, hmac, json, subprocess, time, urllib.error, urllib.request
+import sys, base64, hashlib, hmac, json, subprocess, time, urllib.error, urllib.request
 SECRET = base64.b64decode("bG9jYWxsb2NhbGxvY2FsbG9jYWw=")
 sql = lambda q: subprocess.run(["psql", "-h", "localhost", "-p", "54329", "-U", "postgres", "-d", "koya", "-Atc", q], capture_output=True, text=True, check=True).stdout.strip()
 RUN = str(int(time.time()))
@@ -25,3 +25,4 @@ checks.append(("a report about someone else's email is ignored", post("delivered
 row = sql(f"update deliveries set outcome='unknown', resend_id=null, delivered_at=null where id=(select id from deliveries where proposal_id='{pid}' order by created_at desc limit 1) returning id").split("\n")[0]; sql(f"update proposals set status='sending' where id='{pid}'")
 checks.append(("a send that was never recorded is settled by its report", post("delivered", "late" + RUN, "m5", tags={"send_key": key(row)}) == 200 and look().startswith("sent ")))
 for name, good in checks: print("PASS" if good else "FAIL", name)
+sys.exit(0 if all(good for _, good in checks) else "FAILED")

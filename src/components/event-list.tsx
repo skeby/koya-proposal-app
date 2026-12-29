@@ -21,6 +21,7 @@ export function EventList({ events, names, companies, empty = "Nothing has happe
             <div className="min-w-0 [overflow-wrap:anywhere]">
               <p className={error ? "text-destructive flex gap-2 font-medium" : ""}>{error && <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-label="Failure" />}{e.summary}</p>
               {companies && e.proposal_id && <Link className="text-muted-foreground hover:text-foreground underline underline-offset-4" href={`/proposals/${e.proposal_id}/activity`}>{companies[e.proposal_id] ?? "Proposal"}</Link>}
+              {companies && !e.proposal_id && text(e.detail.company) && <p className="text-muted-foreground">{text(e.detail.company)} (deleted)</p>}
               {comment && <p className="text-muted-foreground whitespace-pre-line">“{comment}”</p>}
               {fields && <p className="text-muted-foreground">{fields}</p>}
               {error && (step || raw) && <p className="text-muted-foreground mt-1 font-mono text-xs">{step && `step: ${step}`}{step && raw && ", "}{raw && `detail: ${raw}`}</p>}

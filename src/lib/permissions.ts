@@ -1,11 +1,12 @@
 import type { Me, Proposal } from "@/lib/types"
 
-/** Everything a role can allow. The same list is in 0006_roles.sql, which also says which role has what. */
+/** Everything a role can allow. The database has the same list, and the roles table says which role has what. */
 export const PERMISSIONS = [
   { key: "write_proposals", label: "Write and send their own proposals" },
   { key: "see_all_proposals", label: "See everyone's proposals and activity" },
   { key: "approve_proposals", label: "Approve other people's proposals" },
   { key: "manage_clients", label: "Add and remove clients" },
+  { key: "delete_proposals", label: "Delete other people's proposals that were never sent" },
   { key: "run_drills", label: "Run failure drills" },
 ] as const
 

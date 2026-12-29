@@ -86,7 +86,7 @@ export function SendPanel(p: Props) {
               {d.pdf_path ? <>PDF ready. <a href={`/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open it</a></> : d.pdf_error ? "The PDF could not be created. " : "The PDF is not ready. "}
               {(!d.pdf_path || d.outcome === "rejected") && <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy} onClick={() => run(() => retryPdf(p.id), { success: "PDF created" })}>{busy && <Spinner />}Create the PDF again</Button>}</>}
           </Check>
-          {p.holes.length > 0 && <Check ok={false}>The PDF cannot print {p.holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{p.holes.length > 5 && " and more"}, so the client would see gaps there. The web page shows them correctly. Write them in Latin letters if the PDF matters.</Check>}
+          {p.holes.length > 0 && <Check ok={false}>The PDF cannot print {p.holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{p.holes.length > 5 && " and more"}, so the client would see gaps there. The web page shows them correctly. Write them in another way if the PDF matters.</Check>}
           <Check ok={p.missing.length === 0}>{p.missing.length ? `The email is missing: ${p.missing.join(", ")}` : "Every detail in the email is filled in"}</Check>
         </ul>
       </section>

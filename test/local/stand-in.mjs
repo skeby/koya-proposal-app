@@ -63,6 +63,7 @@ http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/storage/v1/object/")) {
       const path = decodeURIComponent(url.pathname.slice("/storage/v1/object/".length))
       if (req.headers.apikey !== "local-secret") return reply(res, 403, { message: "forbidden" })
+      if (path.startsWith("list/")) { const folder = `${path.slice(5)}/${JSON.parse(body).prefix}/`; return reply(res, 200, [...files.keys()].filter((f) => f.startsWith(folder)).map((f) => ({ name: f.slice(folder.length) }))) }
       if (req.method === "DELETE") { for (const p of JSON.parse(body).prefixes ?? []) files.delete(`${path}/${p}`); return reply(res, 200, []) }
       if (req.method === "GET") return files.has(path) ? reply(res, 200, files.get(path), "application/octet-stream") : reply(res, 404, { message: "Object not found" })
       files.set(path, body)
@@ -169,6 +170,7 @@ function readNotes(text) {
 // ---------- Resend. Remembers send keys like the live one. ----------
 http.createServer(async (req, res) => {
   const body = await read(req)
+  if (req.url === "/files") return reply(res, 200, [...files.keys()])
   if (req.url === "/state") { if (req.method === "POST") Object.assign(state, JSON.parse(body)); return reply(res, 200, state) }
   const j = JSON.parse(body.length ? body : "{}")
   const asked = /^\/emails\/([\w-]+)$/.exec(req.url)

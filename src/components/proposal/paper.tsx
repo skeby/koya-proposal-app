@@ -7,13 +7,13 @@ const Runs = ({ runs }: { runs: Run[] }) => <>{runs.map((r, i) => (r.bold ? <str
 
 function DocBlock({ block }: { block: Block }) {
   switch (block.type) {
-    case "heading": return <h3 className="mt-5 mb-1.5 font-semibold">{block.text}</h3>
-    case "paragraph": return <p className="my-3 leading-relaxed"><Runs runs={block.runs} /></p>
-    case "list": return <ul className="my-3 list-disc space-y-1.5 pl-5 leading-relaxed">{block.items.map((r, i) => <li key={i}><Runs runs={r} /></li>)}</ul>
+    case "heading": return <h3 dir="auto" className="mt-5 mb-1.5 font-semibold">{block.text}</h3>
+    case "paragraph": return <p dir="auto" className="my-3 leading-relaxed"><Runs runs={block.runs} /></p>
+    case "list": return <ul className="my-3 list-disc space-y-1.5 leading-relaxed">{block.items.map((r, i) => <li key={i} dir="auto" className="ms-5"><Runs runs={r} /></li>)}</ul>
     case "fact": return (
       <div className="bg-muted my-3 rounded-lg px-4 py-3">
         <div className="text-muted-foreground text-xs">{block.label}</div>
-        <div className="font-semibold whitespace-pre-line">{block.value}</div>
+        <div dir="auto" className="font-semibold whitespace-pre-line">{block.value}</div>
       </div>
     )
     case "gap": return (
@@ -24,7 +24,7 @@ function DocBlock({ block }: { block: Block }) {
   }
 }
 
-/** The proposal as the client sees it. `active` marks the section being edited. */
+/** The proposal as the client sees it. `active` marks the section being edited. dir="auto" lets a paragraph in Arabic run from right to left. */
 export function Paper({ doc, active, className }: { doc: ProposalDoc; active?: SectionKey | null; className?: string }) {
   return (
     <article className={cn("paper text-[15px] [overflow-wrap:anywhere]", className)}>

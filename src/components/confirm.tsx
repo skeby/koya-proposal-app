@@ -9,11 +9,13 @@ import { Spinner } from "@/components/ui/spinner"
 import { useEffect, useState } from "react"
 
 /** A confirmation before something with consequences. Stays open until the action finishes. */
-export function Confirm({ trigger, title, description, action, busy, disabled, error, onConfirm, children }: {
+export function Confirm({ trigger, title, description, action, busy, disabled, error, danger, onConfirm, children }: {
   trigger: React.ReactNode; title: string; description: React.ReactNode; action: string
   busy: boolean; disabled?: boolean
   /** Why the last try failed. A toast alone goes away before some people have read it. */
   error?: string | null
+  /** For something that cannot be undone. */
+  danger?: boolean
   onConfirm: (close: () => void) => void; children?: React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -36,7 +38,7 @@ export function Confirm({ trigger, title, description, action, busy, disabled, e
         {children}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy || disabled} onClick={() => onConfirm(() => setOpen(false))}>{busy && <Spinner />}{action}</Button>
+          <Button variant={danger ? "destructive" : "default"} disabled={busy || disabled} onClick={() => onConfirm(() => setOpen(false))}>{busy && <Spinner />}{action}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

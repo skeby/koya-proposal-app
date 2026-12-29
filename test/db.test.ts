@@ -492,7 +492,7 @@ describe("rules that are easy to lose", () => {
     const add = () => call("add_material", sales, id, crypto.randomUUID(), "paste", "n", null, "text", null)
     for (let i = 0; i < 5; i++) await add()
     await refuses(add(), /up to 5 pieces/)
-    await db.query("insert into proposals(owner_id, intake) select $1, '{}' from generate_series(1,49)", [sales])
+    await db.query("insert into events(type, actor_id, summary) select 'proposal.created', $1, 'x' from generate_series(1,49)", [sales])
     await refuses(call("create_proposal", sales, intake), /50 new proposals/)
   })
   it("logs changes to the clients", async () => {
@@ -789,5 +789,74 @@ describe("clients and roles", () => {
     expect(await call("take_drill", "email")).toBe(false)
     await call("set_drill", admin, "approval", true)
     expect(await call("take_drill", "approval")).toBe(true)
+  })
+})
+
+describe("deleting a proposal", () => {
+  const left = async (id: string) => (await row(`select (select count(*) from proposals where id=$1)::int p, (select count(*) from section_versions where proposal_id=$1)::int s,
+    (select count(*) from materials where proposal_id=$1)::int m, (select count(*) from approvals where proposal_id=$1)::int a, (select count(*) from deliveries where proposal_id=$1)::int d`, id))
+  it("removes a draft with its text, and keeps the log and what Claude cost", async () => {
+    const id = await draft()
+    await call("add_material", sales, id, crypto.randomUUID(), "paste", "Notes", null, "private notes", null)
+    await call("log_ai_call", sales, id, "draft", "m", 1, 1, 0.02, true, null, 5)
+    const before = (await row("select count(*)::int n from events")).n
+    expect(await call("delete_proposal", sales, id)).toBe("Palmgrove")
+    expect(await left(id)).toEqual({ p: 0, s: 0, m: 0, a: 0, d: 0 })
+    expect((await row("select count(*)::int n from events where detail->>'company' = 'Palmgrove'")).n).toBe(before + 1)
+    expect((await row("select summary, actor_id from events where type='proposal.deleted'"))).toEqual({ summary: "Deleted the proposal for Palmgrove. It was a draft and had never been sent", actor_id: sales })
+    expect((await row("select count(*)::int n, sum(cost_usd)::float cost from ai_calls"))).toEqual({ n: 1, cost: 0.02 })
+    await refuses(call("delete_proposal", sales, id), /may have been deleted already/)
+  })
+  it("also works while it waits for approval, and once it is approved but not sent", async () => {
+    const waiting = await draft()
+    await submit(waiting)
+    await call("delete_proposal", sales, waiting)
+    await refuses(call("decide_proposal", boss, waiting, 1, "approved", "", true), /does not exist/)
+    const { id, delivery } = await approved()
+    await call("delete_proposal", sales, id)
+    await refuses(call("begin_send", sales, id, delivery), /does not exist/)
+    expect(await clients()).toHaveLength(1)
+  })
+  it("keeps every proposal that was sent, or that a send was started for", async () => {
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery)
+    await refuses(call("delete_proposal", sales, a.id), /kept as a record/)
+    await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
+    await refuses(call("delete_proposal", admin, a.id), /kept as a record/)
+    await call("reopen_proposal", sales, a.id)
+    await refuses(call("delete_proposal", sales, a.id), /kept as a record/)
+    expect((await left(a.id)).p).toBe(1)
+  })
+  it("waits while Claude is writing", async () => {
+    const id = await draft()
+    await call("begin_run", sales, id, "timeline")
+    await refuses(call("delete_proposal", sales, id), /Claude is writing/)
+  })
+  it("lets an admin delete someone else's, and nobody else", async () => {
+    const id = await draft()
+    for (const who of [other, boss, manager]) await refuses(call("delete_proposal", who, id), /cannot delete other people's proposals/)
+    await refuses(call("delete_proposal", stranger, id), /no role yet/)
+    await call("delete_proposal", admin, id)
+    // The person whose proposal it was can see that it is gone and who did it. Another salesperson cannot.
+    expect(await as(sales, "select actor_id from events where type='proposal.deleted'")).toEqual([{ actor_id: admin }])
+    expect(await as(other, "select 1 from events")).toEqual([])
+    expect(await as(boss, "select 1 from events where type='proposal.deleted'")).toHaveLength(1)
+  })
+  it("does not give back the daily limits", async () => {
+    await db.query("insert into events(type, actor_id, summary) select 'proposal.created', $1, 'x' from generate_series(1, 49)", [sales])
+    await call("delete_proposal", sales, await call("create_proposal", sales, intake))
+    await refuses(call("create_proposal", sales, intake), /50 new proposals/)
+  })
+  it("lets a send that is starting win over a delete at the same moment", async () => {
+    const a = await approved()
+    const pool = new pg.Pool({ connectionString: `${base}/koya_test`, max: 2 })
+    const [one, two] = [await pool.connect(), await pool.connect()]
+    await one.query("begin")
+    await one.query("select begin_send($1,$2,$3)", [sales, a.id, a.delivery])
+    const gone = two.query("select delete_proposal($1,$2)", [sales, a.id]).then(() => "deleted", (e: Error) => e.message)
+    await new Promise((ok) => setTimeout(ok, 200))
+    await one.query("commit")
+    expect(await gone).toMatch(/kept as a record/)
+    one.release(); two.release(); await pool.end()
   })
 })
