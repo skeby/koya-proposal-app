@@ -25,8 +25,7 @@ function readSections(raw: unknown, keys: readonly SectionKey[]): Sections {
 }
 
 export async function writeDraft(who: Who, given: Given): Promise<Sections> {
-  // Temporary, to compare the two models on the same three proposals. Taken out again in the next commit.
-  const raw = await askClaude({ ...draftPrompt(given), purpose: "draft", model: CHECKER, limit: { retries: 2, perTry: 85_000, total: 175_000 }, maxTokens: 12_000, record: forProposal(who, "draft", CHECKER) })
+  const raw = await askClaude({ ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000, record: forProposal(who, "draft", WRITER) })
   return readSections(raw, SECTION_KEYS)
 }
 
