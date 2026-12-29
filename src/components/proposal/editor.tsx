@@ -34,7 +34,7 @@ type Props = {
 /** Typed text, and the version it was typed on. If someone saves a newer one meanwhile, it is not overwritten without asking. */
 type Edit = { text: string; base: number }
 
-const SOURCE = { draft: "First draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored" }
+const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored" }
 
 export function Editor({ proposal, sections, versions, materials, names, me, feedback }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)

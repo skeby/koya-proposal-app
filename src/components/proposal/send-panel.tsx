@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils"
 type Props = {
   id: string; status: Status; mine: boolean; decides: boolean; managesClients: boolean; approvedBy: string | null
   delivery: Delivery | null; to: string; saved: boolean; missing: string[]; seen: string | null; link: string | null
+  /** Words the PDF cannot print, because its font has no such letters. */
+  holes: string[]
   /** Links from versions sent before this one. They keep working until someone turns them off. */
   earlier: { id: string; on: boolean; link: string; at: string }[]
 }
@@ -83,6 +85,7 @@ export function SendPanel(p: Props) {
               {d.pdf_path ? <>PDF ready. <a href={`/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open it</a></> : d.pdf_error ? "The PDF could not be created. " : "The PDF is not ready. "}
               {(!d.pdf_path || d.outcome === "rejected") && <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy} onClick={() => run(() => retryPdf(p.id), { success: "PDF created" })}>{busy && <Spinner />}Create the PDF again</Button>}</>}
           </Check>
+          {p.holes.length > 0 && <Check ok={false}>The PDF cannot print {p.holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{p.holes.length > 5 && " and more"}, so the client would see gaps there. The web page shows them correctly. Write them in Latin letters if the PDF matters.</Check>}
           <Check ok={p.missing.length === 0}>{p.missing.length ? `The email is missing: ${p.missing.join(", ")}` : "Every detail in the email is filled in"}</Check>
         </ul>
       </section>
@@ -132,7 +135,7 @@ export function SendPanel(p: Props) {
       {p.earlier.length > 0 && (
         <section aria-labelledby="earlier-links" className="grid gap-3 border-t pt-6">
           <h2 id="earlier-links" className="font-semibold">Links to earlier versions</h2>
-          <p className="text-muted-foreground text-sm">The client can still open these. Turn one off if it should no longer be read.</p>
+          <p className="text-muted-foreground text-sm">The client can still open these. Once a newer version is sent, each one says so. Turn one off if it should no longer be read.</p>
           <ul className="divide-y rounded-lg border text-sm">
             {p.earlier.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">

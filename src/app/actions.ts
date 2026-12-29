@@ -8,7 +8,7 @@ import { readNotes } from "@/lib/ai/notes"
 import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
 import { actionUser, getMe } from "@/lib/auth"
 import { getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getSections, sectionText } from "@/lib/data"
-import { alertFailure, createPdf, sendProposal } from "@/lib/delivery"
+import { alertFailure, createPdf, guarded, sendProposal } from "@/lib/delivery"
 import { askResend, type DeliveryCheck } from "@/lib/email/reports"
 import { AppError, messageFor, type Result } from "@/lib/errors"
 import { checkedText, MAX_FILE_BYTES, readFileText } from "@/lib/materials"
@@ -151,7 +151,13 @@ export async function uploadMaterial(id: string, form: FormData): Promise<Result
     await getProposal(id)
     const store = adminClient().storage.from("materials")
     const { error } = await store.upload(path, bytes, { contentType: "application/octet-stream" })
-    if (error) throw new AppError(`"${name}" was read, but saving it failed. Try again, or paste the text.`)
+    if (error) {
+      await rpc("log_note", {
+        p_id: id, p_actor: me.id, p_type: "material.failed", p_summary: `The file "${name}" could not be stored, so it was not added`,
+        p_detail: { step: "storage", raw: error.message.slice(0, 500) }, p_level: "error",
+      }).catch((e) => console.error("[log]", e))
+      throw new AppError(`"${name}" was read, but saving it failed. Try again, or paste the text.`)
+    }
     try {
       await rpc("add_material", {
         p_actor: me.id, p_id: id, p_material: material, p_kind: "file", p_name: name,
@@ -298,7 +304,8 @@ export async function submitForApproval(id: string, revision: number, checked: n
     const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
     const toCheck = countToCheck(checkSections(proposal.intake, materials, sections, proposal.inputs_hash), currentCheck(proposal))
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
-    await rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck })
+    await guarded(proposal, me.id, "Approval", "The proposal could not be sent for approval. Nothing was changed. Try again.", () =>
+      rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck }))
     refresh()
   })
 }
@@ -314,12 +321,15 @@ export async function withdrawProposal(id: string): Promise<Result> {
 export async function decideProposal(id: string, revision: number, decision: "approved" | "changes_requested", comment: string, saveClient = false): Promise<Result<string | null>> {
   return attempt(async () => {
     const me = await actionUser("approve_proposals")
-    await rpc("decide_proposal", {
-      p_actor: me.id, p_id: id, p_revision: revision, p_decision: z.enum(["approved", "changes_requested"]).parse(decision),
-      p_comment: cleanText(comment).slice(0, 2000), p_save_client: saveClient === true,
+    const kind = z.enum(["approved", "changes_requested"]).parse(decision)
+    await guarded(await getProposal(id), me.id, "Approval", "Your decision could not be saved. The page shows where the proposal stands now. If it is still in review, try again.", async () => {
+      if (await rpc<boolean>("take_drill", { p_step: "approval" })) throw new Error("failure drill")
+      await rpc("decide_proposal", {
+        p_actor: me.id, p_id: id, p_revision: revision, p_decision: kind, p_comment: cleanText(comment).slice(0, 2000), p_save_client: saveClient === true,
+      })
     })
     let problem: string | null = null
-    if (decision === "approved") problem = await makePdf(id, me.id)
+    if (kind === "approved") problem = await makePdf(id, me.id)
     refresh()
     return problem
   })
@@ -415,7 +425,7 @@ export async function removeClient(id: string): Promise<Result> {
 export async function setDrill(step: string, on: boolean): Promise<Result> {
   return attempt(async () => {
     const me = await actionUser("run_drills")
-    await rpc("set_drill", { p_actor: me.id, p_step: z.enum(["claude", "pdf", "email", "logging"]).parse(step), p_on: on })
+    await rpc("set_drill", { p_actor: me.id, p_step: z.enum(["claude", "approval", "pdf", "email", "logging"]).parse(step), p_on: on })
     refresh()
   })
 }

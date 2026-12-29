@@ -17,6 +17,7 @@ export function SignInForm({ next }: { next: string }) {
       <div className="grid gap-2"><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" autoComplete="username" required autoFocus /></div>
       <div className="grid gap-2"><Label htmlFor="password">Password</Label><Input id="password" name="password" type="password" autoComplete="current-password" required /></div>
       <Button type="submit" disabled={busy}>{busy && <Spinner />}Sign in</Button>
+      <p className="text-muted-foreground text-xs">Forgot your password? Ask whoever runs the app to set a new one.</p>
     </form>
   )
 }

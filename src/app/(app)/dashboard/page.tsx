@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { pageUser } from "@/lib/auth"
 import { byStage, sentLately, stepFor, type Step } from "@/lib/dashboard"
-import { getAllDeliveries, getDaySpend, getRequestedChanges, listProposals, people } from "@/lib/data"
+import { getAllDeliveries, getDaySpend, getRequestedChanges, listProposals, MOST_ROWS, people } from "@/lib/data"
 import { checkRecentEmails } from "@/lib/email/reports"
 import { can } from "@/lib/permissions"
 import { STATUS } from "@/lib/proposal/status"
@@ -107,7 +107,7 @@ export default async function DashboardPage() {
               </section>
             )}
           </div>
-          <section className="grid gap-4"><h2 className="font-semibold">{proposals.length === 200 ? "The latest 200 proposals" : proposals.length === 1 ? "1 proposal" : `All ${proposals.length} proposals`} by stage</h2>
+          <section className="grid gap-4"><h2 className="font-semibold">{proposals.length === MOST_ROWS ? `The latest ${MOST_ROWS} proposals` : proposals.length === 1 ? "1 proposal" : `All ${proposals.length} proposals`} by stage</h2>
             <ul className="grid gap-3 text-sm">
               {stages.map((s) => (
                 <li key={s.status} className="grid grid-cols-[7.5rem_minmax(0,1fr)_1.5rem] items-center gap-3">

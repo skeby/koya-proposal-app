@@ -13,9 +13,13 @@ export function adminClient() {
   return client
 }
 
+/** Postgres refuses NUL and half an emoji, which a text cut to length can end with. One bad character must not lose a save. */
+const storable = (args: Record<string, unknown>) =>
+  JSON.parse(JSON.stringify(args, (_, v) => (typeof v === "string" ? v.toWellFormed().replaceAll("\0", "") : v))) as Record<string, unknown>
+
 /** Calls one of the database functions. Messages raised as KOYA1 are written for people. */
 export async function rpc<T = void>(name: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await adminClient().rpc(name, args)
+  const { data, error } = await adminClient().rpc(name, storable(args))
   if (error) {
     if (error.code === "KOYA1") throw new AppError(error.message)
     throw new Error(`Database function ${name} failed: ${error.message}`)

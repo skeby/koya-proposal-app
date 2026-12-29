@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { renderClientEmail, emailFingerprint } from "@/lib/email/render"
 import { findUnsupported } from "@/lib/proposal/claims"
 import { buildDocument, missingFields, parseText } from "@/lib/proposal/document"
-import { EMPTY_INTAKE, intakeSchema, plainWords } from "@/lib/proposal/fields"
+import { cleanText, EMPTY_INTAKE, intakeSchema, plainWords } from "@/lib/proposal/fields"
 import { onlyMissing } from "@/lib/proposal/review"
 
 const flagged = (text: string, ...given: string[]) => findUnsupported(text, given).map((w) => w.text)
@@ -90,6 +90,15 @@ describe("the form", () => {
     const out = intakeSchema.parse({ ...ok, project_scope: "a\u0000b\r\nc" })
     expect(out.client_name).toBe("Amara")
     expect(out.project_scope).toBe("ab\nc")
+  })
+  it("refuses an address with something extra around it, before a proposal is written for it", () => {
+    const email = (client_email: string) => intakeSchema.safeParse({ ...EMPTY_INTAKE, client_name: "Ada", company_name: "Ada Ltd", client_email }).success
+    for (const bad of ["ada@example.com,", "ada@example.com.", "ada@example..com", "<ada@example.com>", "ada@example.com;bola@example.com", "ada,b@example.com", "ada@example", "ada@-example.com"]) expect(email(bad), bad).toBe(false)
+    for (const good of [" Ada@Example.com ", "o'neil+work@ex-ample.co.uk", "delivered+adire@resend.dev", "a_b.c-d@mail.example.ng"]) expect(email(good), good).toBe(true)
+  })
+  it("leaves out half an emoji, which the database cannot store", () => {
+    expect(cleanText("ready \ud83d now").isWellFormed()).toBe(true)
+    expect(cleanText("ready 😀 now")).toBe("ready 😀 now")
   })
   it("refuses a missing company, a bad email and very long text", () => {
     expect(intakeSchema.safeParse({ ...ok, company_name: "  " }).success).toBe(false)

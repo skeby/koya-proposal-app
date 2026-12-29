@@ -11,17 +11,48 @@ import type { Approval, Content, Delivery, Proposal } from "@/lib/types"
 
 export const clientLink = (token: string) => `${appUrl()}/p/${token}`
 
-/** Emails whoever runs the app, after the response has gone out. If that fails too, Activity says so. */
+/** When each step of each proposal last sent an alert. */
+const alerted = new Map<string, number>()
+
+/**
+ * Emails whoever runs the app, after the response has gone out. If that fails too, Activity says so.
+ * Someone pressing Retry again and again sends one alert in ten minutes, because alerts and client emails
+ * share Resend's daily limit. Every failure is still in Activity.
+ */
 export function alertFailure(proposal: Pick<Proposal, "id" | "company_name">, actor: string | null, step: string, message: string) {
+  const key = `${proposal.id} ${step}`, now = Date.now()
+  if (now - (alerted.get(key) ?? 0) < 10 * 60_000) return
+  alerted.set(key, now)
   after(async () => {
     const problem = await sendAlert({ company: proposal.company_name, step, message, link: `${appUrl()}/proposals/${proposal.id}` })
     if (problem) {
+      alerted.delete(key)
       await rpc("log_note", {
         p_id: proposal.id, p_actor: actor, p_type: "alert.failed", p_summary: "The alert email about this failure could not be sent",
         p_detail: { step: "alert", raw: problem.slice(0, 500) }, p_level: "error",
       }).catch((e) => console.error("[alert log]", e))
     }
   })
+}
+
+/**
+ * For the steps around approval and sending. A refusal, such as "already approved", is passed on as it is.
+ * Anything unexpected is logged with its reason, whoever runs the app is told, and the person can try again.
+ */
+export async function guarded<T>(proposal: Pick<Proposal, "id" | "company_name">, actor: string, name: "Approval" | "Email", failed: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    if (error instanceof AppError) throw error
+    const raw = error instanceof Error ? error.message : String(error)
+    console.error(`[${name.toLowerCase()}]`, raw)
+    await rpc("log_note", {
+      p_id: proposal.id, p_actor: actor, p_type: `${name.toLowerCase()}.error`, p_summary: failed,
+      p_detail: { step: name.toLowerCase(), raw: raw.slice(0, 500) }, p_level: "error",
+    }).catch((e) => console.error("[log]", e))
+    alertFailure(proposal, actor, name, failed)
+    throw new AppError(failed)
+  }
 }
 
 /** Draws the approved version as a PDF and stores it. Safe to repeat. */
@@ -39,7 +70,8 @@ export async function createPdf(proposal: Proposal, approval: Approval, delivery
   } catch (error) {
     const raw = error instanceof Error ? error.message : String(error)
     console.error("[pdf]", raw)
-    await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: null, p_error: raw })
+    // If this cannot be saved either, the Email page still says that the PDF is not ready.
+    await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: null, p_error: raw }).catch((e) => console.error("[pdf log]", e))
     const message = "The PDF could not be created, so the proposal cannot be sent yet. The approval is kept. Try the PDF again."
     alertFailure(proposal, actor, "PDF", message)
     return message
@@ -79,9 +111,8 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
     }
   }
 
-  const start = await rpc<{ ok: boolean; message?: string; key?: string }>("begin_send", {
-    p_actor: actor, p_id: proposalId, p_delivery: deliveryId, p_force: force,
-  })
+  const start = await guarded(proposal, actor, "Email", "The send could not be started, so nothing went out. Try again.", () =>
+    rpc<{ ok: boolean; message?: string; key?: string }>("begin_send", { p_actor: actor, p_id: proposalId, p_delivery: deliveryId, p_force: force }))
   if (!start.ok || !email || !delivery?.pdf_path) throw new AppError(start.message ?? "This proposal cannot be sent yet.")
 
   const finish = (outcome: string, id: string | null, message: string | null, raw: string | null) =>
@@ -93,7 +124,7 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
     throw new AppError(message)
   }
 
-  const file = await adminClient().storage.from("proposal-pdfs").download(delivery.pdf_path)
+  const file = await adminClient().storage.from("proposal-pdfs").download(delivery.pdf_path).catch((error: Error) => ({ data: null, error }))
   if (file.error || !file.data) {
     return failed("rejected", "The saved PDF could not be opened, so nothing was sent. Create the PDF again, then retry.", file.error?.message ?? "no file")
   }

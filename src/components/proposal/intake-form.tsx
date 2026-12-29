@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import type { Result } from "@/lib/errors"
-import { FIELDS, intakeSchema, isBlank, type FieldKey } from "@/lib/proposal/fields"
+import { EMAIL, FIELDS, intakeSchema, isBlank, type FieldKey } from "@/lib/proposal/fields"
 import { savedClient } from "@/lib/clients"
 import type { Client, Intake } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -79,7 +79,7 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
       : { success: "Inputs saved", then: () => intake.saved(parsed.data) })
   }
 
-  const complete = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(values.client_email.trim()) && !isBlank(values.company_name)
+  const complete = EMAIL.test(values.client_email.trim()) && !isBlank(values.company_name)
   const saved = complete && Boolean(savedClient(clients, values))
   const future = values.date_of_call > today
 

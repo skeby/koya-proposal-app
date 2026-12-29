@@ -1,12 +1,12 @@
 import { can, onProposal } from "@/lib/permissions"
 import { runProblem, STATUS } from "@/lib/proposal/status"
-import type { Delivery, Me, Proposal, Status } from "@/lib/types"
+import type { Delivery, Me, ProposalRow, Status } from "@/lib/types"
 
 /** One thing a person can act on, with the page that solves it. */
 export type Step = { id: string; company: string; own: boolean; kind: "decide" | "send" | "change" | "fix"; text: string; at: string; action: string; href: string }
 
 /** What failed on this proposal and has not been fixed. Null if nothing has. */
-export function openFailure(p: Proposal, d: Delivery | undefined, now = Date.now()): { text: string; action: string; page: string } | null {
+export function openFailure(p: ProposalRow, d: Delivery | undefined, now = Date.now()): { text: string; action: string; page: string } | null {
   const run = runProblem(p)
   if (run) return { text: run, action: "See what happened", page: "" }
   if (p.status === "delivery_failed") return { text: d?.outcome === "bounced" ? "The client did not get the email." : d?.error ?? "The email was not sent.", action: "See what happened", page: "/email" }
@@ -17,7 +17,7 @@ export function openFailure(p: Proposal, d: Delivery | undefined, now = Date.now
 }
 
 /** What this person should do about one proposal, if anything. */
-export function stepFor(p: Proposal, me: Me, d: Delivery | undefined, about: { comment?: string; owner?: string }, now = Date.now()): Step | null {
+export function stepFor(p: ProposalRow, me: Me, d: Delivery | undefined, about: { comment?: string; owner?: string }, now = Date.now()): Step | null {
   const { mine, decides } = onProposal(me, p)
   const base = { id: p.id, company: p.company_name, own: mine }
   const failure = openFailure(p, d, now)
@@ -39,7 +39,7 @@ export function sentLately(deliveries: Delivery[], now = Date.now()): { sent: nu
   return { sent: ids(lately), delivered: ids(lately.filter((d) => d.delivered_at)) }
 }
 
-export const byStage = (proposals: Proposal[]) =>
+export const byStage = (proposals: ProposalRow[]) =>
   (Object.keys(STATUS) as Status[]).map((status) => ({ status, count: proposals.filter((p) => p.status === status).length }))
     // Sending lasts seconds, so it is only listed when something is stuck there.
     .filter((s) => s.count || s.status !== "sending")

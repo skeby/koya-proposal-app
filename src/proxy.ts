@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { cookieOptions } from "@/lib/supabase/cookies"
 
 /** Keeps the session fresh and sends signed-out visitors to sign in. Pages and actions check again. */
 export async function proxy(request: NextRequest) {
@@ -9,6 +10,7 @@ export async function proxy(request: NextRequest) {
   if (!url || !key) return response
 
   const supabase = createServerClient(url, key, {
+    cookieOptions,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list) => {

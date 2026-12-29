@@ -2,13 +2,15 @@
 
 import { FileTextIcon } from "lucide-react"
 import Link from "next/link"
-import { useState } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
+import { Pager } from "@/components/pager"
 import { StatusBadge } from "@/components/status-badge"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PAGE_SIZE, pageNumber } from "@/lib/pages"
 import type { Status } from "@/lib/types"
 
 export type Row = {
@@ -37,8 +39,13 @@ function Note({ row }: { row: Row }) {
 
 /** `everyone`: the list holds other people's proposals too, so it says whose each one is. */
 export function ProposalList({ rows, writes, everyone }: { rows: Row[]; writes: boolean; everyone: boolean }) {
-  const [filter, setFilter] = useState("all")
-  const shown = rows.filter(FILTERS.find((f) => f.key === filter)!.match)
+  // The filter and the page are in the address, so Back returns to the same place. Every row is already here, so changing them is instant.
+  const query = useSearchParams(), path = usePathname()
+  const chosen = FILTERS.find((f) => f.key === query.get("show")) ?? FILTERS[0]
+  const matching = rows.filter(chosen.match)
+  const page = Math.min(pageNumber(query.get("page") ?? undefined), Math.max(1, Math.ceil(matching.length / PAGE_SIZE)))
+  const shown = matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const setFilter = (key: string) => window.history.pushState(null, "", key === "all" ? path : `${path}?show=${key}`)
 
   if (rows.length === 0) {
     return (
@@ -57,7 +64,7 @@ export function ProposalList({ rows, writes, everyone }: { rows: Row[]; writes: 
   return (
     <div className="grid gap-4">
       <div className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:px-0">
-        <Tabs value={filter} onValueChange={setFilter}>
+        <Tabs value={chosen.key} onValueChange={setFilter}>
           <TabsList>
             {FILTERS.map((f) => {
               const count = rows.filter(f.match).length
@@ -106,6 +113,7 @@ export function ProposalList({ rows, writes, everyone }: { rows: Row[]; writes: 
               </li>
             ))}
           </ul>
+          <Pager page={page} total={matching.length} path={path} keep={chosen.key === "all" ? {} : { show: chosen.key }} />
         </>
       )}
     </div>

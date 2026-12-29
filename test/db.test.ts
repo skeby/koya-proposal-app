@@ -567,6 +567,26 @@ describe("filling the form from notes", () => {
 })
 
 describe("the client link", () => {
+  it("says when a newer version has been sent, and not before", async () => {
+    await allow()
+    const first = await approved()
+    const token = (await row("select token from deliveries where id=$1", first.delivery)).token
+    const send = async (delivery: string, result: string) => {
+      expect((await call("begin_send", sales, first.id, delivery, false)).ok).toBe(true)
+      await call("finish_send", sales, delivery, result, `r-${delivery}`, null, null)
+    }
+    await send(first.delivery, "sent")
+    expect((await call("client_page", token)).newer).toBe(false)
+    await call("reopen_proposal", sales, first.id)
+    await submit(first.id)
+    const second = await decide(first.id)
+    await call("set_pdf", second, boss, "y.pdf", null)
+    expect((await call("client_page", token)).newer).toBe(false)
+    await send(second, "sent")
+    expect((await call("client_page", token)).newer).toBe(true)
+    const latest = (await row("select token from deliveries where id=$1", second)).token
+    expect((await call("client_page", latest)).newer).toBe(false)
+  })
   it("works only after a send, only while it is on, and keeps showing the approved version", async () => {
     await allow()
     const a = await approved()
@@ -677,5 +697,7 @@ describe("clients and roles", () => {
     await call("set_drill", admin, "email", true)
     expect(await call("take_drill", "email")).toBe(true)
     expect(await call("take_drill", "email")).toBe(false)
+    await call("set_drill", admin, "approval", true)
+    expect(await call("take_drill", "approval")).toBe(true)
   })
 })

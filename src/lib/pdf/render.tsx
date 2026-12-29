@@ -32,8 +32,8 @@ const s = StyleSheet.create({
   footer: { position: "absolute", top: 800, fontSize: 8, color: "#737373", lineHeight: 1.2 },
 })
 
-/** The font has no emoji, and a missing character would print as a wrong one. */
-const plain = (text: string) => text.normalize("NFC").replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu, "")
+/** The font has no emoji, and a missing character would print as a wrong one. It does have ©, ® and ™. */
+const plain = (text: string) => text.normalize("NFC").replace(/(?![©®™])[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu, "")
 
 const Runs = ({ runs }: { runs: Run[] }) => (
   <>{runs.map((r, i) => <Text key={i} style={r.bold ? { fontWeight: 600 } : {}}>{plain(r.text)}</Text>)}</>

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation"
 import { PAGE_SIZE } from "@/lib/pages"
 import { userClient } from "@/lib/supabase/server"
 import type { CurrentSections } from "@/lib/proposal/review"
-import type { Approval, Client, Content, Delivery, Event, Material, Profile, Proposal, Role, SectionVersion, Sections } from "@/lib/types"
+import type { Approval, Client, Content, Delivery, Event, Material, Profile, Proposal, ProposalRow, Role, SectionVersion, Sections } from "@/lib/types"
 
 type Reply<T> = { data: T | null; error: { message: string } | null }
 function must<T>({ data, error }: Reply<T>): T {
@@ -30,9 +30,14 @@ export const getProposal = cache(async (id: string): Promise<Proposal> => {
   return row as Proposal
 })
 
-export const listProposals = cache(async (): Promise<Proposal[]> => {
+const ROW = "id,owner_id,status,company_name,client_name,client_email,revision,run_id,run_kind,run_started_at,last_error,submitted_at,returned_at,created_at,updated_at"
+/** The most rows Supabase returns at once. */
+export const MOST_ROWS = 1000
+
+/** Every proposal this person can see, last changed first, without the long texts. */
+export const listProposals = cache(async (): Promise<ProposalRow[]> => {
   const db = await userClient()
-  return must(await db.from("proposals").select("*").order("updated_at", { ascending: false }).limit(200)) as Proposal[]
+  return must(await db.from("proposals").select(ROW).order("updated_at", { ascending: false }).limit(MOST_ROWS)) as ProposalRow[]
 })
 
 export async function getMaterials(id: string): Promise<Material[]> {
@@ -76,8 +81,9 @@ export async function getAllDeliveries(): Promise<Delivery[]> {
 export async function getRequestedChanges(): Promise<Record<string, string>> {
   const db = await userClient()
   const rows = must(await db.from("approvals").select("proposal_id,comment").eq("decision", "changes_requested")
-    .order("decided_at", { ascending: true }).limit(500)) as { proposal_id: string; comment: string | null }[]
-  return Object.fromEntries(rows.map((r) => [r.proposal_id, r.comment ?? ""]))
+    .order("decided_at", { ascending: false }).limit(1000)) as { proposal_id: string; comment: string | null }[]
+  // Newest first from the database, so that the limit drops the oldest. The last one written wins below.
+  return Object.fromEntries(rows.reverse().map((r) => [r.proposal_id, r.comment ?? ""]))
 }
 
 /** Claude calls in the last 24 hours, the same window the daily limit uses. */

@@ -43,9 +43,9 @@ export const SECTION_NEEDS: Partial<Record<SectionKey, FieldKey[]>> = {
   pricing: ["estimated_pricing"],
 }
 
-/** Postgres cannot store the NUL character, and pasted text sometimes carries it. */
+/** Postgres cannot store the NUL character or half an emoji, and text from files sometimes carries them. */
 export const cleanText = (s: string) =>
-  s.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim()
+  s.toWellFormed().replace(/\u0000/g, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim()
 
 const text = (max: number, label: string) =>
   z.string().transform(cleanText).pipe(z.string().max(max, `${label} can be up to ${max.toLocaleString("en")} characters.`))
@@ -58,11 +58,14 @@ const byKey = Object.fromEntries(FIELDS.map((f) => [f.key, f])) as Record<FieldK
 const line = (k: FieldKey) => oneLine(byKey[k].max, byKey[k].label)
 const area = (k: FieldKey) => text(byKey[k].max, byKey[k].label)
 
+/** One whole address and nothing around it: no comma from a list, no "<...>", no full stop at the end. */
+export const EMAIL = /^[^\s@<>()[\]\\,;:"]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}\p{N}-]*[\p{L}]$/u
+
 /** Client name, email and company are required to save. Everything else can wait. */
 export const intakeSchema = z.object({
   client_name: line("client_name").pipe(z.string().min(1, "Enter the client's name.")),
   client_email: line("client_email").pipe(
-    z.string().min(1, "Enter the client's email.").regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, "Enter a full email address, such as ada@example.com.")
+    z.string().min(1, "Enter the client's email.").regex(EMAIL, "Enter a full email address, such as ada@example.com.")
   ),
   company_name: line("company_name").pipe(z.string().min(1, "Enter the company name.")),
   date_of_call: line("date_of_call").pipe(z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Choose a date.")),

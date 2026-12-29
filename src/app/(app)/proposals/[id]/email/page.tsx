@@ -8,6 +8,7 @@ import { contentOf, getApprovals, getClients, getDeliveries, getProposal, getSec
 import { savedClient } from "@/lib/clients"
 import { buildClientEmail, clientLink } from "@/lib/delivery"
 import { emailFingerprint } from "@/lib/email/render"
+import { cannotPrint } from "@/lib/pdf/letters"
 import { can, onProposal } from "@/lib/permissions"
 
 export const metadata: Metadata = { title: "Email" }
@@ -22,7 +23,8 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
   const approval = live ? approvals.find((a) => a.id === delivery?.approval_id) : undefined
 
   // Once approved, the preview is built from the approved copy, the same one Send uses.
-  const email = await buildClientEmail(proposal, approval?.content ?? contentOf(proposal, sections), approval ? delivery!.token : null)
+  const content = approval?.content ?? contentOf(proposal, sections)
+  const email = await buildClientEmail(proposal, content, approval ? delivery!.token : null)
   return (
     <ProposalShell proposal={proposal} tab="email"
       actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="email" />}>
@@ -30,7 +32,7 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
         <EmailPreview email={email} note={approval ? "This is the exact email. The wording comes from the template and cannot be changed here."
           : "This is how the email looks with the current inputs. The private link is created on approval."} />
         <SendPanel id={id} status={proposal.status} mine={mine} decides={decides} managesClients={can(me, "manage_clients")} approvedBy={approval ? names[approval.decided_by]?.full_name ?? null : null}
-          delivery={approval ? delivery : null} to={email.to} saved={Boolean(savedClient(clients, proposal))} missing={email.missing}
+          delivery={approval ? delivery : null} to={email.to} saved={Boolean(savedClient(clients, proposal))} missing={email.missing} holes={cannotPrint(content)}
           seen={approval ? emailFingerprint(email, delivery!.pdf_path) : null} link={approval ? clientLink(delivery!.token) : null}
           earlier={deliveries.filter((d) => d.first_attempt_at && !(approval && d.id === delivery?.id)).map((d) => ({ id: d.id, on: d.link_enabled, link: clientLink(d.token), at: d.sent_at ?? d.first_attempt_at! }))} />
       </div>

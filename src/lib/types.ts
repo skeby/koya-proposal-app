@@ -48,6 +48,9 @@ export type Proposal = {
   updated_at: string
 }
 
+/** A proposal in a list, without the long texts. The sidebar reads this on every page. */
+export type ProposalRow = Omit<Proposal, "intake" | "input_check" | "inputs_hash">
+
 export type Material = {
   id: string
   kind: "paste" | "file"
