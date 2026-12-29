@@ -225,6 +225,8 @@ False alarms seen, not wrong text. Both are fixed in Claude's instructions and i
 | "three things" is a number that is not in the inputs | Claude counted its own list of three | A count of "things", "parts" or similar is accepted above a list of exactly that many. "Three branches" or a wrong count is still flagged |
 | The form and the material disagree about "client location and contact" | Only the PDF gives the number of rooms | A side that only leaves something out is not a disagreement. "Payments are not included" against "they want to take payments" still is |
 
+Checked on the live app at 04:45 with a new sample, Hibiscus Court Hotel (draft, nothing sent). Site notes with seven facts the form does not have gave no disagreement; the useful ones came back as questions. A client email with ₦1,100,000 against ₦1,400,000 in the form gave one disagreement, the price. Claude now writes "We will build:" without a count, so the counting rule in the code is covered by the code tests only.
+
 ## Known limits
 
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
