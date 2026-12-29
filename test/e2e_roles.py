@@ -41,6 +41,10 @@ with sync_playwright() as pw:
     drill(admin).click(); admin.locator("#claude").click(); expect(admin.locator("#claude")).to_be_checked(); admin.keyboard.press("Escape"); admin.wait_for_timeout(300); ok("the button says when a drill is on", admin.get_by_role("button", name="Failure drill: 1 on").count() == 1); admin.screenshot(path=S + "71-drill-on.png")
     drill(admin).click(); admin.locator("#claude").click(); expect(admin.locator("#claude")).not_to_be_checked(); admin.keyboard.press("Escape")
 
+    # accounts are shared, so signing out must end one session and not everyone's
+    twin = person("sales"); btn(twin, "Account menu").click(); twin.get_by_role("menuitem", name="Sign out").click(); twin.wait_for_url("**/sign-in"); twin.goto(B + "/proposals"); out = "/sign-in" in twin.url
+    sales.goto(B + "/proposals"); ok("signing out does not sign out someone else on the same account", out and "/sign-in" not in sales.url)
+
     # the team page
     approver.goto(B + "/team"); approver.wait_for_timeout(300); approver.screenshot(path=S + "72-team.png", full_page=True); body = approver.inner_text("#content")
     ok("the team page names each person's role, and who has none", all(x in body for x in ["Tunde Bakare", "Salesperson", "Femi Cole", "Sales manager", "Kemi Ojo", "Ngozi Eze (you)", "No role, so no access"]))

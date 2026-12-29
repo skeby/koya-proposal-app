@@ -196,6 +196,12 @@ Tests that failed first:
 | "The notes are open beside the proposal" failed | The app was right. The test looked before the page had finished loading; it now waits |
 | "The salesperson's total counts only what they may see" failed | The test relied on an entry from the old Settings page. It now adds a client by hand, which only people who see everything are shown |
 
+## Found while preparing the live tests, 29 December
+
+| What we noticed | Fix |
+| --- | --- |
+| Signing out ended every session of that account. People who test the app share one salesperson account, so one person signing out would have signed out the others | Signing out ends only that session. The local test failed before the fix and passes now |
+
 ## Known limits
 
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.

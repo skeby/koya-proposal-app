@@ -17,6 +17,8 @@ const read = (req) => new Promise((ok) => { const c = []; req.on("data", (d) => 
 const reply = (res, status, body, type = "application/json") => { res.writeHead(status, { "Content-Type": type }); res.end(type === "application/json" ? JSON.stringify(body) : body) }
 const claimsOf = (req) => { const t = (req.headers.authorization ?? "").replace("Bearer ", ""); try { return JSON.parse(Buffer.from(t.split(".")[1], "base64url")) } catch { return null } }
 const files = new Map()
+/** Open sessions, by id. Signing out ends one of them, or all of that person's if the app asks for that. */
+const sessions = new Map()
 const quote = (s) => `"${s.replace(/"/g, "")}"`
 
 /** Runs as the role the key gives, so read policies and grants apply as they do on Supabase. */
@@ -42,14 +44,20 @@ http.createServer(async (req, res) => {
       const j = JSON.parse(body)
       const { rows } = j.password
         ? await db.query("select id, email from auth.users where email=$1 and password=$2", [j.email, j.password])
-        : await db.query("select id, email from auth.users where id=$1", [j.refresh_token])
+        : await db.query("select id, email from auth.users where id=$1", [sessions.get(j.refresh_token) ?? null])
       if (!rows[0]) return reply(res, 400, { code: "invalid_credentials", message: "Invalid login credentials" })
-      const exp = Math.floor(Date.now() / 1000) + 3600
-      return reply(res, 200, { access_token: sign({ sub: rows[0].id, email: rows[0].email, role: "authenticated", aud: "authenticated", exp, iat: exp - 3600, session_id: "s" }), token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: rows[0].id, user: { ...rows[0], aud: "authenticated" } })
+      const exp = Math.floor(Date.now() / 1000) + 3600, session = j.password ? randomUUID() : j.refresh_token
+      sessions.set(session, rows[0].id)
+      return reply(res, 200, { access_token: sign({ sub: rows[0].id, email: rows[0].email, role: "authenticated", aud: "authenticated", exp, iat: exp - 3600, session_id: session }), token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: session, user: { ...rows[0], aud: "authenticated" } })
     }
     if (url.pathname === "/auth/v1/user") {
       const c = claimsOf(req)
-      return c ? reply(res, 200, { id: c.sub, email: c.email, aud: "authenticated" }) : reply(res, 401, { message: "no session" })
+      return c && sessions.has(c.session_id) ? reply(res, 200, { id: c.sub, email: c.email, aud: "authenticated" }) : reply(res, 403, { code: "session_not_found", message: "Session from session_id claim in JWT does not exist" })
+    }
+    if (url.pathname === "/auth/v1/logout") {
+      const c = claimsOf(req), everywhere = url.searchParams.get("scope") !== "local"
+      for (const [id, person] of sessions) if (id === c?.session_id || (everywhere && person === c?.sub)) sessions.delete(id)
+      res.writeHead(204); return res.end()
     }
     if (url.pathname.startsWith("/auth/v1/")) return reply(res, 200, { keys: [] })
     if (url.pathname.startsWith("/storage/v1/object/")) {
