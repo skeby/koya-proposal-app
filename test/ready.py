@@ -1,4 +1,5 @@
 """Opening a page in the browser tests."""
+from playwright.sync_api import TimeoutError
 
 
 def wait_until_loaded(page):
@@ -11,4 +12,13 @@ def wait_until_loaded(page):
             return response
         return opened
     page.goto, page.reload = after(page.goto), after(page.reload)
+
+    wait_for_url = page.wait_for_url
+    def arrived(*args, **kwargs):
+        try:
+            return wait_for_url(*args, **kwargs)
+        except TimeoutError:
+            print(f"STUCK at {page.url}, which shows: {page.inner_text('body')[:600]}", flush=True)
+            raise
+    page.wait_for_url = arrived
     return page

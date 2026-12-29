@@ -294,12 +294,13 @@ On 29 December 2026 from 12:27 to 12:42, on commit 9e36726, with live Claude and
 | Delivery and logging | Sent to a Gmail inbox | One email with the PDF after three attempts, two of them drills. Delivered, and the private link opens signed out. 19 entries in Activity |
 | Failure handling | Claude, the approval, the PDF, the email and saving the record, each made to fail once | Each said what failed and what to do, nothing was half saved, and each retry worked. Five alert emails arrived |
 
-Also checked live: an Arabic company name, a Chinese client name and both scripts in the text print in the PDF. The session cookie cannot be read by scripts in the page. The database is the same as the tested one, function by function, and all 15 earlier proposals and 11 approvals were unchanged by the update. The server log holds only the drills. The round cost $0.08.
+Also checked live: an Arabic company name, a Chinese client name and both scripts in the text print in the PDF. The session cookie cannot be read by scripts in the page. The database is the same as the tested one, function by function, and all 15 earlier proposals and 11 approvals were unchanged by the update. The server log holds only the drills. The round cost $0.08. The Arabic proposal was then deleted by the Admin while the salesperson had its Email page open: its PDF is gone from storage, Activity keeps its nine entries, and Send in the open page was refused.
 
 | What we noticed | Fix |
 | --- | --- |
 | A disagreement about the number of branches, twice: "five branches" against "4 branches in Kano and one in Kaduna, which is five in total, so the two agree" | Claude now writes both sides down first and then says whether both can be true. The code drops those that can |
 | **The first run on GitHub failed**, on a check that passes here: the different address in the notes. The tests counted things right after opening a page, while the loading screen was still there, and GitHub's machines are slower | Opening a page in the tests now waits for its content. To confirm it, the tests were run in a browser slowed down six times: the old ones failed, the new ones pass |
+| The second run on GitHub failed as well, at the first sign-in, and only in one of the four suites. The script waited for the app but not for the stand-in for Supabase, which can start later | It waits for all of them. With a stand-in that starts six seconds late, the old script fails with the same error and the new one passes. The sign-in form itself was tried 54 times on slow browsers and networks, and before its script had loaded, without a problem |
 | The box for Finish sending said "The client gets the email exactly as shown here", which sounds like a second email | It says that the client does not get it twice |
 
 ## Known limits

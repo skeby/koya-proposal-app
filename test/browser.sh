@@ -14,7 +14,8 @@ for suite in "${suites[@]}"; do
   echo "== $suite: building"
   bash test/local/run.sh > "/tmp/app-$suite.log" 2>&1 &
   app=$!
-  until curl -s -o /dev/null localhost:3000/sign-in; do
+  # The app can be ready before the stand-ins are, and signing in would then fail.
+  until curl -s -o /dev/null localhost:3000/sign-in && curl -s -o /dev/null localhost:54400 && curl -s -o /dev/null localhost:54402/state; do
     kill -0 $app 2>/dev/null || { echo "The app did not start:"; tail -40 "/tmp/app-$suite.log"; exit 1; }
     sleep 1
   done
