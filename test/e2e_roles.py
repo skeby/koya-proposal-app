@@ -1,6 +1,7 @@
 """Clients, the team page and what each role can do, through the browser. Run on a fresh start."""
 import json, re, subprocess, sys
 from playwright.sync_api import sync_playwright, expect
+from ready import wait_until_loaded
 B = "http://localhost:3000"; S = "/tmp/shots/"
 sql = lambda q: subprocess.run(["psql", "-h", "localhost", "-p", "54329", "-U", "postgres", "-d", "koya", "-Atc", q], capture_output=True, text=True, check=True).stdout.strip()
 results, errors = [], []
@@ -9,7 +10,7 @@ def ok(name, cond=True, note=""):
 with sync_playwright() as pw:
     br = pw.chromium.launch()
     def person(name):
-        p = br.new_context(viewport={"width": 1440, "height": 900}).new_page(); p.set_default_timeout(15000)
+        p = wait_until_loaded(br.new_context(viewport={"width": 1440, "height": 900}).new_page()); p.set_default_timeout(15000)
         p.on("pageerror", lambda e: errors.append(f"{name}: {str(e)[:300]}")); p.on("dialog", lambda d: d.accept())
         p.goto(B + "/sign-in"); p.fill("#email", f"{name}@koya.test"); p.fill("#password", f"{name}-local"); p.click("button[type=submit]"); p.wait_for_url(lambda u: "/sign-in" not in u); return p
     sales, approver, manager, admin = (person(n) for n in ("sales", "approver", "manager", "admin")); everyone = {"sales": sales, "approver": approver, "manager": manager, "admin": admin}

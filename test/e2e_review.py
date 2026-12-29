@@ -1,6 +1,7 @@
 """Browser checks for what the full review of 29 December found, on the local stand-ins. Run after a fresh start."""
 import json, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright, expect
+from ready import wait_until_loaded
 B = "http://localhost:3000"; S = "/tmp/shots/"
 def state(**kw):
     r = urllib.request.Request("http://localhost:54402/state", data=json.dumps(kw).encode() if kw else None, method="POST" if kw else "GET")
@@ -12,7 +13,7 @@ def ok(name, cond=True, note=""):
 with sync_playwright() as pw:
     br = pw.chromium.launch()
     def person(email, pw_):
-        p = br.new_context(viewport={"width": 1440, "height": 900}).new_page(); p.set_default_timeout(15000)
+        p = wait_until_loaded(br.new_context(viewport={"width": 1440, "height": 900}).new_page()); p.set_default_timeout(15000)
         p.on("pageerror", lambda e: errors.append("UNCAUGHT " + str(e)[:300])); p.on("console", lambda m: errors.append(m.text[:300]) if m.type == "error" else None)
         p.goto(B + "/sign-in"); p.fill("#email", email); p.fill("#password", pw_); p.click("button[type=submit]"); p.wait_for_url(lambda u: "/sign-in" not in u); return p
     s, a, m = person("sales@koya.test", "sales-local"), person("approver@koya.test", "approver-local"), person("admin@koya.test", "admin-local")
@@ -62,7 +63,7 @@ with sync_playwright() as pw:
 
     # an old link says that there is a newer version
     token = lambda n: sql(f"select token from deliveries where proposal_id='{i}' order by created_at offset {n} limit 1")
-    c = br.new_context(viewport={"width": 1100, "height": 800}); q = c.new_page(); newer = "We have sent you a newer version of this proposal"
+    c = br.new_context(viewport={"width": 1100, "height": 800}); q = wait_until_loaded(c.new_page()); newer = "We have sent you a newer version of this proposal"
     q.goto(f"{B}/p/{token(0)}"); before = q.get_by_text(newer).count()
     s.goto(f"{B}/proposals/{i}"); btn(s, "New version").click(); dialog(s).get_by_role("button", name="Start new version").click(); expect(btn(s, "Send for approval")).to_be_visible(); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); press_approve(); toast(a, "Approved")
     q.reload(); waiting = q.get_by_text(newer).count(); send(i); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000)
@@ -87,9 +88,10 @@ with sync_playwright() as pw:
     ok("after 'It did not go out' it can be sent again or edited", btn(s, "Send again").is_enabled() and btn(s, "Edit proposal").count() == 1 and status(i) == "delivery_failed")
 
     # a wrong clock on this computer changes nothing about an unfinished send
-    slow = br.new_context(viewport={"width": 1440, "height": 900}, storage_state=s.context.storage_state()); slow.add_init_script("const real = Date.now; Date.now = () => real() - 1800e3"); t = slow.new_page()
+    slow = br.new_context(viewport={"width": 1440, "height": 900}, storage_state=s.context.storage_state()); slow.add_init_script("const real = Date.now; Date.now = () => real() - 1800e3"); t = wait_until_loaded(slow.new_page())
     sql(f"update proposals set status='sending' where id='{i}'; update deliveries set outcome='unknown', first_attempt_at=now()-interval '2 minutes', last_attempt_at=now()-interval '2 minutes' where proposal_id='{i}'")
-    t.goto(f"{B}/proposals/{i}/email"); t.wait_for_timeout(600); ok("a clock that is 30 minutes slow does not block Finish sending", btn(t, "Finish sending").is_enabled()); slow.close()
+    t.goto(f"{B}/proposals/{i}/email"); t.wait_for_timeout(600); ok("a clock that is 30 minutes slow does not block Finish sending", btn(t, "Finish sending").is_enabled())
+    btn(t, "Finish sending").click(); ok("Finish sending says that the client does not get it twice", dialog(t).get_by_text("the client does not get it twice").count() == 1); slow.close()
     s.goto(B + "/proposals?show=failed"); ok("the list says why, in the same words as the dashboard", s.locator("table tr").filter(has_text="Unclear Ltd").get_by_text("The app stopped before it could save how the send ended.").count() == 1)
     sql(f"update proposals set status='approved' where id='{i}'; update deliveries set outcome=null, pdf_path=null, pdf_error='x' where proposal_id='{i}'"); s.goto(B + "/proposals?show=failed"); ok("a PDF that failed is listed as a failure, not as ready to send", s.locator("table tr").filter(has_text="Unclear Ltd").get_by_text("The PDF could not be created").count() == 1)
 
@@ -117,6 +119,10 @@ with sync_playwright() as pw:
 
     # a sign-in link cannot lead to another site
     r = s.context.request.get(B + "/sign-in?next=/.//evil.example/login", max_redirects=0); ok("a sign-in link cannot lead to another site", r.headers.get("location", "").endswith("/dashboard") and "evil" not in r.headers.get("location", ""), r.headers.get("location"))
+
+    # Claude sometimes lists two sides that agree, as it did live on 29 December: "five branches", and "4 in Kano and one in Kaduna"
+    new(company_name="Kano Ltd"); btn(s, "Paste text").click(); s.fill("#paste-text", "They have 4 branches in Kano and one in Kaduna, and a budget of ₦2,000,000."); btn(s, "Add notes").click(); toast(s, "Notes added"); s.wait_for_timeout(400); generate()
+    expect(s.get_by_text("The form and the material disagree")).to_be_visible(); ok("only a disagreement that cannot be true on both sides is listed", s.get_by_text("Price:", exact=True).count() == 1 and s.get_by_text("Number of branches").count() == 0)
 
     # the address in the notes is not the one in the form
     i = new(company_name="Address Ltd"); btn(s, "Paste text").click(); s.fill("#paste-text", "Call with Amara at Address Ltd. Write to amara@addressltd.example with the proposal. Tunde is sales@koya.test."); btn(s, "Add notes").click(); toast(s, "Notes added"); s.wait_for_timeout(400); generate()

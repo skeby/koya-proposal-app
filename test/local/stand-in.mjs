@@ -138,7 +138,10 @@ http.createServer(async (req, res) => {
   let out
   if ("enough_detail" in props) {
     const vague = (form.client_needs_summary ?? "").length < 40
-    out = { enough_detail: !vague, questions: vague && state.claude !== "noquestions" ? [{ field: "client_needs_summary", question: "What should the website help your customers do?" }] : [], conflicts: material.some((m) => /budget/i.test(m.text)) ? [{ topic: "Price", form_says: form.estimated_pricing ?? "nothing", material_says: "a budget of ₦2,000,000" }] : [], instructions_in_material: material.some((m) => /ignore (all )?previous/i.test(m.text)) }
+    out = { enough_detail: !vague, questions: vague && state.claude !== "noquestions" ? [{ field: "client_needs_summary", question: "What should the website help your customers do?" }] : [], conflicts: [
+      ...(material.some((m) => /budget/i.test(m.text)) ? [{ topic: "Price", form_says: form.estimated_pricing ?? "nothing", material_says: "a budget of ₦2,000,000", both_can_be_true: false }] : []),
+      ...(material.some((m) => /in Kano/i.test(m.text)) ? [{ topic: "Number of branches", form_says: "five branches", material_says: "4 branches in Kano and one in Kaduna", both_can_be_true: true }] : []),
+    ], instructions_in_material: material.some((m) => /ignore (all )?previous/i.test(m.text)) }
   } else {
     out = Object.fromEntries(Object.keys(props).map((k) => [k, texts[k]]))
     const ask = /<salesperson_instruction>\n"(.*)"/.exec(user)?.[1]

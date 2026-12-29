@@ -48,7 +48,7 @@ const BASIC_QUESTIONS = [
 const checkShape = z.object({
   enough_detail: z.boolean(),
   questions: z.array(z.object({ field: z.string(), question: z.string() })),
-  conflicts: z.array(z.object({ topic: z.string(), form_says: z.string(), material_says: z.string() })),
+  conflicts: z.array(z.object({ topic: z.string(), form_says: z.string(), material_says: z.string(), both_can_be_true: z.boolean() })),
   instructions_in_material: z.boolean(),
 })
 
@@ -62,7 +62,7 @@ export async function checkInputs(who: Who, given: Given): Promise<Omit<InputChe
     questions: (c.enough_detail || c.questions.length ? c.questions : BASIC_QUESTIONS)
       .slice(0, 5).map((q) => ({ field: q.field, question: plainWords(tidy(q.question)).slice(0, 300) })),
     conflicts: given.materials.length
-      ? c.conflicts.filter((x) => !onlyMissing(x)).slice(0, 5).map((x) => ({
+      ? c.conflicts.filter((x) => !x.both_can_be_true && !onlyMissing(x)).slice(0, 5).map((x) => ({
           topic: plainWords(tidy(x.topic)).slice(0, 80), form_says: /\bnull\b/.test(x.form_says) ? "nothing" : plainWords(tidy(x.form_says)).slice(0, 200), material_says: tidy(x.material_says).slice(0, 200),
         }))
       : [],

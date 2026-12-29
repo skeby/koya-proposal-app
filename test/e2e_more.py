@@ -1,6 +1,7 @@
 """Browser checks for what the second review and the first live run found, on the local stand-ins. Run after a fresh start."""
 import json, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright, expect
+from ready import wait_until_loaded
 B = "http://localhost:3000"; S = "/tmp/shots/"
 def state(**kw):
     r = urllib.request.Request("http://localhost:54402/state", data=json.dumps(kw).encode() if kw else None, method="POST" if kw else "GET")
@@ -13,7 +14,7 @@ with sync_playwright() as pw:
     br = pw.chromium.launch()
     def sign_in(p, email, pw_): p.fill("#email", email); p.fill("#password", pw_); p.click("button[type=submit]"); p.wait_for_url(lambda u: "/sign-in" not in u)
     def person(email, pw_):
-        p = br.new_context(viewport={"width": 1440, "height": 900}).new_page(); p.set_default_timeout(15000)
+        p = wait_until_loaded(br.new_context(viewport={"width": 1440, "height": 900}).new_page()); p.set_default_timeout(15000)
         p.on("pageerror", lambda e: errors.append("UNCAUGHT " + str(e)[:300])); p.on("dialog", lambda d: d.accept())
         p.goto(B + "/sign-in"); sign_in(p, email, pw_); return p
     s, a = person("sales@koya.test", "sales-local"), person("approver@koya.test", "approver-local")
@@ -56,7 +57,7 @@ with sync_playwright() as pw:
     i = new(company_name="Silent Resend Ltd"); generate(); submit(); approve(i); state(resend="hang"); send(i); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=40000); state(resend="ok"); ok("a send that gets no answer stops waiting and says so")
 
     # two tabs, one section
-    i = new(company_name="Two Tabs Ltd"); generate(); t = s.context.new_page(); t.goto(f"{B}/proposals/{i}")
+    i = new(company_name="Two Tabs Ltd"); generate(); t = wait_until_loaded(s.context.new_page()); t.goto(f"{B}/proposals/{i}")
     s.locator("#section-pricing > button").click(); s.fill("#text-pricing", "Typed in the first tab.")
     t.locator("#section-pricing > button").click(); t.fill("#text-pricing", "Saved in the second tab."); btn(t, "Save").click(); toast(t, "Pricing saved")
     btn(s, "Save").click(); expect(s.get_by_text("saved a newer version while you were typing")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "42-two-tabs.png")
@@ -90,8 +91,8 @@ with sync_playwright() as pw:
     a.goto(B + "/dashboard"); logo = a.get_by_role("link", name="Koya Proposals"); logo.hover(); a.wait_for_timeout(300); ok("the app's name does not light up like a page in the menu", logo.evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)")
 
     # signing in and out
-    q = br.new_context().new_page(); q.goto(f"{B}/proposals/{i}"); ok("signed out, a link leads to sign-in", "/sign-in?next=" in q.url); sign_in(q, "approver@koya.test", "approver-local"); ok("and after signing in, to the page asked for", q.url == f"{B}/proposals/{i}")
-    q.goto(B + "/sign-in"); q = br.new_context().new_page(); q.goto(f"{B}/sign-in?next=https://evil.example/x"); sign_in(q, "approver@koya.test", "approver-local"); ok("an outside address after sign-in is ignored", q.url.startswith(B))
+    q = wait_until_loaded(br.new_context().new_page()); q.goto(f"{B}/proposals/{i}"); ok("signed out, a link leads to sign-in", "/sign-in?next=" in q.url); sign_in(q, "approver@koya.test", "approver-local"); ok("and after signing in, to the page asked for", q.url == f"{B}/proposals/{i}")
+    q.goto(B + "/sign-in"); q = wait_until_loaded(br.new_context().new_page()); q.goto(f"{B}/sign-in?next=https://evil.example/x"); sign_in(q, "approver@koya.test", "approver-local"); ok("an outside address after sign-in is ignored", q.url.startswith(B))
     s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click(); s.context.clear_cookies(); s.fill("#client_name", "Typed before the session ended"); btn(s, "Save and continue").click()
     s.wait_for_url("**/sign-in**"); told = s.get_by_text("What you typed is kept").count() >= 1; s.screenshot(path=S + "44-signed-out.png"); sign_in(s, "sales@koya.test", "sales-local")
     if not s.url.endswith("/proposals/new"): s.get_by_role("link", name="New proposal").first.click(); s.wait_for_url("**/proposals/new")

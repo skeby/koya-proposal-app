@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 29 December 2026: 156 database, text, notes, dashboard, PDF and file tests, 222 browser checks and 8 webhook checks, all passing.
+Results on the current version, 29 December 2026: 156 database, text, notes, dashboard, PDF and file tests, 224 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -279,6 +279,28 @@ What failed first:
 | A long web address got a hyphen where the line broke, which is not part of the address | It breaks without one |
 | Deleting proposals would have made room under the limit of 50 new ones a day | The limit counts what was created, not what is left |
 | The second browser suite did not start, because the first one's server was still running | The script stops the server itself, not the command that started it |
+
+## The seven tests again, after the full review
+
+On 29 December 2026 from 12:27 to 12:42, on commit 9e36726, with live Claude and Resend. One new sample client, Sunbird Pharmacy, went through all of it with every failure drill on. Tunde Bakare wrote and sent it, and an Admin approved it from another browser.
+
+| Test | What was done | Result |
+| --- | --- | --- |
+| Normal generation | Call notes pasted, sorted into ten fields, saved and written | Six sections in 9 seconds. Names, date, timeline and price match the notes word for word. One false alarm, see below |
+| Missing information | A second proposal without goals and deliverables | Both sections are marked, and Send for approval is off: "Still to confirm: goals, services or deliverables" |
+| Supporting material | A PDF of a branch visit added after the first draft | The six sections were marked as older than the inputs. After the rewrite, four facts that only the PDF has are in the text: one phone in each branch, offline entry in Kaduna, orders until noon on Tuesday, and the separate book for insulin |
+| Section regeneration | Rewrote Deliverables with an instruction | Only that section changed. The other five have the same checksum before and after |
+| Human approval | Opened the Email page before the approval, and asked the database directly for the seven proposals that are not approved | Send is off, with what is missing. The database answered "This proposal is not approved, so it was not sent" seven times |
+| Delivery and logging | Sent to a Gmail inbox | One email with the PDF after three attempts, two of them drills. Delivered, and the private link opens signed out. 19 entries in Activity |
+| Failure handling | Claude, the approval, the PDF, the email and saving the record, each made to fail once | Each said what failed and what to do, nothing was half saved, and each retry worked. Five alert emails arrived |
+
+Also checked live: an Arabic company name, a Chinese client name and both scripts in the text print in the PDF. The session cookie cannot be read by scripts in the page. The database is the same as the tested one, function by function, and all 15 earlier proposals and 11 approvals were unchanged by the update. The server log holds only the drills. The round cost $0.08.
+
+| What we noticed | Fix |
+| --- | --- |
+| A disagreement about the number of branches, twice: "five branches" against "4 branches in Kano and one in Kaduna, which is five in total, so the two agree" | Claude now writes both sides down first and then says whether both can be true. The code drops those that can |
+| **The first run on GitHub failed**, on a check that passes here: the different address in the notes. The tests counted things right after opening a page, while the loading screen was still there, and GitHub's machines are slower | Opening a page in the tests now waits for its content. To confirm it, the tests were run in a browser slowed down six times: the old ones failed, the new ones pass |
+| The box for Finish sending said "The client gets the email exactly as shown here", which sounds like a second email | It says that the client does not get it twice |
 
 ## Known limits
 

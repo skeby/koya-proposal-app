@@ -108,7 +108,7 @@ export function SendPanel(p: Props) {
             </div>
           ) : (
             <Confirm busy={busy} title={`${label === "Finish sending" ? "Finish sending" : "Send"} to ${p.to}?`} action={label} disabled={!p.seen}
-              description="The client gets the email exactly as shown here, with the private link and the PDF. This cannot be undone."
+              description={label === "Finish sending" ? "If the email already went out, this only saves the record, and the client does not get it twice. If it did not, it goes out now." : "The client gets the email exactly as shown here, with the private link and the PDF. This cannot be undone."}
               trigger={<Button className="justify-self-start" disabled={busy || !ready}>{busy ? <Spinner /> : <SendIcon />}{label}</Button>} onConfirm={send} />
           )}
           {unfinished && !settled && <p className="text-muted-foreground text-xs">You can finish this in under a minute.</p>}

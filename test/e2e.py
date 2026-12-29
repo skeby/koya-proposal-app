@@ -1,6 +1,7 @@
 """The seven required tests and the failures, through the browser, on the local stand-ins."""
 import json, re, subprocess, sys, time, urllib.request
 from playwright.sync_api import sync_playwright, expect
+from ready import wait_until_loaded
 B = "http://localhost:3000"; S = "/tmp/shots/"
 def state(**kw):
     r = urllib.request.Request("http://localhost:54402/state", data=json.dumps(kw).encode() if kw else None, method="POST" if kw else "GET")
@@ -13,12 +14,12 @@ with sync_playwright() as pw:
     br = pw.chromium.launch()
     errors = []
     def person(email, pw_, **kw):
-        c = br.new_context(viewport={"width": 1440, "height": 900}, **kw); p = c.new_page(); p.set_default_timeout(15000)
+        c = br.new_context(viewport={"width": 1440, "height": 900}, **kw); p = wait_until_loaded(c.new_page()); p.set_default_timeout(15000)
         p.on("console", lambda m: errors.append(m.text[:300]) if m.type == "error" else None)
         p.on("pageerror", lambda e: errors.append("UNCAUGHT " + str(e)[:300]))
         p.goto(B + "/proposals"); assert "/sign-in" in p.url
         p.fill("#email", email); p.fill("#password", pw_); p.click("text=Sign in >> nth=-1"); p.wait_for_url("**/proposals"); return p
-    c0 = br.new_context(viewport={"width": 1440, "height": 900}); p0 = c0.new_page(); p0.goto(B); p0.screenshot(path=S + "01-signin.png")
+    c0 = br.new_context(viewport={"width": 1440, "height": 900}); p0 = wait_until_loaded(c0.new_page()); p0.goto(B); p0.screenshot(path=S + "01-signin.png")
     p0.fill("#email", "sales@koya.test"); p0.fill("#password", "wrong"); p0.click("button[type=submit]")
     expect(p0.get_by_text("do not match an account")).to_be_visible(); ok("wrong password is refused")
     p0.fill("#email", "stranger@koya.test"); p0.fill("#password", "stranger-local"); p0.click("button[type=submit]")
@@ -134,7 +135,7 @@ with sync_playwright() as pw:
     link = re.search(r"http\S+/p/[0-9a-f]{64}", mail[0]["text"]).group(0)
     ok("replies go to the shared address, in the preview and the email", s.get_by_text("replies@koya.test").count() == 1 and mail[0]["replyTo"] in ("replies@koya.test", ["replies@koya.test"]))
     ok("6 the email matches the preview, with the PDF attached", mail[0]["attachment"] == "Proposal for Palmgrove Dental.pdf" and mail[0]["bytes"] > 5000 and "Hi Amara Nwosu," in preview and "Hi Amara Nwosu," in mail[0]["html"])
-    c = br.new_context(viewport={"width": 1280, "height": 900}); q = c.new_page(); q.goto(link); q.screenshot(path=S + "20-client.png", full_page=True)
+    c = br.new_context(viewport={"width": 1280, "height": 900}); q = wait_until_loaded(c.new_page()); q.goto(link); q.screenshot(path=S + "20-client.png", full_page=True)
     ok("6 the client link opens signed out", "Proposal for Palmgrove Dental" in q.inner_text("body") and q.locator("nav,aside,[data-slot=sidebar]").count() == 0)
     pdf = c.request.get(link + "/pdf"); open("/tmp/shots/client.pdf", "wb").write(pdf.body()); ok("6 the PDF downloads", pdf.ok and pdf.body()[:4] == b"%PDF")
     ok("the client page is hidden from search engines", "noindex" in c.request.get(link).headers.get("x-robots-tag", ""))
@@ -190,12 +191,12 @@ with sync_playwright() as pw:
     s.reload(); send("Finish sending"); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); ok("a lost answer from Resend, then a retry, sends one email", len(clients()) == n + 1)
     # stale preview: approval replaced in another tab
     z = new(company_name="Stale Ltd"); generate(); submit(); approve(z); toast(a, "Approved"); s.goto(f"{B}/proposals/{z}/email"); expect(btn(s, "Send to client")).to_be_enabled(); n2 = len(clients())
-    s3 = s.context.new_page(); s3.goto(f"{B}/proposals/{z}/email"); btn(s3, "Edit proposal").click(); s3.get_by_role("alertdialog").get_by_role("button", name="Edit proposal").click(); s3.wait_for_url(re.compile(z + "$")); submit(s3); approve(z); a.wait_for_timeout(1500); s3.close()
+    s3 = wait_until_loaded(s.context.new_page()); s3.goto(f"{B}/proposals/{z}/email"); btn(s3, "Edit proposal").click(); s3.get_by_role("alertdialog").get_by_role("button", name="Edit proposal").click(); s3.wait_for_url(re.compile(z + "$")); submit(s3); approve(z); a.wait_for_timeout(1500); s3.close()
     send(); expect(s.get_by_text("changed since you opened the preview").first).to_be_visible(); s.goto(f"{B}/proposals/{z}/activity"); ok("Send is refused, and logged, when the preview is out of date", len(clients()) == n2 and s.get_by_text("Not sent: the email changed").count() == 1)
     # an unfinished send too old to retry
     s.goto(f"{B}/proposals/{z}/email"); state(resend="down"); send(); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=30000); state(resend="ok"); sql(f"update deliveries set first_attempt_at=now()-interval '2 days', last_attempt_at=now()-interval '2 days' where proposal_id='{z}' and outcome='unknown'")
     s.reload(); expect(btn(s, "It went out")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "32-too-old.png"); btn(s, "It went out").click(); s.get_by_role("alertdialog").get_by_role("button", name="Mark as sent").click(); toast(s, "Marked as sent"); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); ok("an old unfinished send can be marked as sent")
-    s2 = s.context.new_page(); s2.goto(f"{B}/proposals/{g}/email"); btn(s2, "New version").click(); s2.get_by_role("alertdialog").get_by_role("button", name="Start new version").click(); s2.wait_for_url(re.compile(g + "$")); ok("a sent proposal can start a new version", s2.get_by_text("Draft").count() >= 1)
+    s2 = wait_until_loaded(s.context.new_page()); s2.goto(f"{B}/proposals/{g}/email"); btn(s2, "New version").click(); s2.get_by_role("alertdialog").get_by_role("button", name="Start new version").click(); s2.wait_for_url(re.compile(g + "$")); ok("a sent proposal can start a new version", s2.get_by_text("Draft").count() >= 1)
     old = [e for e in clients()][-1]["text"]; ok("the link already sent keeps working", c.request.get(re.search(r"http\S+/p/[0-9a-f]{64}", old).group(0)).ok)
     s2.goto(f"{B}/proposals/{g}/email"); s2.wait_for_timeout(300); s2.screenshot(path=S + "33-earlier-links.png", full_page=True); s2.get_by_role("listitem").filter(has_text="Sent").get_by_role("button", name="Turn off").click(); toast(s2, "Link turned off")
     ok("an earlier version's link can be turned off", c.request.get(re.search(r"http\S+/p/[0-9a-f]{64}", old).group(0)).status == 404); s2.close()
