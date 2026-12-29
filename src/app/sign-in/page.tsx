@@ -2,6 +2,7 @@ import { FileCheckIcon } from "lucide-react"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { SignInForm } from "@/components/sign-in-form"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { getMe } from "@/lib/auth"
 import { safePath } from "@/lib/safe-path"
 
@@ -11,12 +12,16 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const next = safePath((await searchParams).next)
   if (await getMe()) redirect(next)
   return (
-    <main className="flex min-h-svh items-center justify-center p-6">
-      <div className="w-full max-w-sm">
-        <FileCheckIcon className="mb-6 size-8" aria-hidden />
-        <h1 className="text-2xl font-semibold tracking-tight">Koya Proposals</h1>
-        <p className="text-muted-foreground mt-2 mb-8 text-sm">Turn call notes into a client proposal, approved by a person before it is sent.</p>
-        <SignInForm next={next} />
+    <main className="bg-muted/40 dark:bg-background flex min-h-svh items-center justify-center p-6 md:p-10">
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <p className="flex items-center gap-2 self-center font-medium"><FileCheckIcon className="size-5" aria-hidden />Koya Proposals</p>
+        <Card>
+          <CardHeader className="text-center">
+            <CardTitle className="text-xl">Sign in</CardTitle>
+            <CardDescription className="text-balance">Turn call notes into a client proposal, approved by a person before it is sent.</CardDescription>
+          </CardHeader>
+          <CardContent><SignInForm next={next} /></CardContent>
+        </Card>
       </div>
     </main>
   )

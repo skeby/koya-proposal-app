@@ -54,7 +54,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 - **Navbar:** sidebar toggle, page title or client name, status and the page's main action.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
-- **Without the layout:** sign-in and the client page.
+- **Without the layout:** sign-in, a card in the middle of the page as in the operations report, and the client page.
 
 | Screen | Who | What it does |
 | --- | --- | --- |
@@ -244,7 +244,7 @@ The form closes on Friday at 23:59, but the pod presentation is at 18:00, so the
 2. **Tuesday 29 December:** those deployed; sample notes run live; Sonnet and Haiku compared on three sample proposals; all seven tests, four failure drills and sign-out passed live.
 3. **Wednesday 30 December:** seven tests again only if the app changes; evidence and one-pager started; office hours at 18:30.
 4. **Thursday 31 December:** evidence table and draft one-pager; office hours at 18:00. No more changes to the app after the evening.
-5. **Friday 1 January:** one-pager (a page and a half at most), video with one failure shown live and future improvements, reflection sheet, link check in a private window, then present at 18:00 and submit.
+5. **Friday 1 January:** one-pager (one page), video with one failure shown live and future improvements, reflection sheet, link check in a private window, then present at 18:00 and submit.
 
 ## Sources
 
