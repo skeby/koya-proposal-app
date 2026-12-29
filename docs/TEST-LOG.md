@@ -283,7 +283,6 @@ What failed first:
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.
-
 - Scripts in the page are not limited by the Content-Security-Policy yet.
 - Someone who has a shared password could change it through Supabase's own address. Accounts should belong to one person.
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
