@@ -202,6 +202,29 @@ Tests that failed first:
 | --- | --- |
 | Signing out ended every session of that account. People who test the app share one salesperson account, so one person signing out would have signed out the others | Signing out ends only that session. The local test failed before the fix and passes now |
 
+## The seven tests again, with clients and roles
+
+On 29 December 2026 from 04:25 to 04:33, on commit d64fc41, with live Claude and Resend. One new sample client, Coral Bay Hotel, went through all of it. Tunde Bakare wrote and sent it, and an Admin approved it from another browser.
+
+| Test | What was done | Result |
+| --- | --- | --- |
+| Normal generation | Call notes pasted, sorted into ten fields, saved and written | Six sections in 6.5 seconds. Names, date, timeline and price match the notes. No figure was flagged |
+| Missing information | Oakfield Events, still without a timeline or price | Both sections say "To confirm". "Still to confirm: timeline, price", and Send for approval is off |
+| Supporting material | A PDF of a site visit added after the first draft | The six sections were marked as older than the inputs. After the rewrite, the weak Wi-Fi on the fourth floor, the two evening staff and the busy nights are in the text. None of them were in the first draft |
+| Section regeneration | Rewrote the proposed solution with an instruction | Only that section changed. The other five have the same checksum before and after |
+| Human approval | The first approval of a new client, then Send from a tab that was out of date | Approve stayed off until the address was confirmed, which saved the client. Send was refused: "This proposal is not approved, so it was not sent." The second approval needed no tick |
+| Delivery and logging | Sent to a Gmail inbox | One email with the PDF, although two of the drills hit this send. Delivered, and the private link opens signed out with the right price and timeline. 23 entries in Activity |
+| Failure handling | Claude, the PDF, the email and saving the record, each made to fail once | Each said what failed and what to do, nothing was lost, and each retry worked. Four alert emails arrived |
+
+Also checked: New proposal on the Clients page fills in the saved name, email and company. Signing out in one browser left the other one signed in. The server log holds only the drills.
+
+False alarms seen, not wrong text:
+
+| What it said | Why it is wrong |
+| --- | --- |
+| "three things" is a number that is not in the inputs | Claude counted its own list of three |
+| The form and the material disagree about "client location and contact" | Only the PDF gives the number of rooms. A fact that is in one place only is not a disagreement |
+
 ## Known limits
 
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
