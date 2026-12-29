@@ -42,7 +42,7 @@ Signed-in people can only read, and only what the row rules allow: salespeople s
 
 | What | Limit |
 | --- | --- |
-| Claude calls | 60 per person and 200 in total a day, or $5 a day |
+| Claude calls | 120 per person and 200 in total a day, or $5 a day |
 | Client emails | 25 a day |
 | Notes and supporting material | 5 pieces, 60,000 characters in total, about an hour of talk |
 | Files | 4 MB, 100 pages, no scans |
