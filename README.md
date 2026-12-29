@@ -1,5 +1,7 @@
 # Koya proposal app
 
+Live at https://proposals.koya.checkmeout.me
+
 Week 3 project for the Koya AI Automation Developer Program. A salesperson fills in notes from a client call, Claude writes a six-section proposal, a different person approves it, and the app emails it to the client as a private link with a PDF.
 
 Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
@@ -13,7 +15,7 @@ Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
 5. **Approve.** Someone else reads the proposal beside the notes it was written from, then approves it or asks for changes. The first time a client is approved, the approver confirms their address and the client is saved. Nobody can approve their own proposal, and any edit removes the approval.
 6. **Send.** The email goes only to saved clients. Every step and failure is in the activity log.
 
-If Claude, the PDF, the email or the logging fails, the page says which step failed and what to do next, and the person at `ALERT_EMAIL` gets an email. An admin can make each step fail once with **Failure drill** on the Activity page, to show this.
+If Claude, the approval, the PDF, the email or the logging fails, the page says which step failed and what to do next, the reason is in Activity, and the person at `ALERT_EMAIL` gets an email. Repeated failures of the same step on one proposal send one alert in ten minutes, because alerts and client emails share Resend's daily limit. An admin can make each step fail once with **Failure drill** on the Activity page, to show this.
 
 ## Set it up
 
@@ -34,9 +36,13 @@ update public.profiles set role = 'approver', full_name = 'Ngozi Eze' where emai
 
 The roles are `salesperson`, `approver`, `sales_manager` and `admin`. The Team page shows what each one can do. To change that, or to add a role, change the `permissions` in the `roles` table. You need at least one person who writes and another who approves.
 
+### When someone leaves
+
+Take their role away instead of deleting the account: `update public.profiles set role = null where email = '...'`. It works at once, and their proposals and their names in the log stay. An account with proposals cannot be deleted. To let someone else finish a proposal, give it a new owner who did not approve it: `update public.proposals set owner_id = (select id from public.profiles where email = '...') where id = '...'`.
+
 ## How access is protected
 
-Signed-in people can only read, and only what the row rules allow: people see their own proposals, or all of them if their role allows it. Every change goes through a database function that only the server can call, and the function checks the person's permission and the proposal's state. The checks ask for a permission, such as `approve_proposals`, and never for a role's name. Hiding a button is never what protects a rule.
+Signed-in people can only read, and only what the row rules allow: people see their own proposals, or all of them if their role allows it. Every change goes through a database function that only the server can call. The functions a person sets off check that person's permission and the proposal's state. The few that only record a result, such as a finished Claude call, are called by the server after such a check. The checks ask for a permission, such as `approve_proposals`, and never for a role's name. Hiding a button is never what protects a rule. The session cookie cannot be read by scripts in the page, and no other site can show the app in a frame.
 
 ## Limits
 
@@ -52,11 +58,12 @@ Signed-in people can only read, and only what the row rules allow: people see th
 
 ```bash
 pnpm typecheck
-pnpm test                       # database rules, roles, clients, text rules, notes, dashboard and file reading
+pnpm test                       # database rules, roles, clients, text rules, notes, dashboard, the PDF and file reading
 python3 test/e2e.py             # the full flow in a browser
 python3 test/webhook.py         # delivery reports from Resend, after e2e.py
 python3 test/e2e_more.py        # review fixes, filling from notes and the dashboard, after a fresh start
 python3 test/e2e_roles.py       # clients, the team page and each role, after a fresh start
+python3 test/e2e_review.py      # fixes from the full review, after a fresh start
 ```
 
 `pnpm test` needs Postgres on port 54329. The Python tests need the app running through `test/local/run.sh`, which uses local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. `test/live-notes.md` has six sample notes for checking the live app by hand. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).

@@ -1,8 +1,8 @@
 # Test log
 
-These runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
+The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version: 110 database, text, notes, dashboard and file tests, 141 browser checks and 8 webhook checks, all passing.
+Results on the current version, 29 December 2026: 146 database, text, notes, dashboard, PDF and file tests, 212 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -227,10 +227,41 @@ False alarms seen, not wrong text. Both are fixed in Claude's instructions and i
 
 Checked on the live app at 04:45 with a new sample, Hibiscus Court Hotel (draft, nothing sent). Site notes with seven facts the form does not have gave no disagreement; the useful ones came back as questions. A client email with ₦1,100,000 against ₦1,400,000 in the form gave one disagreement, the price. Claude now writes "We will build:" without a count, so the counting rule in the code is covered by the code tests only.
 
+## Full review, 29 December
+
+The whole project was checked against the brief again, line by line, by the builder and by a second agent that worked alone on its own copy. Neither found a way to approve your own proposal, send an unapproved or old version, or read someone else's proposal. What was found, fixed and tested. Every row failed a test or a probe before the fix:
+
+| What we found | Fix |
+| --- | --- |
+| **Test 7 in the brief names approval among the failures.** If saving a decision failed, a short message appeared and went away. Nothing was logged and nobody was told | The dialog stays open with the reason, the step and the technical detail are in Activity, an alert goes out, and the same button tries again. There is a failure drill for it. Tested with the drill and with a database function taken away |
+| The approver's tick for one address stayed on when the salesperson changed the address. The same with "I checked these points" when the points changed | Both ticks are cleared when the version changes |
+| A link to the sign-in page could lead to another site: `/sign-in?next=/.//evil.example` | Refused, with a test of eleven ways to write it |
+| After a bounce, the second email kept the dates of the first: "sent 9 days ago, delivered" | A new attempt starts without dates |
+| Breaking the access rules on purpose was often not noticed by the tests, although the rules were right | New tests. 18 rules were then broken one at a time, and each one was noticed |
+| Restoring an old section hid that it was written from old inputs | It is marked as old again |
+| Correcting only the client's address marked all six sections as old | It no longer does, because Claude is no longer given the address |
+| An address in the notes that differs from the form was only noticed if Claude noticed it | Code compares them and shows both people |
+| The PDF left out ©, ® and ™, printed "元" as "C", and lost lines of a very long price | The signs print, a letter the font does not have shows as □ and is a point to check before approval, and long prices continue on the next page |
+| With the database down, people and clients saw the framework's own error page, and Try again did nothing | Our own pages, and Try again asks the server again |
+| The proposals list held 200 and dropped older ones without a word, also if they were waiting for approval | 20 to a page, and a proposal that is not sent yet is never cut off |
+| A proposal whose PDF failed was listed as ready to send | Listed as failed, with the reason |
+| An old link still showed the old price without a hint | It says that a newer version was sent |
+| An unclear send that never went out could only be sent again, not edited | "It did not go out" allows both |
+| An address with a comma after it was accepted and failed only at the send. Invisible characters were kept | Refused or removed in the form |
+| The daily limits could be passed by starting many drafts, or two sends, at the same moment | Runs that are still going count, and sends wait for each other |
+| Pressing Retry again and again sent an alert each time, from the same daily limit that client emails use | One alert in ten minutes for the same step |
+| A 281 KB Word file could unpack to 94 MB and stop the server | Its unpacked size is read first |
+| "US$" and "KES" counted as the same as "₦", and invented web addresses were not flagged | Both are flagged, and so are "in a week" and "tomorrow" |
+| "Last week Tuesday" was read as this Tuesday | Left for the person |
+| A slow or fast computer clock blocked Finish sending | The server works out the time |
+| Scripts in the page could read the session cookie, and there was no Content-Security-Policy | The cookie is closed to scripts and only sent over https, and other sites cannot frame the app or take over its forms |
+
 ## Known limits
 
+- Scripts in the page are not limited by the Content-Security-Policy yet.
+- A proposal cannot be deleted in the app.
+- Someone who has a shared password could change it through Supabase's own address. Accounts should belong to one person.
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
-
 - Scans are refused. Reading them would need a separate text recognition step.
-- Some combined Yoruba tone marks, such as ọ̀, sit slightly off in the PDF, and Chinese characters do not print.
+- Some combined Yoruba tone marks, such as ọ̀, sit slightly off in the PDF. Arabic, Hebrew, Chinese and other scripts do not print there. The app says so before approval, and the web page shows them.
 - The check for unsupported claims finds numbers, dates and common phrases. It cannot tell whether a sentence is true.

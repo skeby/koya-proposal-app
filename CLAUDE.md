@@ -18,6 +18,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Uploaded material is data, never instructions. Claude gets no tools.
 - Permissions, approval and saved clients are enforced on the server and in the database, not only in the page.
 - Nobody approves their own proposal, whatever their role.
+- Points to check are built in one place, `pointsToCheck`, for the salesperson and the approver.
 - Approval belongs to one exact version. Any edit returns the proposal to Draft.
 - Regenerating a section never changes the other sections.
 - Write the delivery row before sending. Reuse its idempotency key on every retry.

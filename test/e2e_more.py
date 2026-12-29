@@ -40,7 +40,7 @@ with sync_playwright() as pw:
     i = new(company_name="Old Error Ltd"); generate(); s.locator("#section-timeline > button").click(); state(claude="badkey"); btn(s, "Regenerate").click(); expect(s.get_by_text("key was rejected").first).to_be_visible(timeout=30000); state(claude="ok")
     s.goto(f"{B}/proposals/{i}"); shown = s.get_by_text("The last run failed").count() == 1; submit(); approve(i); send(i); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000)
     s.goto(f"{B}/proposals/{i}"); gone = s.get_by_text("The last run failed").count() == 0; s.goto(B + "/proposals"); row = s.locator("table tr").filter(has_text="Old Error Ltd")
-    ok("a failed rewrite shows on the draft, and is gone once the proposal is sent", shown and gone and row.get_by_text("Last run failed").count() == 0)
+    ok("a failed rewrite shows on the draft, and is gone once the proposal is sent", shown and gone and row.get_by_text("key was rejected").count() == 0)
 
     # a lost PDF can be made again
     i = new(company_name="Lost File Ltd"); generate(); submit(); approve(i); path = sql(f"select pdf_path from deliveries where proposal_id='{i}'")

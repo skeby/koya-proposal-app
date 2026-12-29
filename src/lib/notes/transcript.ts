@@ -5,15 +5,21 @@
  */
 const TIME = /^\s*(?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->\s*(?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}/m
 
-export const isTranscript = (text: string) => /^\uFEFF?WEBVTT\b/.test(text) || (TIME.test(text) && /^\s*\d+\s*\n\s*(?:\d{1,2}:)?\d{1,2}:\d{2}/.test(text))
+/** Also when someone typed a line of their own above the transcript. */
+export const isTranscript = (text: string) => /^\uFEFF?WEBVTT\b/m.test(text) || TIME.test(text)
 
 export function cleanTranscript(raw: string): string {
-  const said: { who: string; words: string[] }[] = []
+  const said: { who: string; words: string[]; typed?: boolean }[] = []
   let last = ""
   for (const block of raw.replace(/\r\n?/g, "\n").split(/\n\s*\n/)) {
     const lines = block.split("\n")
     const time = lines.findIndex((l) => TIME.test(l))
-    if (time < 0) continue // The header, notes and styles.
+    if (time < 0) {
+      // The header, notes and styles go. Anything else without a time was typed by a person, so it stays.
+      const typed = lines.filter((l) => !/^\uFEFF?(?:WEBVTT|NOTE|STYLE|REGION|Kind:|Language:)/.test(l) && !/^\s*\d+\s*$/.test(l))
+      if (!/^(?:NOTE|STYLE|REGION)\b/.test(block.trim()) && typed.join("").trim()) said.push({ who: "", words: [typed.join("\n").trim()], typed: true })
+      continue
+    }
     for (const line of lines.slice(time + 1)) {
       const voice = /<v(?:\.[^ >]*)? ([^>]+)>/.exec(line)?.[1]
       const plain = line.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").trim()
@@ -23,7 +29,7 @@ export function cleanTranscript(raw: string): string {
       const who = voice?.trim() ?? named?.[1] ?? ""
       const words = named ? named[2] : plain
       const now = said.at(-1)
-      if (now && (who === "" || who === now.who)) now.words.push(words)
+      if (now && !now.typed && (who === "" || who === now.who)) now.words.push(words)
       else said.push({ who, words: [words] })
     }
   }

@@ -56,11 +56,11 @@ export function WatchRun() {
 }
 
 export function EditButton({ proposal }: { proposal: Proposal }) {
-  const { busy, run } = useAction()
+  const { busy, error, run } = useAction()
   const router = useRouter()
   const sent = proposal.status === "sent"
   return (
-    <Confirm busy={busy} title={sent ? "Start a new version?" : "Edit this proposal?"} action={sent ? "Start new version" : "Edit proposal"}
+    <Confirm busy={busy} error={error} title={sent ? "Start a new version?" : "Edit this proposal?"} action={sent ? "Start new version" : "Edit proposal"}
       description={sent
         ? "The version already sent stays as it is, and its link keeps working. Once you send the new version, the old page says that there is a newer one. The new version needs approval before you can send it."
         : "Editing removes the approval. The proposal goes back to Draft and needs approval again before you can send it."}
@@ -73,7 +73,7 @@ export function EditButton({ proposal }: { proposal: Proposal }) {
 export function ProposalActions({ proposal, mine, decides, written, page, children }: {
   proposal: Proposal; mine: boolean; decides: boolean; written: boolean; page: "proposal" | "inputs" | "email" | "activity"; children?: React.ReactNode
 }) {
-  const { busy, run } = useAction()
+  const { busy, error, run } = useAction()
   const base = `/proposals/${proposal.id}`
   if (!mine) {
     if (decides && proposal.status === "in_review" && page !== "proposal") {
@@ -90,7 +90,7 @@ export function ProposalActions({ proposal, mine, decides, written, page, childr
       return page === "proposal" ? <div id="page-action" className="hidden lg:block" /> : <Button asChild size="sm"><Link href={base}>Open the proposal</Link></Button>
     case "in_review":
       return (
-        <Confirm busy={busy} title="Withdraw from approval?" action="Withdraw" description="It goes back to Draft so you can edit it. You will need to send it for approval again."
+        <Confirm busy={busy} error={error} title="Withdraw from approval?" action="Withdraw" description="It goes back to Draft so you can edit it. You will need to send it for approval again."
           trigger={<Button size="sm" variant="outline">Withdraw</Button>}
           onConfirm={(close) => run(() => withdrawProposal(proposal.id), { success: "Withdrawn. You can edit it now.", then: close })} />
       )

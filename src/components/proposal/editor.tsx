@@ -20,14 +20,17 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { cannotPrint } from "@/lib/pdf/letters"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, SECTION_NEEDS, SECTIONS, type SectionKey } from "@/lib/proposal/fields"
-import { checkSections, countToCheck, currentCheck, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
-import type { Material, Proposal, SectionVersion } from "@/lib/types"
+import { checkSections, currentCheck, pointsToCheck, sectionText, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
+import type { Material, Proposal, Sections, SectionVersion } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Props = {
   proposal: Proposal; sections: CurrentSections; versions: SectionVersion[]; materials: Material[]
+  /** Addresses in the notes, if the one in the form is not among them. */
+  addresses: string[]
   names: Record<string, string>; me: string; feedback: { name: string; comment: string; at: string } | null
 }
 
@@ -36,7 +39,7 @@ type Edit = { text: string; base: number }
 
 const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored" }
 
-export function Editor({ proposal, sections, versions, materials, names, me, feedback }: Props) {
+export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)
   const memory = sectionsKey(proposal.id)
   const [edits, setEdits] = useState<Partial<Record<SectionKey, Edit>>>(() => getKept(memory) ?? {})
@@ -51,7 +54,7 @@ export function Editor({ proposal, sections, versions, materials, names, me, fee
     return merged
   }, [sections, edits])
   const doc = useMemo(
-    () => buildDocument({ intake: proposal.intake, sections: Object.fromEntries(Object.entries(live).map(([k, v]) => [k, v!.content])) }),
+    () => buildDocument({ intake: proposal.intake, sections: sectionText(live) }),
     [proposal.intake, live]
   )
   // What is saved decides whether it can go for approval; what is typed only changes the preview.
@@ -80,7 +83,8 @@ export function Editor({ proposal, sections, versions, materials, names, me, fee
   const [navbar, setNavbar] = useState<HTMLElement | null>(null)
   useEffect(() => setNavbar(document.getElementById("page-action")), [])
   const current = currentCheck(proposal)
-  const submit = <SubmitDialog proposal={proposal} missing={missing} checks={saved} check={current} unsaved={dirty} toCheck={countToCheck(saved, current)} />
+  // A new key when the text or the check changes: "I checked these points" must not carry over to other points.
+  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} />
 
   return (
     <Tabs value={view} onValueChange={setView}>
@@ -98,7 +102,7 @@ export function Editor({ proposal, sections, versions, materials, names, me, fee
               <p className="whitespace-pre-line">{feedback.comment}</p>
             </AlertDescription></Alert>
           )}
-          <Attention missing={missing} check={current} checks={shown} proposal={proposal} onOpen={show} />
+          <Attention missing={missing} check={current} checks={shown} proposal={proposal} texts={sectionText(live)} addresses={addresses} onOpen={show} />
           <ol className="divide-y rounded-lg border">
             {SECTIONS.map(({ key, title }, i) => (
               <SectionRow key={key} number={i + 1} title={title} sectionKey={key} proposal={proposal}
@@ -117,12 +121,14 @@ export function Editor({ proposal, sections, versions, materials, names, me, fee
   )
 }
 
-function Attention({ missing, check, checks, proposal, onOpen }: {
+function Attention({ missing, check, checks, proposal, texts, addresses, onOpen }: {
+  texts: Sections; addresses: string[]
   missing: ReturnType<typeof missingFields>; check: Proposal["input_check"]; checks: SectionCheck[]; proposal: Proposal; onOpen: (k: SectionKey) => void
 }) {
   const flagged = checks.filter((c) => c.warnings.length)
   const stale = checks.filter((c) => c.stale)
-  const count = missing.length + flagged.length + stale.length + (check?.conflicts.length ?? 0)
+  const holes = cannotPrint({ intake: proposal.intake, sections: texts })
+  const count = missing.length + flagged.length + stale.length + (check?.conflicts.length ?? 0) + holes.length + addresses.length
   const link = (key: SectionKey) => <button type="button" className="underline underline-offset-4" onClick={() => onOpen(key)}>{SECTIONS.find((s) => s.key === key)!.title}</button>
   const questions = check?.questions ?? []
   if (check && !count && !questions.length && !check.instructions_in_material) {
@@ -141,6 +147,10 @@ function Attention({ missing, check, checks, proposal, onOpen }: {
         <div><h3 className="text-warning font-medium">To confirm with the client</h3>
           <p>{missing.map((f) => FIELD_LABEL[f]).join(", ")}. <Link href={`${inputs}#${missing[0]}`} className="underline underline-offset-4">Add in Inputs</Link></p></div>
       )}
+      {addresses.length > 0 && (
+        <div><h3 className="text-warning font-medium">The notes have another email address</h3>
+          <p>The form says {proposal.intake.client_email}, the notes say {addresses.join(", ")}. A wrong address sends the proposal to someone else. <Link href={`${inputs}#client_email`} className="underline underline-offset-4">Check in Inputs</Link></p></div>
+      )}
       {check && check.conflicts.length > 0 && (
         <div><h3 className="text-warning font-medium">The form and the material disagree</h3>
           <ul className="mt-1 grid gap-1">{check.conflicts.map((c, i) => <li key={i}><span className="font-medium">{c.topic}:</span> the form says “{c.form_says}”, the material says “{c.material_says}”.</li>)}</ul>
@@ -148,6 +158,9 @@ function Attention({ missing, check, checks, proposal, onOpen }: {
       )}
       {check?.instructions_in_material && (
         <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like commands to an AI. Claude was told to ignore them. Check where the file came from.</p></div>
+      )}
+      {holes.length > 0 && (
+        <div><h3 className="text-warning font-medium">Left out of the PDF</h3><p>The PDF cannot print {holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{holes.length > 5 && " and more"}. The web page shows it. Write it in Latin letters if the PDF matters.</p></div>
       )}
       {flagged.length > 0 && (
         <div><h3 className="text-warning font-medium">Check in the text</h3>

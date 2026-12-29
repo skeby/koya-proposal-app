@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
 import type { Source } from "@/lib/notes/fill"
 import { cleanTranscript, isTranscript } from "@/lib/notes/transcript"
 import { FIELD_LABEL, type FieldKey } from "@/lib/proposal/fields"
@@ -16,9 +17,7 @@ import { cn } from "@/lib/utils"
 
 export type Notes = { text: string; files: Source[]; keepWith: boolean }
 export const NO_NOTES: Notes = { text: "", files: [], keepWith: true }
-export const MAX_NOTES = 60_000
 export const FILE_TYPES = ".pdf,.docx,.txt,.md,.vtt,.srt,text/plain,application/pdf"
-const MAX_FILE = 4 * 1024 * 1024
 const count = (n: number) => n.toLocaleString("en")
 
 /** A made-up call, written the way people write notes. It leaves out the email address on purpose. */
@@ -76,7 +75,7 @@ export function NotesPanel({ notes, onNotes, filling, error, summary, onFill, on
     const failed: string[] = []
     for (const [i, file] of files.entries()) {
       if (i >= room) { failed.push(`"${file.name}" was not added. Up to 5 pieces fit: your notes and 4 files.`); continue }
-      if (file.size > MAX_FILE) { failed.push(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 4 MB. Paste the part that matters instead.`); continue }
+      if (file.size > MAX_FILE_BYTES) { failed.push(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 4 MB. Paste the part that matters instead.`); continue }
       setReading(file.name)
       const form = new FormData()
       form.set("file", file)
@@ -124,13 +123,13 @@ export function NotesPanel({ notes, onNotes, filling, error, summary, onFill, on
         </div>
       </div>
       <div className="grid gap-3 border-t px-5 py-4">
-        {total > MAX_NOTES / 2 && <p className={cn("text-xs tabular-nums", total > MAX_NOTES ? "text-destructive" : "text-muted-foreground")}>{count(total)} of {count(MAX_NOTES)} characters{total > MAX_NOTES && ". Remove a file or shorten the notes."}</p>}
+        {total > MAX_NOTES_CHARS / 2 && <p className={cn("text-xs tabular-nums", total > MAX_NOTES_CHARS ? "text-destructive" : "text-muted-foreground")}>{count(total)} of {count(MAX_NOTES_CHARS)} characters{total > MAX_NOTES_CHARS && ". Remove a file or shorten the notes."}</p>}
         <div className="flex items-start gap-2">
           <Checkbox id="keep-notes" className="mt-0.5" checked={notes.keepWith} onCheckedChange={(v) => onNotes((n) => ({ ...n, keepWith: v === true }))} />
           <Label htmlFor="keep-notes" className="text-muted-foreground leading-snug font-normal">Save these with the proposal, so Claude can use them when it writes</Label>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant={summary ? "outline" : "default"} disabled={filling || Boolean(reading) || empty || total > MAX_NOTES} onClick={onFill}>{filling && <Spinner />}{filling ? "Reading your notes…" : summary ? "Fill again" : "Fill in the form"}</Button>
+          <Button type="button" variant={summary ? "outline" : "default"} disabled={filling || Boolean(reading) || empty || total > MAX_NOTES_CHARS} onClick={onFill}>{filling && <Spinner />}{filling ? "Reading your notes…" : summary ? "Fill again" : "Fill in the form"}</Button>
           {summary && !filling && <Button type="button" variant="ghost" onClick={onUndo}>Undo</Button>}
           {empty && !reading && <Button type="button" variant="ghost" onClick={() => type(EXAMPLE)}>Use example notes</Button>}
         </div>

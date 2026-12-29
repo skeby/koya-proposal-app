@@ -7,7 +7,8 @@ type Given = { intake: Intake; materials: Pick<Material, "name" | "content">[] }
 export const data = (value: unknown) => JSON.stringify(value, null, 1).replace(/</g, "\\u003c")
 
 function given({ intake, materials }: Given): string {
-  const form = Object.fromEntries(FIELDS.map((f) => [f.key, isBlank(intake[f.key]) ? null : intake[f.key]]))
+  // The client's address is for sending only, so Claude never gets it.
+  const form = Object.fromEntries(FIELDS.filter((f) => f.key !== "client_email").map((f) => [f.key, isBlank(intake[f.key]) ? null : intake[f.key]]))
   return [
     "<form>", data(form), "</form>",
     "<supporting_material>",
@@ -41,7 +42,7 @@ const GUIDE: Record<SectionKey, string> = {
   proposed_solution: 'Two parts with these exact subheadings: "### Project scope" (what we will and will not do) and "### Recommended approach" (how we will go about it and why it suits them). If the scope is null, write only what the needs and services support.',
   deliverables: 'A "- " list. Each item is a bold name, a colon, and one sentence on what the client receives. Only deliverables the form or material supports.',
   timeline: "1 short paragraph on how the work runs within the timeline and what we need from the client. If the timeline is null, one sentence saying we will agree the dates together.",
-  pricing: "1 short paragraph on what the price covers, without stating the amount. If the price is null, one sentence saying we will confirm the price with them.",
+  pricing: "1 short paragraph on what the price covers, without stating the amount. If the price is null, one sentence saying we will confirm the price with them. End with Koya's standard line: if their needs change during the project, we will work with them to adjust the scope and pricing.",
   next_steps: "Koya's standard next step: if they are happy with the proposal, we send over an agreement to formalise the engagement and start the project, and they can reach us with any questions. Say this in 1 or 2 sentences or a short list, adding steps only if the form or material mentions them. Then one friendly closing sentence. No signature; the app adds it.",
 }
 

@@ -4,7 +4,7 @@ import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CopyIcon, ExternalL
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { markSent, retryPdf, sendToClient, setClientLink } from "@/app/actions"
+import { retryPdf, sendToClient, setClientLink, settleSend } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
 import { DeliveryWatch } from "@/components/proposal/delivery-watch"
 import { Ago } from "@/components/time"
@@ -20,6 +20,8 @@ type Props = {
   delivery: Delivery | null; to: string; saved: boolean; missing: string[]; seen: string | null; link: string | null
   /** Words the PDF cannot print, because its font has no such letters. */
   holes: string[]
+  /** Milliseconds until an unfinished send may be finished, and whether it is too old for that. Worked out on the server, because this computer's clock may be wrong. */
+  wait: number; tooOld: boolean
   /** Links from versions sent before this one. They keep working until someone turns them off. */
   earlier: { id: string; on: boolean; link: string; at: string }[]
 }
@@ -41,20 +43,19 @@ export function SendPanel(p: Props) {
   const unknown = d?.outcome === "unknown"
 
   // A send blocks a second one for 45 seconds. After that the page offers to finish it.
-  const [now, setNow] = useState(0)
-  const settled = !unfinished || !d?.last_attempt_at || Date.parse(d.last_attempt_at) + 46_000 <= now
+  const [settled, setSettled] = useState(p.wait === 0)
   useEffect(() => {
-    setNow(Date.now())
-    if (settled) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [settled])
+    setSettled(p.wait === 0)
+    if (!p.wait) return
+    const timer = setTimeout(() => setSettled(true), p.wait)
+    return () => clearTimeout(timer)
+  }, [p.wait])
 
-  const tooOld = unknown && d?.first_attempt_at && now - Date.parse(d.first_attempt_at) > 23 * 3600_000
+  const tooOld = p.tooOld
   const ready = Boolean(live && p.mine && !sent && p.saved && d.pdf_path && p.missing.length === 0 && settled)
   const label = unfinished || unknown ? "Finish sending" : p.status === "delivery_failed" ? "Send again" : "Send to client"
-  const send = (force: boolean) => (close: () => void) =>
-    run(() => sendToClient(p.id, d!.id, p.seen!, force), { success: `Sent to ${p.to}`, quiet: true, then: close, failed: close })
+  const send = (close: () => void) =>
+    run(() => sendToClient(p.id, d!.id, p.seen!), { success: `Sent to ${p.to}`, quiet: true, then: close, failed: close })
 
   return (
     <div className="grid content-start gap-6">
@@ -94,20 +95,21 @@ export function SendPanel(p: Props) {
         <div className="grid gap-2">
           {tooOld ? (
             <div className="grid gap-3">
-              <p className="text-sm">This attempt is more than 23 hours old, so the app cannot retry it safely. Look for the email to {p.to} in Resend, then choose what you found.</p>
+              <p className="text-sm">This attempt is more than 23 hours old, so the app cannot retry it safely. Look for the email to {p.to} in Resend, then choose what you found. If it did not go out, you can send it again or edit it.</p>
               <div className="flex flex-wrap gap-2">
                 <Confirm busy={busy} title="Mark it as sent?" action="Mark as sent" description={`Use this if Resend shows that the email to ${p.to} went out. Nothing is sent again.`}
                   trigger={<Button disabled={busy}><CircleCheckIcon />It went out</Button>}
-                  onConfirm={(close) => run(() => markSent(p.id, d!.id), { success: "Marked as sent", then: close, failed: close })} />
-                <Confirm busy={busy} title="Send it again?" action="Send again" disabled={!p.seen}
-                  description={`Use this only if Resend has no email to ${p.to}. If it did go out, they would get it twice.`}
-                  trigger={<Button variant="outline" disabled={busy || !ready}><SendIcon />It did not go out</Button>} onConfirm={send(true)} />
+                  onConfirm={(close) => run(() => settleSend(p.id, d!.id, true), { success: "Marked as sent", then: close, failed: close })} />
+                <Confirm busy={busy} title="Mark it as not sent?" action="It did not go out"
+                  description={`Use this only if Resend has no email to ${p.to}. If it did go out and you send it again, they get it twice. Nothing is sent now.`}
+                  trigger={<Button variant="outline" disabled={busy}><CircleAlertIcon />It did not go out</Button>}
+                  onConfirm={(close) => run(() => settleSend(p.id, d!.id, false), { success: "Marked as not sent", then: close, failed: close })} />
               </div>
             </div>
           ) : (
             <Confirm busy={busy} title={`${label === "Finish sending" ? "Finish sending" : "Send"} to ${p.to}?`} action={label} disabled={!p.seen}
               description="The client gets the email exactly as shown here, with the private link and the PDF. This cannot be undone."
-              trigger={<Button className="justify-self-start" disabled={busy || !ready}>{busy ? <Spinner /> : <SendIcon />}{label}</Button>} onConfirm={send(false)} />
+              trigger={<Button className="justify-self-start" disabled={busy || !ready}>{busy ? <Spinner /> : <SendIcon />}{label}</Button>} onConfirm={send} />
           )}
           {unfinished && !settled && <p className="text-muted-foreground text-xs">You can finish this in under a minute.</p>}
         </div>

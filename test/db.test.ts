@@ -26,6 +26,7 @@ async function draft(values: object = intake) {
   await call("save_run", sales, id, run, SIX, null)
   return id as string
 }
+const status = async (id: string) => (await row("select status from proposals where id=$1", id)).status
 const rev = async (id: string) => (await row("select revision from proposals where id=$1", id)).revision
 const submit = async (id: string) => call("submit_proposal", sales, id, await rev(id), 0)
 const decide = async (id: string, decision = "approved", comment = "", who = boss) => call("decide_proposal", who, id, await rev(id), decision, comment, true)
@@ -79,6 +80,20 @@ describe("reading and writing directly", () => {
     expect(await as(other, "select id from section_versions")).toHaveLength(0)
     expect(await as(other, "select id from events")).toHaveLength(0)
     expect(await as(boss, "select id from proposals")).toHaveLength(1)
+  })
+  it("shows another salesperson nothing of a proposal, in any table, and the approver everything", async () => {
+    const a = await approved()
+    await call("log_ai_call", sales, a.id, "draft", "m", 1, 1, 0.01, true, null, 5)
+    await call("reopen_proposal", sales, a.id)
+    await call("add_material", sales, a.id, crypto.randomUUID(), "paste", "Notes", null, "private notes", null)
+    for (const t of ["proposals", "materials", "section_versions", "current_sections", "approvals", "deliveries", "ai_calls", "events"]) {
+      const seen = async (who: string) => (await as(who, `select 1 from ${t}`)).length > 0
+      expect([t, await seen(sales), await seen(other), await seen(boss)]).toEqual([t, true, false, true])
+    }
+  })
+  it("keeps files private: both stores are closed, and nobody has a rule that opens them", async () => {
+    expect((await db.query("select id, public from storage.buckets order by id")).rows).toEqual([{ id: "materials", public: false }, { id: "proposal-pdfs", public: false }])
+    expect((await db.query("select 1 from pg_policies where schemaname = 'storage'")).rows).toEqual([])
   })
   it("gives an account without a role nothing at all", async () => {
     await draft()
@@ -178,6 +193,16 @@ describe("writing", () => {
     const m = crypto.randomUUID()
     await call("update_intake", sales, id, intake, await rev(id))
     expect(await h()).toBe(true)
+    // Claude never sees the address, so correcting it changes nothing that was written.
+    await call("update_intake", sales, id, { ...intake, client_email: "new@example.com" }, await rev(id))
+    expect(await h()).toBe(true)
+    // An old text that is brought back is still marked as written from the old inputs.
+    await call("edit_section", sales, id, "pricing", 1, "by hand")
+    await call("update_intake", sales, id, { ...intake, estimated_pricing: "₦2" }, await rev(id))
+    await call("restore_section", sales, id, "pricing", 2, 1)
+    expect(await h()).toBe(false)
+    await call("update_intake", sales, id, intake, await rev(id))
+    expect(await h()).toBe(true)
     await call("add_material", sales, id, m, "paste", "Notes", null, "some notes", null)
     expect(await h()).toBe(false)
     await refuses(call("add_material", sales, id, crypto.randomUUID(), "paste", "Big", null, "x".repeat(60000), null), /limit is 60,000/)
@@ -224,86 +249,132 @@ describe("approval", () => {
     const { id, delivery } = await approved()
     await refuses(call("edit_section", sales, id, "pricing", 1, "x"), /Edit proposal first/)
     await call("reopen_proposal", sales, id)
-    expect((await call("begin_send", sales, id, delivery, false)).code).toBe("not_approved")
+    expect((await call("begin_send", sales, id, delivery)).code).toBe("not_approved")
   })
 })
 
 describe("sending", () => {
   it("refuses without approval, without a saved client, or without a PDF, and logs each refusal", async () => {
     const id = await draft()
-    expect((await call("begin_send", sales, id, crypto.randomUUID(), false)).code).toBe("not_approved")
+    expect((await call("begin_send", sales, id, crypto.randomUUID())).code).toBe("not_approved")
     const a = await approved()
     await dropClient()
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("client")
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("client")
     await allow()
     await db.query("update deliveries set pdf_path=null where id=$1", [a.delivery])
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("pdf")
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("pdf")
     expect((await row("select count(*)::int n from events where type='email.refused' and level='error'")).n).toBe(3)
     expect((await row("select status from proposals where id=$1", a.id)).status).toBe("approved")
   })
   it("matches addresses whatever the capitals or spaces", async () => {
     await call("add_client", admin, "Amara Nwosu", " PALMGROVE ", "  AMARA@example.COM ")
     const a = await approved()
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).ok).toBe(true)
+    expect((await call("begin_send", sales, a.id, a.delivery)).ok).toBe(true)
   })
   it("refuses a client removed after approval, even if another company has the same address", async () => {
     await call("add_client", admin, "Amara Nwosu", "Lantern Books", "amara@example.com")
     const a = await approved()
     await call("remove_client", admin, (await row("select id from clients where company_name='Palmgrove'")).id)
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("client")
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("client")
   })
   it("refuses if the content no longer matches what was approved", async () => {
     await allow()
     const a = await approved()
     await db.query("update proposals set intake = intake || '{\"estimated_pricing\":\"₦1\"}' where id=$1", [a.id])
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("changed")
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("changed")
   })
   it("blocks a second send while one is running, and keeps the key if the result is unknown", async () => {
     await allow()
     const a = await approved()
-    const one = await call("begin_send", sales, a.id, a.delivery, false)
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("in_progress")
+    const one = await call("begin_send", sales, a.id, a.delivery)
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("in_progress")
     await db.query("update deliveries set last_attempt_at = now() - interval '1 minute' where id=$1", [a.delivery])
-    const two = await call("begin_send", sales, a.id, a.delivery, false)
+    const two = await call("begin_send", sales, a.id, a.delivery)
     expect(two.key).toBe(one.key)
     await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("already_sent")
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("already_sent")
   })
   it("uses a new key after a definite refusal", async () => {
     await allow()
     const a = await approved()
-    const one = await call("begin_send", sales, a.id, a.delivery, false)
+    const one = await call("begin_send", sales, a.id, a.delivery)
     await call("finish_send", sales, a.delivery, "rejected", null, "Refused", "422")
     expect((await row("select status from proposals where id=$1", a.id)).status).toBe("delivery_failed")
-    const two = await call("begin_send", sales, a.id, a.delivery, false)
+    const two = await call("begin_send", sales, a.id, a.delivery)
     expect(two.ok).toBe(true)
     expect(two.key).not.toBe(one.key)
   })
   it("asks for a manual check when an unknown send is older than Resend remembers", async () => {
     await allow()
     const a = await approved()
-    const one = await call("begin_send", sales, a.id, a.delivery, false)
+    const one = await call("begin_send", sales, a.id, a.delivery)
     await db.query("update deliveries set first_attempt_at = now() - interval '2 days', last_attempt_at = now() - interval '2 days' where id=$1", [a.delivery])
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("check_resend")
-    const forced = await call("begin_send", sales, a.id, a.delivery, true)
-    expect(forced.key).not.toBe(one.key)
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("check_resend")
+    // Someone looked in Resend and it never went out: now it can be sent again with a new key, or edited.
+    await call("settle_send", sales, a.id, a.delivery, false)
+    expect(await status(a.id)).toBe("delivery_failed")
+    expect((await call("begin_send", sales, a.id, a.delivery)).key).not.toBe(one.key)
+  })
+  it("lets an old unclear send that never went out be edited instead of sent again", async () => {
+    await allow()
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery)
+    await db.query("update deliveries set first_attempt_at = now() - interval '2 days', last_attempt_at = now() - interval '2 days'")
+    await refuses(call("reopen_proposal", sales, a.id), /may already be on its way/)
+    await call("settle_send", sales, a.id, a.delivery, false)
+    await call("reopen_proposal", sales, a.id)
+    expect(await status(a.id)).toBe("draft")
+  })
+  it("starts a second email without the dates of the one that bounced", async () => {
+    await allow()
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery)
+    await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
+    await call("record_email_event", "re_1", null, "delivered", "w1", null)
+    await db.query("update deliveries set sent_at = now() - interval '9 days', delivered_at = now() - interval '9 days', last_checked_at = now()")
+    await call("record_email_event", "re_1", null, "bounced", "w2", "Mailbox full")
+    await call("begin_send", sales, a.id, a.delivery)
+    await call("finish_send", sales, a.delivery, "sent", "re_2", null, null)
+    expect(await row("select sent_at > now() - interval '1 minute' fresh, delivered_at, complained_at from deliveries")).toEqual({ fresh: true, delivered_at: null, complained_at: null })
+    expect(await call("take_delivery_checks", 5)).toEqual(["re_2"])
+  })
+  it("does not let two sends at the same moment both take the last place of the day", async () => {
+    await allow()
+    const a = await approved(), b = await approved()
+    await db.query("insert into events(type,summary) select 'email.attempt','x' from generate_series(1,24)")
+    const pool = new pg.Pool({ connectionString: `${base}/koya_test`, max: 2 })
+    const [one, two] = [await pool.connect(), await pool.connect()]
+    await one.query("begin")
+    const first = (await one.query("select begin_send($1,$2,$3) as out", [sales, a.id, a.delivery])).rows[0].out
+    const second = two.query("select begin_send($1,$2,$3) as out", [sales, b.id, b.delivery])
+    await new Promise((ok) => setTimeout(ok, 200))
+    await one.query("commit")
+    expect([first.ok, (await second).rows[0].out.code]).toEqual([true, "limit"])
+    one.release(); two.release(); await pool.end()
   })
   it("will not let anyone edit while an email may be on its way", async () => {
     await allow()
     const a = await approved()
-    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("begin_send", sales, a.id, a.delivery)
     await refuses(call("reopen_proposal", sales, a.id), /may already be on its way/)
+  })
+  it("counts runs that are still going towards the daily limit", async () => {
+    await db.query("insert into ai_calls(actor_id,purpose,model,ok) select $1,'draft','m',true from generate_series(1,118)", [sales])
+    const [one, two, three] = [await call("create_proposal", sales, intake), await call("create_proposal", sales, intake), await call("create_proposal", sales, intake)]
+    await call("begin_run", sales, one, "draft")
+    await call("begin_run", sales, two, "draft")
+    await refuses(call("begin_run", sales, three, "draft"), /limit of 120/)
   })
   it("stops at 25 emails a day", async () => {
     await allow()
     const a = await approved()
     await db.query("insert into events(type,summary) select 'email.attempt','x' from generate_series(1,25)")
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).code).toBe("limit")
+    expect((await call("begin_send", sales, a.id, a.delivery)).code).toBe("limit")
   })
   it("records a bounce once, even if Resend reports it twice", async () => {
     await allow()
     const a = await approved()
-    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("begin_send", sales, a.id, a.delivery)
     expect(await call("record_email_event", "re_other", null, "bounced", "wh_0", "No such user")).toBe("unknown")
     await call("finish_send", sales, a.delivery, "sent", "re_9", null, null)
     expect(await call("record_email_event", "re_9", null, "bounced", "wh_1", "No such user")).toBe("recorded")
@@ -314,12 +385,11 @@ describe("sending", () => {
 })
 
 describe("sends that end badly or late", () => {
-  const status = async (id: string) => (await row("select status from proposals where id=$1", id)).status
   /** Sends the approved version, then approves and sends a second one. */
   async function twoVersions() {
     await allow()
     const a = await approved()
-    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("begin_send", sales, a.id, a.delivery)
     await call("finish_send", sales, a.delivery, "sent", "re_v1", null, null)
     await call("reopen_proposal", sales, a.id)
     await submit(a.id)
@@ -329,19 +399,19 @@ describe("sends that end badly or late", () => {
   }
   it("does not blame a new version for a late bounce of the old one", async () => {
     const v = await twoVersions()
-    await call("begin_send", sales, v.id, v.second, false)
+    await call("begin_send", sales, v.id, v.second)
     await call("finish_send", sales, v.second, "sent", "re_v2", null, null)
     expect(await call("record_email_event", "re_v1", null, "bounced", "wh_late", "Full")).toBe("recorded")
     expect(await status(v.id)).toBe("sent")
   })
   it("refuses to send an older version's email", async () => {
     const v = await twoVersions()
-    expect((await call("begin_send", sales, v.id, v.delivery, false)).code).toBe("changed")
+    expect((await call("begin_send", sales, v.id, v.delivery)).code).toBe("changed")
   })
   it("never replaces a saved send with a slower attempt that got no answer", async () => {
     await allow()
     const a = await approved()
-    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("begin_send", sales, a.id, a.delivery)
     await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
     await call("finish_send", sales, a.delivery, "unknown", null, "No answer", "x")
     expect(await status(a.id)).toBe("sent")
@@ -349,7 +419,7 @@ describe("sends that end badly or late", () => {
   it("settles an unrecorded send from Resend's report, but only for that exact attempt", async () => {
     await allow()
     const a = await approved()
-    const { key } = await call("begin_send", sales, a.id, a.delivery, false)
+    const { key } = await call("begin_send", sales, a.id, a.delivery)
     expect(await call("record_email_event", "re_5", key.replace(/1$/, "2"), "delivered", "wh_a", null)).toBe("unknown")
     expect(await status(a.id)).toBe("sending")
     expect(await call("record_email_event", "re_5", key, "delivered", "wh_b", null)).toBe("recorded")
@@ -358,23 +428,23 @@ describe("sends that end badly or late", () => {
     await call("finish_send", sales, a.delivery, "sent", "re_5", null, null)
     expect((await row("select count(*)::int n from events where type='email.sent'")).n).toBe(1)
   })
-  it("ignores a forced resend while a normal retry is still safe", async () => {
+  it("uses the same key again while a normal retry is still safe", async () => {
     await allow()
     const a = await approved()
-    const one = await call("begin_send", sales, a.id, a.delivery, false)
+    const one = await call("begin_send", sales, a.id, a.delivery)
     await db.query("update deliveries set last_attempt_at = now() - interval '1 minute' where id=$1", [a.delivery])
-    expect((await call("begin_send", sales, a.id, a.delivery, true)).key).toBe(one.key)
+    expect((await call("begin_send", sales, a.id, a.delivery)).key).toBe(one.key)
   })
   it("lets the salesperson mark an old unfinished send as sent, and nobody else", async () => {
     await allow()
     const a = await approved()
-    await call("begin_send", sales, a.id, a.delivery, false)
-    await refuses(call("mark_sent", sales, a.id, a.delivery), /Finish sending instead/)
+    await call("begin_send", sales, a.id, a.delivery)
+    for (const out of [true, false]) await refuses(call("settle_send", sales, a.id, a.delivery, out), /Finish sending instead/)
     await db.query("update deliveries set first_attempt_at = now() - interval '2 days' where id=$1", [a.delivery])
-    await refuses(call("mark_sent", other, a.id, a.delivery), /belongs to someone else/)
-    await call("mark_sent", sales, a.id, a.delivery)
+    await refuses(call("settle_send", other, a.id, a.delivery, true), /belongs to someone else/)
+    await call("settle_send", sales, a.id, a.delivery, true)
     expect(await status(a.id)).toBe("sent")
-    await refuses(call("mark_sent", sales, a.id, a.delivery), /already been settled/)
+    await refuses(call("settle_send", sales, a.id, a.delivery, true), /already been settled/)
   })
   it("does not deadlock when sends finish while others start", async () => {
     await allow()
@@ -386,7 +456,7 @@ describe("sends that end badly or late", () => {
       await db.query("update proposals set status='sending' where id=$1", [a.id])
       await db.query("delete from events")
       await Promise.all([
-        go("select public.begin_send($1,$2,$3,false)", [sales, a.id, a.delivery]),
+        go("select public.begin_send($1,$2,$3)", [sales, a.id, a.delivery]),
         go("select public.finish_send($1,$2,'unknown',null,'x','x')", [sales, a.delivery]),
         go("select public.record_email_event('re_x',$1,'delivered',$2,null)", [`proposal-${a.delivery}-1`, `wh_${i}`]),
       ])
@@ -451,10 +521,9 @@ describe("rules that are easy to lose", () => {
 })
 
 describe("found by the second review and the first live run", () => {
-  const status = async (id: string) => (await row("select status from proposals where id=$1", id)).status
   const sent = async (resend = "re_1") => {
     const a = await approved()
-    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("begin_send", sales, a.id, a.delivery)
     await call("finish_send", sales, a.delivery, "sent", resend, null, null)
     return a
   }
@@ -475,11 +544,11 @@ describe("found by the second review and the first live run", () => {
   it("makes the PDF again after a refused send, but never while the send is unclear", async () => {
     await allow()
     const a = await approved()
-    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("begin_send", sales, a.id, a.delivery)
     await refuses(call("set_pdf", a.delivery, sales, "new.pdf", null), /may already be on its way/)
     await call("finish_send", sales, a.delivery, "rejected", null, "The saved PDF could not be opened", "x")
     await call("set_pdf", a.delivery, sales, "new.pdf", null)
-    expect((await call("begin_send", sales, a.id, a.delivery, false)).ok).toBe(true)
+    expect((await call("begin_send", sales, a.id, a.delivery)).ok).toBe(true)
   })
   it("records a spam complaint as delivered and marked, once", async () => {
     const a = await sent()
@@ -572,7 +641,7 @@ describe("the client link", () => {
     const first = await approved()
     const token = (await row("select token from deliveries where id=$1", first.delivery)).token
     const send = async (delivery: string, result: string) => {
-      expect((await call("begin_send", sales, first.id, delivery, false)).ok).toBe(true)
+      expect((await call("begin_send", sales, first.id, delivery)).ok).toBe(true)
       await call("finish_send", sales, delivery, result, `r-${delivery}`, null, null)
     }
     await send(first.delivery, "sent")
@@ -593,7 +662,7 @@ describe("the client link", () => {
     const { token } = await row("select token from deliveries where id=$1", a.delivery)
     expect(token).toMatch(/^[0-9a-f]{64}$/)
     expect(await call("client_page", token)).toBeNull()
-    await call("begin_send", sales, a.id, a.delivery, false)
+    await call("begin_send", sales, a.id, a.delivery)
     await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
     expect((await call("client_page", token)).content.sections.pricing).toBe("e")
     await call("reopen_proposal", sales, a.id)
@@ -655,11 +724,13 @@ describe("clients and roles", () => {
         await allowed(decide(id, "changes_requested", "", who).catch((e) => { if (!/Say what needs/.test(e.message)) throw e })),
         await allowed(call("add_client", who, "A", `Company of ${name}`, "a@b.co")),
         await allowed(call("set_drill", who, "email", true)),
+        // Refused because there is no such client only once the role is allowed to remove one.
+        await allowed(call("remove_client", who, crypto.randomUUID()).catch((e) => { if (!/already removed/.test(e.message)) throw e })),
       ]
     }
     expect(found).toEqual({
-      sales: [true, false, false, false, false], boss: [false, true, true, false, false],
-      manager: [true, true, true, true, false], admin: [true, true, true, true, true],
+      sales: [true, false, false, false, false, false], boss: [false, true, true, false, false, false],
+      manager: [true, true, true, true, false, true], admin: [true, true, true, true, true, true],
     })
   })
   it("never lets anyone decide on their own proposal, whatever their role", async () => {
@@ -677,8 +748,27 @@ describe("clients and roles", () => {
   it("does not let someone change or send a proposal that is not theirs, whatever their role", async () => {
     const a = await approved()
     for (const who of [manager, admin]) {
-      await refuses(call("begin_send", who, a.id, a.delivery, false), /belongs to someone else/)
+      await refuses(call("begin_send", who, a.id, a.delivery), /belongs to someone else/)
       await refuses(call("reopen_proposal", who, a.id), /belongs to someone else/)
+    }
+    const id = await draft(), note = crypto.randomUUID()
+    await call("add_material", sales, id, note, "paste", "Notes", null, "some notes", null)
+    const run = await call("begin_run", sales, id, "timeline")
+    await refuses(call("add_material", sales, id, crypto.randomUUID(), "paste", "Late", null, "late notes", null), /Claude is writing/)
+    for (const who of [manager, admin]) {
+      const theirs = /belongs to someone else/
+      await refuses(call("save_run", who, id, run, { timeline: "x" }, null), theirs)
+      await refuses(call("save_check", who, id, run, {}), theirs)
+      await refuses(call("fail_run", who, id, run, "claude", "x", null), theirs)
+      await refuses(call("pause_run", who, id, run), theirs)
+      await refuses(call("remove_material", who, id, note), theirs)
+      await refuses(call("add_material", who, id, crypto.randomUUID(), "paste", "N", null, "n", null), theirs)
+      await refuses(call("update_intake", who, id, intake, 1), theirs)
+      await refuses(call("edit_section", who, id, "pricing", 1, "x"), theirs)
+      await refuses(call("restore_section", who, id, "pricing", 1, 1), theirs)
+      await refuses(call("begin_run", who, id, "draft"), theirs)
+      await refuses(call("submit_proposal", who, id, 1, 0), theirs)
+      await refuses(call("withdraw_proposal", who, id), theirs)
     }
   })
   it("refuses a role that approves without reading, and a permission nobody knows", async () => {

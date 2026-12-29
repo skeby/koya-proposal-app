@@ -56,7 +56,7 @@ with sync_playwright() as pw:
     state(claude="ok"); ok("three failures in a row are logged three times and send one alert", log(i2).count("claude.failed") == 3 and alerts("Claude failed for Retry Ltd") == 1, f"{log(i2).count('claude.failed')} logged, {alerts('Claude failed for Retry Ltd')} alerts")
 
     # starting a send breaks
-    sql("alter function begin_send(uuid, uuid, uuid, boolean) rename to begin_send_off"); send(i); expect(s.get_by_text("The send could not be started").first).to_be_visible(); sql("alter function begin_send_off(uuid, uuid, uuid, boolean) rename to begin_send")
+    sql("alter function begin_send(uuid, uuid, uuid) rename to begin_send_off"); send(i); expect(s.get_by_text("The send could not be started").first).to_be_visible(); sql("alter function begin_send_off(uuid, uuid, uuid) rename to begin_send")
     ok("a database error while starting a send is logged, and nothing went out", "email.error" in log(i) and status(i) == "approved" and not [e for e in state()["emails"] if "delivered@resend.dev" in str(e["to"])])
     send(i); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000)
 
@@ -69,8 +69,40 @@ with sync_playwright() as pw:
     q.reload(); after = q.get_by_text(newer).count(); q.screenshot(path=S + "83-older-version.png"); q.goto(f"{B}/p/{token(1)}")
     ok("an old link says so once a newer version is sent, and not before", [before, waiting, after, q.get_by_text(newer).count()] == [0, 0, 1, 0])
 
+    # ticks do not carry over to something else
+    i = new(company_name="Ticks Ltd"); generate(); s.locator("#section-pricing > button").click(); s.fill("#text-pricing", "There is a warranty."); btn(s, "Save").click(); toast(s, "Pricing saved"); s.wait_for_timeout(400)
+    btn(s, "Send for approval").click(); dialog(s).get_by_role("checkbox").click(); btn(s, "Cancel").click(); s.wait_for_timeout(200)
+    s.fill("#text-pricing", "There is a warranty, a discount and a refund."); btn(s, "Save").click(); toast(s, "Pricing saved"); s.wait_for_timeout(600)
+    btn(s, "Send for approval").click(); ok("the tick for one point does not count for three", dialog(s).get_by_text("I checked these 3 points").count() == 1 and not dialog(s).get_by_role("checkbox").is_checked() and dialog(s).get_by_role("button", name="Send for approval").is_disabled())
+    dialog(s).get_by_role("checkbox").click(); dialog(s).get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval")
+    a.goto(f"{B}/proposals/{i}"); btn(a, "Approve").click(); dialog(a).get_by_role("checkbox").click()
+    s.goto(f"{B}/proposals/{i}"); btn(s, "Withdraw").click(); dialog(s).get_by_role("button", name="Withdraw").click(); toast(s, "Withdrawn"); s.goto(f"{B}/proposals/{i}/inputs"); s.fill("#client_email", "delivered+other@resend.dev"); btn(s, "Save changes").click(); toast(s, "Inputs saved")
+    s.goto(f"{B}/proposals/{i}"); s.wait_for_timeout(400); ok("correcting the address does not mark the text as old", s.get_by_text("Written before the inputs changed").count() == 0); submit(); toast(s, "Sent for approval")
+    dialog(a).get_by_role("button", name="Approve").click(); toast(a, "changed since you opened it"); a.wait_for_timeout(800); closed = dialog(a).count() == 0; btn(a, "Approve").click(); a.wait_for_timeout(300)
+    ok("the approver's tick for one address does not count for another", closed and dialog(a).get_by_text("delivered+other@resend.dev").count() >= 1 and not dialog(a).get_by_role("checkbox").is_checked() and status(i) == "in_review"); btn(a, "Cancel").click()
+
+    # an unclear send that never went out can be edited
+    i = new(company_name="Unclear Ltd"); generate(); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); press_approve(); toast(a, "Approved"); state(resend="down"); send(i); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=30000); state(resend="ok")
+    sql(f"update deliveries set first_attempt_at=now()-interval '2 days', last_attempt_at=now()-interval '2 days' where proposal_id='{i}'"); s.reload(); btn(s, "It did not go out").click(); dialog(s).get_by_role("button", name="It did not go out").click(); toast(s, "Marked as not sent"); s.wait_for_timeout(500); s.screenshot(path=S + "86-not-sent.png")
+    ok("after 'It did not go out' it can be sent again or edited", btn(s, "Send again").is_enabled() and btn(s, "Edit proposal").count() == 1 and status(i) == "delivery_failed")
+
+    # a wrong clock on this computer changes nothing about an unfinished send
+    slow = br.new_context(viewport={"width": 1440, "height": 900}, storage_state=s.context.storage_state()); slow.add_init_script("const real = Date.now; Date.now = () => real() - 1800e3"); t = slow.new_page()
+    sql(f"update proposals set status='sending' where id='{i}'; update deliveries set outcome='unknown', first_attempt_at=now()-interval '2 minutes', last_attempt_at=now()-interval '2 minutes' where proposal_id='{i}'")
+    t.goto(f"{B}/proposals/{i}/email"); t.wait_for_timeout(600); ok("a clock that is 30 minutes slow does not block Finish sending", btn(t, "Finish sending").is_enabled()); slow.close()
+    s.goto(B + "/proposals?show=failed"); ok("the list says why, in the same words as the dashboard", s.locator("table tr").filter(has_text="Unclear Ltd").get_by_text("The app stopped before it could save how the send ended.").count() == 1)
+    sql(f"update proposals set status='approved' where id='{i}'; update deliveries set outcome=null, pdf_path=null, pdf_error='x' where proposal_id='{i}'"); s.goto(B + "/proposals?show=failed"); ok("a PDF that failed is listed as a failure, not as ready to send", s.locator("table tr").filter(has_text="Unclear Ltd").get_by_text("The PDF could not be created").count() == 1)
+
+    # a sign-in link cannot lead to another site
+    r = s.context.request.get(B + "/sign-in?next=/.//evil.example/login", max_redirects=0); ok("a sign-in link cannot lead to another site", r.headers.get("location", "").endswith("/dashboard") and "evil" not in r.headers.get("location", ""), r.headers.get("location"))
+
+    # the address in the notes is not the one in the form
+    i = new(company_name="Address Ltd"); btn(s, "Paste text").click(); s.fill("#paste-text", "Call with Amara at Address Ltd. Write to amara@addressltd.example with the proposal. Tunde is sales@koya.test."); btn(s, "Add notes").click(); toast(s, "Notes added"); s.wait_for_timeout(400); generate()
+    shown = s.get_by_text("The notes have another email address").count() == 1 and s.get_by_text("the notes say amara@addressltd.example.").count() == 1; s.screenshot(path=S + "89-address.png"); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); panel = a.get_by_role("complementary", name="For your decision").get_by_text("the notes say amara@addressltd.example").count()
+    asked = json.dumps(state()["asked"][-2:]); ok("an address in the notes that differs from the form is pointed out to both people", shown and panel == 1); ok("Claude is not given the address in the form", "delivered@resend.dev" not in asked and "Address Ltd" in asked)
+
     # a name the PDF cannot print
-    i = new(company_name="Letters Ltd", client_name="王小明"); generate(); s.goto(f"{B}/proposals/{i}/email"); s.wait_for_timeout(300); s.screenshot(path=S + "84-letters.png"); ok("the Email page names what the PDF cannot print", s.get_by_text("The PDF cannot print “王小明”").count() == 1)
+    i = new(company_name="Letters Ltd", client_name="王小明"); generate(); ok("the salesperson is told before approval what the PDF cannot print", s.get_by_text("Left out of the PDF").count() == 1); btn(s, "Send for approval").click(); ok("and it is one of the points to tick", dialog(s).get_by_text("The PDF cannot print “王小明”").count() == 1); btn(s, "Cancel").click(); s.goto(f"{B}/proposals/{i}/email"); s.wait_for_timeout(300); s.screenshot(path=S + "84-letters.png"); ok("the Email page names what the PDF cannot print", s.get_by_text("The PDF cannot print “王小明”").count() == 1)
 
     # half an emoji at the end of a name that is cut to length
     i = new(company_name="Emoji Ltd"); s.set_input_files("input[type=file]", {"name": "x" * 119 + "😀.txt", "mimeType": "text/plain", "buffer": b"The front desk opens at seven and the Lekki clinic goes first in the pilot."}); toast(s, "Added"); ok("a file name cut in the middle of an emoji is saved", sql(f"select count(*) from materials where proposal_id='{i}'") == "1")
@@ -93,5 +125,11 @@ with sync_playwright() as pw:
     ok("the page and the filter are in the address, and Back works", second and drafts and one and "show=draft" in s.url and rows() == 20)
     s.goto(B + "/proposals?show=nonsense&page=999"); ok("a page that does not exist shows the last one", rows() == total - (total - 1) // 20 * 20, f"{rows()} rows")
     s.set_viewport_size({"width": 390, "height": 844}); s.wait_for_timeout(300); ok("the list with pages fits a phone", s.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0); s.screenshot(path=S + "m-list-pages.png", full_page=True)
+    # the database is down
+    s.set_viewport_size({"width": 1440, "height": 900}); link = f"{B}/p/{sql('select token from deliveries where link_enabled and first_attempt_at is not null limit 1')}"; known = len(errors)
+    sql("alter function client_page(text) rename to client_page_off; alter table proposals rename to proposals_off"); s.goto(B + "/proposals"); s.wait_for_timeout(500); mine = s.get_by_text("This page could not load").count(); s.screenshot(path=S + "87-database-down.png")
+    q.goto(link); q.wait_for_timeout(500); theirs = q.get_by_text("The proposal could not be opened").count(); q.screenshot(path=S + "88-client-database-down.png"); sql("alter table proposals_off rename to proposals; alter function client_page_off(text) rename to client_page")
+    s.get_by_role("button", name="Try again").click(); s.wait_for_timeout(1500); q.get_by_role("button", name="Try again").click(); q.wait_for_timeout(1500)
+    ok("with the database down, people and clients see our own page, and Try again works once it is back", mine == 1 and theirs == 1 and rows() > 0 and q.get_by_text("Prepared for").count() == 1, f"{mine} {theirs} {rows()}"); del errors[known:]
     print("console errors:", json.dumps(sorted(set(errors)), indent=1))
 bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); print("FAILED:", bad) if bad else None

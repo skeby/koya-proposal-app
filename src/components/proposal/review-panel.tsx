@@ -1,7 +1,7 @@
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react"
 import { Ago } from "@/components/time"
-import { FIELD_LABEL, SECTION_TITLE, isBlank, type FieldKey } from "@/lib/proposal/fields"
-import { currentCheck, type SectionCheck } from "@/lib/proposal/review"
+import { FIELD_LABEL, isBlank, type FieldKey } from "@/lib/proposal/fields"
+import { currentCheck } from "@/lib/proposal/review"
 import type { Material, Proposal } from "@/lib/types"
 
 /** The parts of the form that Claude writes from. Names, dates, timeline and price are copied by code, so they need no comparing. */
@@ -18,22 +18,14 @@ function Note({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
 }
 
 /** What the approver needs beside the proposal to decide. Everything else is in the Inputs and Email tabs. */
-export function ReviewPanel({ proposal, materials, checks, saved, others, asked }: {
-  proposal: Proposal; materials: Material[]; checks: SectionCheck[]
+export function ReviewPanel({ proposal, materials, points, saved, others, asked }: {
+  proposal: Proposal; materials: Material[]; points: string[]
   /** Whether this is a saved client, and which other addresses their company is saved with. */
   saved: boolean; others: string[]
   /** The changes asked for the last time it was sent back. */
   asked: { name: string; comment: string; at: string } | null
 }) {
   const check = currentCheck(proposal)
-  const points = [
-    ...checks.flatMap((c) => [
-      ...c.warnings.map((w) => `${SECTION_TITLE[c.key]}: “${w.text}”. ${w.reason}`),
-      ...(c.stale ? [`${SECTION_TITLE[c.key]}: the inputs changed after this was written.`] : []),
-    ]),
-    ...(check?.conflicts ?? []).map((c) => `${c.topic}: the form says “${c.form_says}”, the material says “${c.material_says}”.`),
-    ...(check?.instructions_in_material ? ["Some of the material reads like commands to an AI. Claude was told to ignore them."] : []),
-  ]
   return (
     <aside aria-label="For your decision" tabIndex={0} className="min-w-0 gap-5 text-sm max-lg:contents lg:sticky lg:grid lg:top-17 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:pr-2">
       <Part title="Before you approve" early>

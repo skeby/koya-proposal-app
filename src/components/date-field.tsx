@@ -25,7 +25,7 @@ export function DateField({ id, value, today, onChange, className, ...props }: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button id={id} type="button" variant="outline" className={cn("dark:bg-input/30 w-full justify-between bg-transparent px-3 font-normal", !value && "text-muted-foreground", className)} {...props}>
+        <Button id={id} type="button" variant="outline" aria-label={`Date of call: ${value ? formatDate(value) : "not chosen"}`} className={cn("dark:bg-input/30 w-full justify-between bg-transparent px-3 font-normal", !value && "text-muted-foreground", className)} {...props}>
           {value ? formatDate(value) : "Choose a date"}<CalendarIcon className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>

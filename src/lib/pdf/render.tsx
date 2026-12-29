@@ -32,8 +32,20 @@ const s = StyleSheet.create({
   footer: { position: "absolute", top: 800, fontSize: 8, color: "#737373", lineHeight: 1.2 },
 })
 
-/** The font has no emoji, and a missing character would print as a wrong one. It does have ©, ® and ™. */
-const plain = (text: string) => text.normalize("NFC").replace(/(?![©®™])[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu, "")
+/** Set before anything is drawn. True for the characters the font can print. */
+let inFont: (code: number) => boolean = () => true
+async function loadFont() {
+  await Font.load({ fontFamily: "Inter", fontWeight: 400 })
+  const { data } = Font.getFont({ fontFamily: "Inter", fontWeight: 400 }) as unknown as { data: { hasGlyphForCodePoint: (code: number) => boolean } }
+  inFont = (code) => data.hasGlyphForCodePoint(code)
+}
+
+/**
+ * A character the font does not have would print as a different one, such as "C" for "元". Emoji are only
+ * decoration, so they go. Anything else becomes "□", so that a gap can be seen. The app warns about these before approval.
+ */
+const plain = (text: string) =>
+  [...text.normalize("NFC")].map((c) => (/\s/.test(c) || inFont(c.codePointAt(0)!) ? c : /[\p{Extended_Pictographic}\p{Cf}\p{Mn}\p{Me}\p{Emoji_Modifier}\p{Regional_Indicator}]/u.test(c) ? "" : "□")).join("")
 
 const Runs = ({ runs }: { runs: Run[] }) => (
   <>{runs.map((r, i) => <Text key={i} style={r.bold ? { fontWeight: 600 } : {}}>{plain(r.text)}</Text>)}</>
@@ -41,6 +53,8 @@ const Runs = ({ runs }: { runs: Run[] }) => (
 
 /** An item stays on one page, unless it is so long that it might not fit on one. */
 const isLong = (runs: Run[]) => runs.reduce((n, r) => n + r.text.length, 0) > 1500
+/** A price of a few lines stays in one box. A very long one has to be able to go on to the next page. */
+const isTall = (value: string) => value.split("\n").length > 15
 const Item = ({ runs }: { runs: Run[] }) => (
   <View style={s.item} wrap={isLong(runs)}><Text style={s.bullet}>•</Text><Text style={{ flex: 1 }}><Runs runs={runs} /></Text></View>
 )
@@ -51,7 +65,7 @@ function Section({ section }: { section: DocSection }) {
   const list = first?.type === "list" ? first : null
   return (
     <View style={s.section}>
-      <View wrap={first?.type === "paragraph" || Boolean(list && isLong(list.items[0]))}>
+      <View wrap={first?.type === "paragraph" || Boolean(list && isLong(list.items[0])) || (first?.type === "fact" && isTall(first.value))}>
         <Text style={s.heading} minPresenceAhead={50}>{section.number}. {section.title}</Text>
         {list ? <Item runs={list.items[0]} /> : first && <PdfBlock block={first} />}
       </View>
@@ -71,7 +85,7 @@ function PdfBlock({ block }: { block: Block }) {
       </View>
     )
     case "fact": return (
-      <View style={s.box} wrap={false}><Text style={s.label}>{block.label}</Text><Text style={s.value}>{plain(block.value)}</Text></View>
+      <View style={s.box} wrap={isTall(block.value)}><Text style={s.label}>{block.label}</Text><Text style={s.value}>{plain(block.value)}</Text></View>
     )
     // An approved proposal has no gaps. If one ever got here, stop rather than print it.
     case "gap": throw new Error(`The approved proposal is missing: ${block.label}`)
@@ -79,6 +93,7 @@ function PdfBlock({ block }: { block: Block }) {
 }
 
 export async function renderPdf(doc: ProposalDoc): Promise<Buffer> {
+  await loadFont()
   return renderToBuffer(
     <Document title={doc.title} author="Koya Talent" language="en">
       <Page size="A4" style={s.page}>

@@ -81,6 +81,7 @@ http.createServer(async (req, res) => {
       const where = [], values = []
       for (const [k, v] of url.searchParams) {
         if (["select", "order", "limit", "offset"].includes(k)) continue
+        if (v.startsWith("neq.")) { values.push(v.slice(4)); where.push(`${quote(k)} <> $${values.length}`); continue }
         if (v === "is.null") { where.push(`${quote(k)} is null`); continue }
         if (v.startsWith("gt.")) { values.push(v.slice(3)); where.push(`${quote(k)} > $${values.length}`); continue }
         const m = /^eq\.(.*)$/.exec(v)

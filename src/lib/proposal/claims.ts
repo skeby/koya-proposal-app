@@ -16,15 +16,16 @@ const SCALE: Record<string, number> = {
 }
 const CURRENCY: Record<string, string> = {
   "₦": "NGN", n: "NGN", "#": "NGN", ngn: "NGN", naira: "NGN", "$": "USD", usd: "USD", dollar: "USD", dollars: "USD",
-  "€": "EUR", eur: "EUR", euro: "EUR", euros: "EUR", "£": "GBP", gbp: "GBP", pound: "GBP", pounds: "GBP", "₵": "GHS", ghs: "GHS",
+  "€": "EUR", eur: "EUR", euro: "EUR", euros: "EUR", "£": "GBP", gbp: "GBP", pound: "GBP", pounds: "GBP", "₵": "GHS", "gh₵": "GHS", ghs: "GHS", cedi: "GHS", cedis: "GHS",
+  "us$": "USD", kes: "KES", ksh: "KES", shilling: "KES", shillings: "KES", zar: "ZAR", rand: "ZAR", xof: "XOF", cfa: "XOF",
 }
-const CODES = "NGN|USD|EUR|GBP|GHS"
-const AFTER = `${CODES}|naira|dollars?|euros?|pounds?`
+const CODES = "NGN|USD|EUR|GBP|GHS|KES|KSh|ZAR|XOF|CFA"
+const AFTER = `${CODES}|naira|dollars?|euros?|pounds?|cedis?|shillings?|rand`
 /** People also type naira as N750k or #500,000. A short N3 or #1 is not money. */
 const TYPED_NAIRA = "[N#](?=\\d{3}|\\d{1,3},\\d|\\d+(?:\\.\\d+)?\\s?(?:thousand|million|billion|mn|bn|k|m)\\b)"
 // Groups: currency before, digits, scale, percent, currency after.
 const NUMBER = new RegExp(
-  `(?<![\\p{L}\\d_.])(?<!\\p{L}-)([₦$€£₵]\\s?|(?:${CODES})\\s?|${TYPED_NAIRA})?(\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?)(?:\\s?(thousand|million|billion|mn|bn|k|m|b)\\b)?(\\s?%|\\s?percent\\b|\\s?per cent\\b)?(?:\\s?(${AFTER})\\b)?`, "giu"
+  `(?<![\\p{L}\\d_.])(?<!\\p{L}-)((?:US(?=\\$)|GH(?=₵))?[₦$€£₵]\\s?|(?:${CODES})\\s?|${TYPED_NAIRA})?(\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?)(?:\\s?(thousand|million|billion|mn|bn|k|m|b)\\b)?(\\s?%|\\s?percent\\b|\\s?per cent\\b)?(?:\\s?(${AFTER})\\b)?`, "giu"
 )
 // Groups: tens, units after them, any other small number, scale, currency after.
 const WORD = new RegExp(
@@ -39,6 +40,11 @@ const unitName = (typed: string) => UNITS.find(([, forms]) => new RegExp(`^(?:${
 const MONTH = /\b(January|February|March|April|June|July|August|September|October|November|December)\b/g
 /** "May" is also a verb, so it only counts next to a date word or a number. */
 const MAY = /\b(?:in|by|on|from|until|since|before|after|early|mid|late|\d{1,2}(?:st|nd|rd|th)?)[\s-]May\b|\bMay \d{1,4}\b/gi
+
+/** A length of time or a date without a number in it. */
+const SOON = /\b(?:in|within) (?:an?|the next) (?:hour|day|week|fortnight|month|year)\b|\b(?:tomorrow|overnight|next (?:week|month|year))\b/gi
+/** A web address or an email address. An invented one would send the client somewhere else. */
+const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s)\]>"”]+|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+|\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|net|org|io|co|app|dev|ng|gh|ke|za|uk|me|biz|info)\b(?:\/[^\s)\]>"”]*)?/giu
 
 const PROMISES: [RegExp, string][] = [
   [/\bguarant(?:ee|ees|eed)\b/gi, "a guarantee"],
@@ -122,6 +128,7 @@ export function findUnsupported(text: string, form: string[], notes: string[] = 
     if (inForm.some(backs(f))) continue
     const noted = inNotes.filter(backs(f))
     if (!noted.length) warnings.set(f.text, REASON(f))
+    else if (/^\d{9,}$/.test(f.text)) warnings.set(f.text, "This looks like a phone or account number from the notes. Check that the client should see it.")
     else if (f.money || noted.every((k) => k.money)) warnings.set(f.text, "This amount is in the notes, but not in the form. Check that the client should see it.")
   }
   for (const m of body.matchAll(MONTH)) {
@@ -130,6 +137,11 @@ export function findUnsupported(text: string, form: string[], notes: string[] = 
     }
   }
   for (const m of body.matchAll(MAY)) if (m[0].includes("May") && !/\bMay\b/.test(given)) warnings.set(m[0], "This date is not in the inputs.")
+  for (const m of body.matchAll(SOON)) if (!lower.includes(m[0].toLowerCase())) warnings.set(m[0], "This length of time is not in the inputs.")
+  for (const m of body.matchAll(ADDRESS)) {
+    const address = m[0].replace(/[.,;:!?]+$/, "")
+    if (!lower.includes(address.toLowerCase())) warnings.set(address, "This address is not in the inputs.")
+  }
   for (const [pattern, what] of PROMISES) {
     for (const m of body.matchAll(pattern)) {
       if (!lower.includes(m[0].toLowerCase())) warnings.set(m[0], `This mentions ${what} that is not in the inputs.`)

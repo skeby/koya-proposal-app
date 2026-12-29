@@ -12,12 +12,12 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pageUser } from "@/lib/auth"
-import { contentOf, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
+import { addressesInNotes, contentOf, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
 import { otherAddresses, savedClient } from "@/lib/clients"
 import { onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
-import { checkSections, countToCheck, currentCheck } from "@/lib/proposal/review"
+import { checkSections, currentCheck, pointsToCheck } from "@/lib/proposal/review"
 import { runIsLive, runProblem } from "@/lib/proposal/status"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -83,7 +83,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
 
   if (mine && proposal.status === "draft") {
     return shell(
-      <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} me={me.id}
+      <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} addresses={await addressesInNotes(proposal, materials)} me={me.id}
         names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))}
         feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by]?.full_name ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
     )
@@ -92,14 +92,15 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const content = contentOf(proposal, sections)
   const doc = buildDocument(content)
   if (deciding) {
-    const clients = await getClients(), saved = Boolean(savedClient(clients, proposal)), others = otherAddresses(clients, proposal)
+    const points = pointsToCheck(proposal, sections, checks, await addressesInNotes(proposal, materials)), clients = await getClients(), saved = Boolean(savedClient(clients, proposal)), others = otherAddresses(clients, proposal)
     return shell(
       <div className="grid items-start gap-6 text-sm lg:gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} className="p-6 sm:p-8" /></div>
-        <ReviewPanel proposal={proposal} materials={materials} checks={checks} saved={saved} others={others}
+        <ReviewPanel proposal={proposal} materials={materials} points={points} saved={saved} others={others}
           asked={last?.decision === "changes_requested" ? { name: last.decided_by === me.id ? "You" : names[last.decided_by]?.full_name ?? "An approver", comment: last.comment ?? "", at: last.decided_at } : null} />
       </div>,
-      <Decision proposal={proposal} warnings={countToCheck(checks, currentCheck(proposal))} isNew={!saved} others={others} />
+      // A new key for each version: a tick for one address must not carry over to another.
+      <Decision key={proposal.revision} proposal={proposal} warnings={points.length} isNew={!saved} others={others} />
     )
   }
 

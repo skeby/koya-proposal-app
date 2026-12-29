@@ -1,10 +1,11 @@
 import "server-only"
 import { cache } from "react"
 import { notFound } from "next/navigation"
+import { clientEmails } from "@/lib/notes/copy"
 import { PAGE_SIZE } from "@/lib/pages"
 import { userClient } from "@/lib/supabase/server"
-import type { CurrentSections } from "@/lib/proposal/review"
-import type { Approval, Client, Content, Delivery, Event, Material, Profile, Proposal, ProposalRow, Role, SectionVersion, Sections } from "@/lib/types"
+import { sectionText, type CurrentSections } from "@/lib/proposal/review"
+import type { Approval, Client, Content, Delivery, Event, Material, Profile, Proposal, ProposalRow, Role, SectionVersion } from "@/lib/types"
 
 type Reply<T> = { data: T | null; error: { message: string } | null }
 function must<T>({ data, error }: Reply<T>): T {
@@ -34,16 +35,28 @@ const ROW = "id,owner_id,status,company_name,client_name,client_email,revision,r
 /** The most rows Supabase returns at once. */
 export const MOST_ROWS = 1000
 
-/** Every proposal this person can see, last changed first, without the long texts. */
+/**
+ * The proposals this person can see, last changed first, without the long texts. Sent ones pile up, so they are
+ * read apart: however many there are, a proposal that is still waiting for someone is never cut off.
+ */
 export const listProposals = cache(async (): Promise<ProposalRow[]> => {
   const db = await userClient()
-  return must(await db.from("proposals").select(ROW).order("updated_at", { ascending: false }).limit(MOST_ROWS)) as ProposalRow[]
+  const read = () => db.from("proposals").select(ROW).order("updated_at", { ascending: false }).limit(MOST_ROWS)
+  const [open, sent] = await Promise.all([read().neq("status", "sent"), read().eq("status", "sent")])
+  return ([...must(open), ...must(sent)] as ProposalRow[]).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 })
 
 export async function getMaterials(id: string): Promise<Material[]> {
   const db = await userClient()
   return must(await db.from("materials").select("id,kind,name,size_bytes,content,created_at")
     .eq("proposal_id", id).order("created_at", { ascending: true })) as Material[]
+}
+
+/** Client addresses in the material when none of them is the one in the form. Code compares these, because a wrong address is the worst mistake to miss. */
+export async function addressesInNotes(p: Pick<Proposal, "owner_id" | "client_email">, materials: Pick<Material, "content">[]): Promise<string[]> {
+  const ours = [(await people())[p.owner_id]?.email ?? "", process.env.REPLY_TO ?? "", process.env.EMAIL_FROM ?? ""]
+  const found = clientEmails(materials.map((m) => m.content).join("\n"), ours)
+  return found.includes(p.client_email) ? [] : found
 }
 
 export async function getSections(id: string): Promise<CurrentSections> {
@@ -129,9 +142,6 @@ export async function getSpend(id: string): Promise<{ calls: number; cost: numbe
   const rows = must(await db.from("ai_calls").select("cost_usd").eq("proposal_id", id)) as { cost_usd: number }[]
   return { calls: rows.length, cost: rows.reduce((n, r) => n + Number(r.cost_usd), 0) }
 }
-
-export const sectionText = (sections: CurrentSections): Sections =>
-  Object.fromEntries(Object.entries(sections).map(([k, v]) => [k, v!.content]))
 
 export const contentOf = (p: Proposal, sections: CurrentSections): Content =>
   ({ intake: p.intake, sections: sectionText(sections) })

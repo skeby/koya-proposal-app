@@ -25,6 +25,9 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
   // Once approved, the preview is built from the approved copy, the same one Send uses.
   const content = approval?.content ?? contentOf(proposal, sections)
   const email = await buildClientEmail(proposal, content, approval ? delivery!.token : null)
+  const now = Date.now(), since = (at: string | null | undefined) => (at ? now - Date.parse(at) : Infinity)
+  const wait = proposal.status === "sending" ? Math.max(0, 46_000 - since(delivery?.last_attempt_at)) : 0
+  const tooOld = delivery?.outcome === "unknown" && delivery.first_attempt_at !== null && since(delivery.first_attempt_at) > 23 * 3600_000
   return (
     <ProposalShell proposal={proposal} tab="email"
       actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="email" />}>
@@ -32,7 +35,7 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
         <EmailPreview email={email} note={approval ? "This is the exact email. The wording comes from the template and cannot be changed here."
           : "This is how the email looks with the current inputs. The private link is created on approval."} />
         <SendPanel id={id} status={proposal.status} mine={mine} decides={decides} managesClients={can(me, "manage_clients")} approvedBy={approval ? names[approval.decided_by]?.full_name ?? null : null}
-          delivery={approval ? delivery : null} to={email.to} saved={Boolean(savedClient(clients, proposal))} missing={email.missing} holes={cannotPrint(content)}
+          delivery={approval ? delivery : null} to={email.to} saved={Boolean(savedClient(clients, proposal))} missing={email.missing} holes={cannotPrint(content)} wait={wait} tooOld={tooOld}
           seen={approval ? emailFingerprint(email, delivery!.pdf_path) : null} link={approval ? clientLink(delivery!.token) : null}
           earlier={deliveries.filter((d) => d.first_attempt_at && !(approval && d.id === delivery?.id)).map((d) => ({ id: d.id, on: d.link_enabled, link: clientLink(d.token), at: d.sent_at ?? d.first_attempt_at! }))} />
       </div>

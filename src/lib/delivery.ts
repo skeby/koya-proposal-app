@@ -7,6 +7,7 @@ import { sendAlert, sendClientEmail } from "@/lib/email/send"
 import { AppError } from "@/lib/errors"
 import { buildDocument } from "@/lib/proposal/document"
 import { adminClient, rpc } from "@/lib/supabase/admin"
+import { within } from "@/lib/within"
 import type { Approval, Content, Delivery, Proposal } from "@/lib/types"
 
 export const clientLink = (token: string) => `${appUrl()}/p/${token}`
@@ -91,7 +92,7 @@ export async function buildClientEmail(proposal: Proposal, content: Content, tok
 }
 
 /** Sends the approved proposal, once. Every refusal and failure is saved with its reason. */
-export async function sendProposal(actor: string, proposalId: string, deliveryId: string, seen: string, force: boolean): Promise<void> {
+export async function sendProposal(actor: string, proposalId: string, deliveryId: string, seen: string): Promise<void> {
   const proposal = await getProposal(proposalId)
   const [delivery, approvals] = await Promise.all([getDelivery(proposalId), getApprovals(proposalId)])
   const approval = approvals.find((a) => a.id === delivery?.approval_id)
@@ -112,7 +113,7 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
   }
 
   const start = await guarded(proposal, actor, "Email", "The send could not be started, so nothing went out. Try again.", () =>
-    rpc<{ ok: boolean; message?: string; key?: string }>("begin_send", { p_actor: actor, p_id: proposalId, p_delivery: deliveryId, p_force: force }))
+    rpc<{ ok: boolean; message?: string; key?: string }>("begin_send", { p_actor: actor, p_id: proposalId, p_delivery: deliveryId }))
   if (!start.ok || !email || !delivery?.pdf_path) throw new AppError(start.message ?? "This proposal cannot be sent yet.")
 
   const finish = (outcome: string, id: string | null, message: string | null, raw: string | null) =>
@@ -124,7 +125,8 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
     throw new AppError(message)
   }
 
-  const file = await adminClient().storage.from("proposal-pdfs").download(delivery.pdf_path).catch((error: Error) => ({ data: null, error }))
+  // With this and the wait for Resend, one attempt ends well within the 45 seconds that block a second one.
+  const file = await within(15_000, "Reading the PDF", adminClient().storage.from("proposal-pdfs").download(delivery.pdf_path)).catch((error: Error) => ({ data: null, error }))
   if (file.error || !file.data) {
     return failed("rejected", "The saved PDF could not be opened, so nothing was sent. Create the PDF again, then retry.", file.error?.message ?? "no file")
   }

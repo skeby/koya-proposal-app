@@ -1,10 +1,11 @@
 import "server-only"
 import { AppError } from "@/lib/errors"
+import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
 import { cleanTranscript, isTranscript } from "@/lib/notes/transcript"
 import { cleanText } from "@/lib/proposal/fields"
 
-export const MAX_FILE_BYTES = 4 * 1024 * 1024
-const MAX_CHARS = 60_000
+/** Text, pictures and all. A normal Word file under 4 MB is far below this. */
+const MAX_UNPACKED = 40 * 1024 * 1024
 
 const startsWith = (bytes: Uint8Array, ...sig: number[]) => sig.every((b, i) => bytes[i] === b)
 
@@ -46,6 +47,23 @@ function pageText(pieces: Piece[]): string {
   }).join("\n")
 }
 
+/**
+ * How large a zipped file says it is once unpacked, from the list of contents at its end. A small file can
+ * unpack to gigabytes and take the server down, so this is read before anything is unpacked.
+ */
+export function unpackedSize(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let end = bytes.length - 22
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
+  if (end < 0) return 0 // Not a whole zip file, so there is nothing to unpack.
+  let total = 0
+  for (let at = view.getUint32(end + 16, true); at + 46 <= end && view.getUint32(at, true) === 0x02014b50;) {
+    total += view.getUint32(at + 24, true)
+    at += 46 + view.getUint16(at + 28, true) + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
+  }
+  return total
+}
+
 /** Reads the text out of a file. The type comes from the content, not the file name. */
 export async function readFileText(name: string, bytes: Uint8Array): Promise<string> {
   if (bytes.length === 0) throw new AppError(`"${name}" is empty.`)
@@ -73,6 +91,7 @@ export async function readFileText(name: string, bytes: Uint8Array): Promise<str
       )
     }
   } else if (startsWith(bytes, 0x50, 0x4b)) {
+    if (unpackedSize(bytes) > MAX_UNPACKED) throw new AppError(`"${name}" is too large once it is unpacked. Paste the part that matters instead.`)
     try {
       const mammoth = (await import("mammoth")).default
       text = (await mammoth.extractRawText({ buffer: Buffer.from(bytes) })).value
@@ -94,7 +113,7 @@ export function checkedText(raw: string, what: string, least = 8): string {
   if (words < least) {
     throw new AppError(least < 8 ? "There is not enough text here to use. Add a little more." : `No readable text was found in ${what}. If it is a scan, paste the text instead. It was not added.`)
   }
-  if (text.length > MAX_CHARS) {
+  if (text.length > MAX_NOTES_CHARS) {
     throw new AppError(`${what} has ${text.length.toLocaleString("en")} characters. The limit is 60,000. Paste the part that matters instead.`)
   }
   return text

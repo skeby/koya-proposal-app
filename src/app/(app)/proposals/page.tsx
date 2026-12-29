@@ -7,9 +7,10 @@ import { ProposalList, type Row } from "@/components/proposal/proposal-list"
 import { Button } from "@/components/ui/button"
 import { pageUser } from "@/lib/auth"
 import { checkRecentEmails } from "@/lib/email/reports"
-import { listProposals, people } from "@/lib/data"
+import { newestDeliveries, openFailure } from "@/lib/dashboard"
+import { getAllDeliveries, listProposals, people } from "@/lib/data"
 import { can } from "@/lib/permissions"
-import { runProblem, waitingFor } from "@/lib/proposal/status"
+import { waitingFor } from "@/lib/proposal/status"
 
 export const metadata: Metadata = { title: "Proposals" }
 
@@ -17,10 +18,11 @@ export default async function ProposalsPage() {
   const me = await pageUser()
   // Nobody has to open the right page for a bounce to be noticed.
   after(checkRecentEmails)
-  const [proposals, names] = await Promise.all([listProposals(), people()])
+  const [proposals, deliveries, names] = await Promise.all([listProposals(), getAllDeliveries(), people()])
+  const newest = newestDeliveries(deliveries)
   const rows: Row[] = proposals.map((p) => ({
     id: p.id, company: p.company_name, client: p.client_name, status: p.status, owner: names[p.owner_id]?.full_name ?? "",
-    updated: p.updated_at, submitted: p.submitted_at, waiting: waitingFor(p, me), failure: runProblem(p),
+    updated: p.updated_at, submitted: p.submitted_at, waiting: waitingFor(p, me), failure: openFailure(p, newest.get(p.id))?.text ?? null,
     returned: Boolean(p.returned_at),
   }))
   // Whatever needs this person comes first; for approvers, the longest wait on top.

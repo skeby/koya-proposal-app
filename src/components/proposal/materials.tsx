@@ -13,9 +13,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
 import type { Material } from "@/lib/types"
-
-const MAX = 4 * 1024 * 1024
 
 export function Materials({ id, items, readOnly }: { id: string; items: Material[]; readOnly: boolean }) {
   const { busy, error, run, clear } = useAction()
@@ -30,7 +29,7 @@ export function Materials({ id, items, readOnly }: { id: string; items: Material
     setProblem(null)
     if (picker.current) picker.current.value = ""
     if (!file) return
-    if (file.size > MAX) return setProblem(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 4 MB. Paste the part that matters instead.`)
+    if (file.size > MAX_FILE_BYTES) return setProblem(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 4 MB. Paste the part that matters instead.`)
     const form = new FormData()
     form.set("file", file)
     run(() => uploadMaterial(id, form), { success: `Added ${file.name}`, quiet: true })
@@ -62,7 +61,7 @@ export function Materials({ id, items, readOnly }: { id: string; items: Material
           <div className="grid gap-2"><Label htmlFor="paste-text">Text</Label><Textarea id="paste-text" rows={8} className="max-h-80" value={text} onChange={(e) => setText(e.target.value)} /></div>
           <div className="flex items-center gap-2">
             <Button type="submit" size="sm" disabled={busy || !text.trim()}>{busy && <Spinner />}Add notes</Button>
-            <span className="text-muted-foreground text-xs tabular-nums">{text.length.toLocaleString("en")} of 60,000 characters</span>
+            <span className="text-muted-foreground text-xs tabular-nums">{text.length.toLocaleString("en")} of {MAX_NOTES_CHARS.toLocaleString("en")} characters</span>
           </div>
         </form>
       )}

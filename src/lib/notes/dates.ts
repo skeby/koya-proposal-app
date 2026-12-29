@@ -14,7 +14,9 @@ export function readDate(words: string, today: string): string | null {
   const back = (days: number) => text(new Date(now.getTime() - days * 86_400_000))
   const w = words.toLowerCase().replace(/[,.]/g, " ").replace(/\s+/g, " ").trim()
 
-  if (/\b(?:today|tonight|this (?:morning|afternoon|evening)|just now|earlier)\b/.test(w)) return today
+  // "Last week Tuesday" and "earlier this week" name a week, not a day we can be sure of.
+  if (/\bweeks?\b/.test(w)) return null
+  if (/\b(?:today|tonight|this (?:morning|afternoon|evening)|just now)\b/.test(w) || w === "earlier") return today
   if (/\bday before yesterday\b/.test(w)) return back(2)
   if (/\b(?:yesterday|last night)\b/.test(w)) return back(1)
   const ago = /\b(\d{1,2}|two|three|four|five|six) days ago\b/.exec(w)

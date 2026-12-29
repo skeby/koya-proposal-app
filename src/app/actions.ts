@@ -7,14 +7,15 @@ import { ClaudeError, drillError } from "@/lib/ai/client"
 import { readNotes } from "@/lib/ai/notes"
 import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
 import { actionUser, getMe } from "@/lib/auth"
-import { getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getSections, sectionText } from "@/lib/data"
+import { addressesInNotes, getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getSections } from "@/lib/data"
 import { alertFailure, createPdf, guarded, sendProposal } from "@/lib/delivery"
 import { askResend, type DeliveryCheck } from "@/lib/email/reports"
 import { AppError, messageFor, type Result } from "@/lib/errors"
-import { checkedText, MAX_FILE_BYTES, readFileText } from "@/lib/materials"
+import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
+import { checkedText, readFileText } from "@/lib/materials"
 import { buildFill, type Fill, type Source } from "@/lib/notes/fill"
 import { cleanText, intakeSchema, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
-import { checkSections, countToCheck, currentCheck } from "@/lib/proposal/review"
+import { checkSections, pointsToCheck, sectionText } from "@/lib/proposal/review"
 import { safePath } from "@/lib/safe-path"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
@@ -73,7 +74,7 @@ function parseNotes(input: unknown): Source[] {
   if (!parsed.success) throw new AppError(parsed.error.issues[0].message)
   const notes = parsed.data.filter((n) => n.text.trim()).map((n) => ({ name: cleanText(n.name).slice(0, 120) || "Notes", text: checkedText(n.text, `"${n.name}"`, 1) }))
   const total = notes.reduce((sum, n) => sum + n.text.length, 0)
-  if (total > 60_000) throw new AppError(`Your notes and files have ${total.toLocaleString("en")} characters together. The limit is 60,000. Remove a file or shorten the notes.`)
+  if (total > MAX_NOTES_CHARS) throw new AppError(`Your notes and files have ${total.toLocaleString("en")} characters together. The limit is 60,000. Remove a file or shorten the notes.`)
   return notes
 }
 
@@ -302,7 +303,7 @@ export async function submitForApproval(id: string, revision: number, checked: n
   return attempt(async () => {
     const me = await actionUser("write_proposals")
     const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
-    const toCheck = countToCheck(checkSections(proposal.intake, materials, sections, proposal.inputs_hash), currentCheck(proposal))
+    const toCheck = pointsToCheck(proposal, sections, checkSections(proposal.intake, materials, sections, proposal.inputs_hash), await addressesInNotes(proposal, materials)).length
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
     await guarded(proposal, me.id, "Approval", "The proposal could not be sent for approval. Nothing was changed. Try again.", () =>
       rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck }))
@@ -362,11 +363,11 @@ export async function reopenProposal(id: string): Promise<Result> {
 
 // ---------- delivery ----------
 
-export async function sendToClient(id: string, delivery: string, seen: string, force: boolean): Promise<Result> {
+export async function sendToClient(id: string, delivery: string, seen: string): Promise<Result> {
   return attempt(async () => {
     const me = await actionUser("write_proposals")
     try {
-      await sendProposal(me.id, id, delivery, seen, force)
+      await sendProposal(me.id, id, delivery, seen)
     } finally {
       refresh()
     }
@@ -382,10 +383,11 @@ export async function checkDelivery(id: string, delivery: string): Promise<Deliv
   return askResend(found.resend_id)
 }
 
-export async function markSent(id: string, delivery: string): Promise<Result> {
+/** For an unclear send that is too old to retry: what the person found when they looked in Resend. */
+export async function settleSend(id: string, delivery: string, wentOut: boolean): Promise<Result> {
   return attempt(async () => {
     const me = await actionUser("write_proposals")
-    await rpc("mark_sent", { p_actor: me.id, p_id: id, p_delivery: delivery })
+    await rpc("settle_send", { p_actor: me.id, p_id: id, p_delivery: delivery, p_went_out: wentOut })
     refresh()
   })
 }

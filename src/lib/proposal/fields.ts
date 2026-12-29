@@ -43,9 +43,15 @@ export const SECTION_NEEDS: Partial<Record<SectionKey, FieldKey[]>> = {
   pricing: ["estimated_pricing"],
 }
 
-/** Postgres cannot store the NUL character or half an emoji, and text from files sometimes carries them. */
+/** Characters nobody can see that come along with copied text. Some can make an address or a name read as another one. */
+const INVISIBLE = /[\u0000\u00ad\u200b\u2060\ufeff\u202a-\u202e\u2066-\u2069]/g
+
+/**
+ * Text as it is stored: without invisible characters and half an emoji, which Postgres refuses, and with
+ * accents in one form, so "Adéọlá" from two keyboards is the same name.
+ */
 export const cleanText = (s: string) =>
-  s.toWellFormed().replace(/\u0000/g, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim()
+  s.toWellFormed().normalize("NFC").replace(INVISIBLE, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim()
 
 const text = (max: number, label: string) =>
   z.string().transform(cleanText).pipe(z.string().max(max, `${label} can be up to ${max.toLocaleString("en")} characters.`))
@@ -59,7 +65,10 @@ const line = (k: FieldKey) => oneLine(byKey[k].max, byKey[k].label)
 const area = (k: FieldKey) => text(byKey[k].max, byKey[k].label)
 
 /** One whole address and nothing around it: no comma from a list, no "<...>", no full stop at the end. */
-export const EMAIL = /^[^\s@<>()[\]\\,;:"]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}\p{N}-]*[\p{L}]$/u
+export const EMAIL = /^[^\s@<>()[\]\\,;:"\p{C}]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}\p{N}-]*[\p{L}]$/u
+
+/** A day that exists, as yyyy-mm-dd. JavaScript would turn 31 February into 3 March. */
+const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toJSON()?.slice(0, 10) === d
 
 /** Client name, email and company are required to save. Everything else can wait. */
 export const intakeSchema = z.object({
@@ -68,7 +77,7 @@ export const intakeSchema = z.object({
     z.string().min(1, "Enter the client's email.").regex(EMAIL, "Enter a full email address, such as ada@example.com.")
   ),
   company_name: line("company_name").pipe(z.string().min(1, "Enter the company name.")),
-  date_of_call: line("date_of_call").pipe(z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Choose a date.")),
+  date_of_call: line("date_of_call").pipe(z.string().refine((d) => d === "" || isDate(d), "Choose a date.")),
   salesperson_name: line("salesperson_name"),
   client_needs_summary: area("client_needs_summary"),
   project_scope: area("project_scope"),

@@ -5,6 +5,9 @@ import type { Delivery, Me, ProposalRow, Status } from "@/lib/types"
 /** One thing a person can act on, with the page that solves it. */
 export type Step = { id: string; company: string; own: boolean; kind: "decide" | "send" | "change" | "fix"; text: string; at: string; action: string; href: string }
 
+/** The newest delivery of each proposal, from a list with the newest first. */
+export const newestDeliveries = (deliveries: Delivery[]) => new Map([...deliveries].reverse().map((d) => [d.proposal_id, d]))
+
 /** What failed on this proposal and has not been fixed. Null if nothing has. */
 export function openFailure(p: ProposalRow, d: Delivery | undefined, now = Date.now()): { text: string; action: string; page: string } | null {
   const run = runProblem(p)

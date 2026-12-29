@@ -1,7 +1,8 @@
 import { findUnsupported, type Warning } from "./claims"
 import { formatDate } from "./document"
-import { SECTION_KEYS, type SectionKey } from "./fields"
-import type { InputCheck, Intake, Material, Proposal, SectionVersion } from "@/lib/types"
+import { SECTION_KEYS, SECTION_TITLE, type SectionKey } from "./fields"
+import { cannotPrint } from "@/lib/pdf/letters"
+import type { Intake, Material, Proposal, Sections, SectionVersion } from "@/lib/types"
 
 export type SectionCheck = {
   key: SectionKey
@@ -11,6 +12,8 @@ export type SectionCheck = {
 }
 
 export type CurrentSections = Partial<Record<SectionKey, SectionVersion>>
+export const sectionText = (sections: CurrentSections): Sections =>
+  Object.fromEntries(Object.entries(sections).map(([k, v]) => [k, v!.content]))
 
 /** Checks every current section against what we were given. Runs on the server and in the editor. */
 export function checkSections(
@@ -42,6 +45,17 @@ export const onlyMissing = (c: { form_says: string; material_says: string }) =>
 export const currentCheck = (p: Pick<Proposal, "input_check" | "inputs_hash">) =>
   p.input_check?.inputs_hash === p.inputs_hash ? p.input_check : null
 
-/** How many things a person must have looked at before asking for approval. The approver sees the same list. */
-export const countToCheck = (checks: SectionCheck[], check: InputCheck | null) =>
-  checks.reduce((n, c) => n + c.warnings.length + (c.stale ? 1 : 0), 0) + (check ? check.conflicts.length + (check.instructions_in_material ? 1 : 0) : 0)
+/** Everything a person must have looked at before asking for approval, one line each. The approver sees the same list. `addresses` comes from addressesInNotes. */
+export function pointsToCheck(p: Pick<Proposal, "intake" | "input_check" | "inputs_hash">, sections: CurrentSections, checks: SectionCheck[], addresses: string[]): string[] {
+  const check = currentCheck(p)
+  return [
+    ...(addresses.length ? [`Client email: the form says ${p.intake.client_email}, the notes say ${addresses.join(", ")}. A wrong address sends the proposal to someone else.`] : []),
+    ...checks.flatMap((c) => [
+      ...c.warnings.map((w) => `${SECTION_TITLE[c.key]}: “${w.text}”. ${w.reason}`),
+      ...(c.stale ? [`${SECTION_TITLE[c.key]}: the inputs changed after this was written.`] : []),
+    ]),
+    ...(check?.conflicts ?? []).map((c) => `${c.topic}: the form says “${c.form_says}”, the material says “${c.material_says}”.`),
+    ...(check?.instructions_in_material ? ["Some of the material reads like commands to an AI. Claude was told to ignore them."] : []),
+    ...cannotPrint({ intake: p.intake, sections: sectionText(sections) }).map((words) => `The PDF cannot print “${words}”, so it would have a gap there. The web page shows it.`),
+  ]
+}

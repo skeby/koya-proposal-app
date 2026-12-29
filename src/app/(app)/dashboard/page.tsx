@@ -7,12 +7,12 @@ import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { pageUser } from "@/lib/auth"
-import { byStage, sentLately, stepFor, type Step } from "@/lib/dashboard"
+import { byStage, newestDeliveries, sentLately, stepFor, type Step } from "@/lib/dashboard"
 import { getAllDeliveries, getDaySpend, getRequestedChanges, listProposals, MOST_ROWS, people } from "@/lib/data"
 import { checkRecentEmails } from "@/lib/email/reports"
+import { DAY_LIMIT } from "@/lib/limits"
 import { can } from "@/lib/permissions"
 import { STATUS } from "@/lib/proposal/status"
-import type { Delivery } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Dashboard" }
@@ -32,8 +32,7 @@ export default async function DashboardPage() {
   const [proposals, deliveries, names, comments, spend] = await Promise.all([
     listProposals(), getAllDeliveries(), people(), writes ? getRequestedChanges() : {} as Record<string, string>, everyone ? getDaySpend() : null,
   ])
-  const newest = new Map<string, Delivery>()
-  for (const d of deliveries) if (!newest.has(d.proposal_id)) newest.set(d.proposal_id, d)
+  const newest = newestDeliveries(deliveries)
 
   const steps = proposals.flatMap((p) => stepFor(p, me, newest.get(p.id), { comment: comments[p.id], owner: names[p.owner_id]?.full_name }) ?? [])
   const own = (kind: Step["kind"]) => steps.filter((s) => s.own && s.kind === kind)
@@ -72,7 +71,7 @@ export default async function DashboardPage() {
     ...(writes && !approves ? [{ label: "Waiting for approval", value: String(waiting.length), note: oldest(waiting) }] : []),
     ...(everyone && !writes ? [{ label: "Open failures", value: String(failures.length), note: failures.length ? "Listed below" : "Nothing needs fixing" }] : []),
     { label: "Sent in the last 30 days", value: String(sent.sent), note: sent.sent ? `${sent.delivered} confirmed as delivered` : "None yet" },
-    ...(spend ? [{ label: "Claude cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $5.00 limit, with ${spend.calls} of 200 calls` }] : []),
+    ...(spend ? [{ label: "Claude cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls` }] : []),
   ]
   const stages = byStage(proposals)
   const most = Math.max(...stages.map((s) => s.count))
@@ -107,7 +106,7 @@ export default async function DashboardPage() {
               </section>
             )}
           </div>
-          <section className="grid gap-4"><h2 className="font-semibold">{proposals.length === MOST_ROWS ? `The latest ${MOST_ROWS} proposals` : proposals.length === 1 ? "1 proposal" : `All ${proposals.length} proposals`} by stage</h2>
+          <section className="grid gap-4"><h2 className="font-semibold">{proposals.length >= MOST_ROWS ? `The latest ${proposals.length} proposals` : proposals.length === 1 ? "1 proposal" : `All ${proposals.length} proposals`} by stage</h2>
             <ul className="grid gap-3 text-sm">
               {stages.map((s) => (
                 <li key={s.status} className="grid grid-cols-[7.5rem_minmax(0,1fr)_1.5rem] items-center gap-3">

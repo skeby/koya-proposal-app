@@ -55,6 +55,7 @@ describe("dates in notes", () => {
       ["last Thursday", "2026-12-24"], ["on Thursday", "2026-12-24"], ["Monday", "2026-12-28"], ["last monday", "2026-12-21"], ["Tues", null],
       ["12 Dec", "2026-12-12"], ["Dec 12th", "2026-12-12"], ["30 December", "2025-12-30"], ["3rd of January 2027", "2027-01-03"], ["12/11/2026", "2026-11-12"],
       ["2026-12-01", "2026-12-01"], ["31/02/2026", null], ["last month", null], ["soon", null],
+      ["earlier today", "2026-12-28"], ["earlier this week", null], ["last week Tuesday", null], ["two weeks ago", null],
     ] as [string, string | null][]) expect(readDate(words, today), words).toBe(day)
     expect(readDate("yesterday", "2027-01-01")).toBe("2026-12-31")
   })
@@ -71,6 +72,11 @@ describe("transcripts", () => {
     const srt = "1\r\n00:00:01,000 --> 00:00:02,000\r\nhello there\r\n\r\n2\r\n00:00:02,000 --> 00:00:03,000\r\nhello there\r\ngeneral talk\r\n"
     expect(isTranscript(srt)).toBe(true)
     expect(cleanTranscript(srt)).toBe("hello there general talk")
+  })
+  it("keeps a line that was typed above a transcript, and still removes the time codes", () => {
+    const pasted = "Call with Ada, 5 weeks agreed\n\nWEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nTunde Bakare: Good morning.\n\n2\n00:00:04.000 --> 00:00:06.000\nAda Obi: Hello.\n"
+    expect(isTranscript(pasted)).toBe(true)
+    expect(cleanTranscript(pasted)).toBe("Call with Ada, 5 weeks agreed\nTunde Bakare: Good morning.\nAda Obi: Hello.")
   })
   it("does not touch ordinary notes", () => {
     expect(isTranscript("Call at 10:30, price ₦2m\n1. first thing")).toBe(false)

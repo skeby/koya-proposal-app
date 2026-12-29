@@ -33,6 +33,8 @@ export async function sendClientEmail(email: ClientEmail, pdf: Buffer, key: stri
       const message =
         status === 401 || status === 403
           ? "Resend rejected the app's key or sending address, so nothing was sent. Whoever runs the app needs to check it."
+          : /quota/.test(error?.name ?? "")
+            ? "Resend's limit for today or this month is used up, so nothing was sent. Try again tomorrow, or ask whoever runs the app."
           : status === 429
             ? "Resend is limiting how fast we send. Nothing was sent. Try again in a minute."
             : `Resend refused the email, so nothing was sent: ${error?.message ?? "no reason given"}`

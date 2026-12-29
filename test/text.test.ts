@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { safePath } from "@/lib/safe-path"
 import { renderClientEmail, emailFingerprint } from "@/lib/email/render"
 import { findUnsupported } from "@/lib/proposal/claims"
 import { buildDocument, missingFields, parseText } from "@/lib/proposal/document"
@@ -62,6 +63,24 @@ describe("figures and promises nobody gave us", () => {
     expect(flagged("We will build three things.", "x")).toEqual(["three things"])
     expect(flagged("We will build three things for 40 rooms:" + list, "x")).toEqual(["40"])
   })
+  it("tells other currencies apart, also when the number is the same", () => {
+    for (const text of ["US$3,200,000", "KES 3,200,000", "3,200,000 cedis", "GH₵3,200,000", "R3,200,000 or 3,200,000 rand"]) expect(flagged(`It costs ${text}.`, "₦3,200,000").length, text).toBeGreaterThan(0)
+    expect(flagged("It costs US$3,200.", "$3,200")).toEqual([])
+    expect(flagged("It costs 3,200 cedis.", "GHS 3,200")).toEqual([])
+  })
+  it("flags a time without a number, and an address nobody gave us", () => {
+    expect(flagged("It will be ready in a week, and we start tomorrow.", "soon")).toEqual(["in a week", "tomorrow"])
+    expect(flagged("It is ready within a month.", "within a month")).toEqual([])
+    expect(flagged("Book at https://koya-pay.example/start or www.koya.ng, or write to pay@koya-deals.com.", "x")).toEqual(["https://koya-pay.example/start", "www.koya.ng", "pay@koya-deals.com"])
+    expect(flagged("See koyatalent.com/start.", "x")).toEqual(["koyatalent.com/start"])
+    expect(flagged("Your site adire.ng stays as it is.", "their site is Adire.ng")).toEqual([])
+    for (const text of ["We start on Monday.Then we test.", "Version 2.0 comes later, e.g. in spring.", "Node.js and next.config stay."]) expect(flagged(text, "monday 2.0 spring"), text).toEqual([])
+  })
+  it("points out a phone or account number that came from the notes", () => {
+    const words = (form: string) => findUnsupported("Pay into 0123456789.", [form], ["account 0123456789"]).map((w) => w.reason)
+    expect(words("x")).toEqual(["This looks like a phone or account number from the notes. Check that the client should see it."])
+    expect(words("Pay into 0123456789")).toEqual([])
+  })
   it("ignores list numbering and ordinary words", () => {
     expect(flagged("1. Sign\n2. Start\nOne team, first step, someone.", "x")).toEqual([])
   })
@@ -95,6 +114,19 @@ describe("the form", () => {
     const email = (client_email: string) => intakeSchema.safeParse({ ...EMPTY_INTAKE, client_name: "Ada", company_name: "Ada Ltd", client_email }).success
     for (const bad of ["ada@example.com,", "ada@example.com.", "ada@example..com", "<ada@example.com>", "ada@example.com;bola@example.com", "ada,b@example.com", "ada@example", "ada@-example.com"]) expect(email(bad), bad).toBe(false)
     for (const good of [" Ada@Example.com ", "o'neil+work@ex-ample.co.uk", "delivered+adire@resend.dev", "a_b.c-d@mail.example.ng"]) expect(email(good), good).toBe(true)
+  })
+  it("removes characters nobody can see, and writes accents one way", () => {
+    expect(cleanText("ada@example.com\u200b")).toBe("ada@example.com")
+    expect(cleanText("\u202emoc.elpmaxe@ada")).toBe("moc.elpmaxe@ada")
+    expect(cleanText("Ade\u0301o\u0323la\u0301")).toBe("Ad\u00e9\u1ecdl\u00e1")
+    expect(cleanText("👩‍👩‍👧 می‌خواهم")).toBe("👩‍👩‍👧 می‌خواهم")
+    const only = intakeSchema.safeParse({ ...EMPTY_INTAKE, client_name: "\u200b\u2060", company_name: "A", client_email: "a@b.co" })
+    expect(only.error?.issues[0].message).toBe("Enter the client's name.")
+  })
+  it("refuses a day that does not exist", () => {
+    const date = (date_of_call: string) => intakeSchema.safeParse({ ...EMPTY_INTAKE, client_name: "A", company_name: "A", client_email: "a@b.co", date_of_call }).success
+    expect(["", "2026-12-31", "2028-02-29"].map(date)).toEqual([true, true, true])
+    expect(["2026-02-31", "2027-02-29", "2026-13-01", "yesterday"].map(date)).toEqual([false, false, false, false])
   })
   it("leaves out half an emoji, which the database cannot store", () => {
     expect(cleanText("ready \ud83d now").isWellFormed()).toBe(true)
@@ -148,5 +180,12 @@ describe("words from Claude's answers", () => {
   it("shows the form's labels and not its field names", () => {
     expect(plainWords("estimated_pricing differs from proposed_timeline")).toBe("price differs from timeline")
     expect(plainWords("What is the client's name?")).toBe("What is the client's name?")
+  })
+})
+
+describe("where to go after signing in", () => {
+  it("stays inside the app, however the address is written", () => {
+    expect(["/clients?page=2", "/proposals/1/email"].map(safePath)).toEqual(["/clients?page=2", "/proposals/1/email"])
+    for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "/.//evil.example/login", "/proposals/..//evil.example", "/%2e//evil.example", "/sign-in", "/sign-out", "javascript:alert(1)", undefined, ["/x"]]) expect(safePath(bad), String(bad)).toBe("/dashboard")
   })
 })

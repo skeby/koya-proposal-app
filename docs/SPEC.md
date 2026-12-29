@@ -56,14 +56,14 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Screen | Who | What it does |
 | --- | --- | --- |
 | Dashboard | Everyone | The page people land on, put together from what the person may do. Who writes: what needs them now, what is waiting for approval. Who approves: decisions waiting. Who sees everything: open failures, and Claude cost in the last 24 hours against the limit. Everyone: what was sent in the last 30 days, and proposals by stage |
-| Proposals | Everyone | List with client, status, owner, last change and any failure; what is waiting for this person comes first |
+| Proposals | Everyone | List with client, status, owner, last change and any failure, 20 to a page; what is waiting for this person comes first |
 | New proposal | Who writes | The 11 intake fields, with a date picker. Saved clients fills in the name, email and company. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the empty fields for the person to check, so a saved client is never replaced by a name misheard in a transcript |
 | Editor | The owner | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview |
 | Review | Who approves | Read-only proposal beside what is needed to decide: points to check, whether this is a saved client, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required). For a new client, Approve needs one tick that names the address |
 | Send | The owner | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
 | Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. Who writes can start a proposal from a client. Who manages clients can add or remove one |
 | Team | Everyone | Who has which role, and what each role allows, read from the table the database checks. Roles are changed in Supabase |
-| Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address. Admins have a Failure drill button: it makes the next Claude, PDF, email or logging step fail once, to show how failures are handled |
+| Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address. Admins have a Failure drill button: it makes the next Claude, approval, PDF, email or logging step fail once, to show how failures are handled |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
 **Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.
@@ -97,7 +97,7 @@ Claude writes the prose. Names, dates, timeline and price come from the form and
 | Find gaps and contradictions in the inputs | Haiku 5.5 | A short classification task |
 | Sort notes into the form | Haiku 5.5 | Code checks every quote, so the small model is enough |
 
-At $2 per million input tokens and $10 per million output, a draft with 4,000 tokens in and 2,500 out costs about $0.033 on Sonnet 5.6. The same draft on Haiku 5.5 is about $0.002. In the first live run, four drafts cost 1.5 cents each and took about 8 seconds. Both models will write the same three sample proposals before the choice is final, so the reflection sheet has evidence.
+At $2 per million input tokens and $10 per million output, a draft with 4,000 tokens in and 2,500 out costs about $0.033 on Sonnet 5.6. The same draft on Haiku 5.5 is about $0.002. In the first live run, four drafts cost 1.5 cents each and took about 8 seconds. Both models then wrote the same three sample proposals. Haiku added claims that were not in the notes in all three, so Sonnet stays.
 
 ## Edge cases
 
@@ -107,7 +107,9 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 
 | Case | What the app does | When |
 | --- | --- | --- |
-| Client name, company or email missing or invalid | Blocks generation and marks the field | Must |
+| Client name, company or email missing or invalid | Blocks generation and marks the field. An address with a comma, a full stop or brackets around it is refused here, not after approval | Must |
+| Names or text in a script the PDF font does not have, such as Arabic or Chinese | The Email page names the words that would be missing. The web page shows them | Must |
+| Half an emoji or an invisible character in a file or a cut-off name | Removed before saving, so it cannot make a save fail | Must |
 | Price, timeline or scope missing | Generates, prints a visible “To confirm” marker in that section, and blocks submission until it is filled | Must |
 | Vague notes such as “they want a website” | Lists the questions to ask the client instead of guessing | Must |
 | Notes and supporting material disagree, for example on price | Form value wins; the conflict is shown to the salesperson | Must |
@@ -160,6 +162,7 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Text changes after approval | Approval is tied to a version, so any edit returns it to Draft | Must |
 | Text changes while the approver is reading | Proposal is locked in review; the salesperson withdraws it to edit | Must |
 | Two approvers act at once | First decision counts; the second sees what happened | Must |
+| The decision cannot be saved, for example because the database is down | The dialog says so and stays open with the comment and tick. The proposal stays in review, the reason is in Activity, an alert goes out, and the same button tries again | Must |
 | Approver never responds | List shows how long it has waited | Must |
 | Reminder email to the approver | Sent after a set number of hours | Later |
 
@@ -171,17 +174,20 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Double click or retry on Send | Same idempotency key, so the client gets one email | Must |
 | PDF fails | Email is not sent; status shows the failed step and Retry resumes there | Must |
 | Email is rejected or bounces | Status becomes Delivery failed with the reason; the approved version is kept. The app asks Resend about bounces after a send and whenever someone opens the list, because the free plan's one webhook is used by another app | Must |
-| Email goes out but logging fails | The delivery row is written before sending, so an unfinished send is visible. A retry with the same key settles it without a second email. After 23 hours, a person checks Resend and records what happened | Must |
+| Email goes out but logging fails | The delivery row is written before sending, so an unfinished send is visible. A retry with the same key settles it without a second email. After 23 hours, a person checks Resend and records what happened. If it never went out, it can be sent again or edited | Must |
 | The client marks the email as spam | Shown on the Email page and in Activity | Must |
 | The stored PDF is lost | It can be made again without a second approval | Must |
+| A newer version is sent, but the client opens the old link | The old page says that a newer version was sent, so an old price is not taken for the current one | Must |
+| Someone presses Retry again and again while a service is down | Every failure is logged, but only one alert goes out in ten minutes, so alerts cannot use up the emails clients need | Must |
 | Client link is guessed or shared | Long random link, hidden from search engines, and can be switched off | Must |
-| Nobody notices a failure | Alert email to the owner and a failure count on the list | Must |
+| Nobody notices a failure | Alert email to the person who runs the app (`ALERT_EMAIL`), and the failure is on the dashboard and in the list of the salesperson and of everyone who oversees proposals | Must |
 | The alert email fails too | The failure still shows in the app, which does not depend on email | Must |
 
 ### Clients
 
 | Case | What the app does | When |
 | --- | --- | --- |
+| The address in the notes is not the one in the form | Both are shown to the salesperson before approval and to the approver, and have to be ticked | Must |
 | First proposal for a client | Approve stays off until the approver ticks that this address may be emailed. That saves the client | Must |
 | A new address for a company that is already saved | The approver is told which address is saved, in case this one is a typing mistake | Must |
 | The same address for two companies | Two clients. Removing one leaves the other | Must |
@@ -213,7 +219,7 @@ The seven rows match the evidence table on the Week 3 submission page.
 | Section regeneration | Timeline is regenerated; the other five sections are compared before and after and are identical |
 | Human approval before sending | Send is called directly on an unapproved proposal and refused |
 | Final delivery and logging | Email arrives, private link opens in a private window, activity shows each step |
-| Failure handling | Claude, PDF, email and logging are each made to fail in turn; each shows its step, reason and a working Retry |
+| Failure handling | Claude, approval, PDF, email and logging are each made to fail in turn; each shows its step, reason and a working Retry |
 
 ## Schedule
 

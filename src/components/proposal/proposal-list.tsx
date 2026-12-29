@@ -24,14 +24,13 @@ const FILTERS: { key: string; label: string; match: (r: Row) => boolean }[] = [
   { key: "in_review", label: "In review", match: (r) => r.status === "in_review" },
   { key: "ready", label: "Approved", match: (r) => r.status === "approved" },
   { key: "sent", label: "Sent", match: (r) => r.status === "sent" },
-  { key: "failed", label: "Failed", match: (r) => r.status === "delivery_failed" || r.status === "sending" || Boolean(r.failure) },
+  { key: "failed", label: "Failed", match: (r) => Boolean(r.failure) },
 ]
 
 function Note({ row }: { row: Row }) {
-  if (row.failure) return <span className="text-destructive">Last run failed: {row.failure}</span>
+  if (row.failure) return <span className="text-destructive">{row.failure}</span>
   if (row.returned) return <span className="text-warning">Changes requested</span>
-  if (row.status === "delivery_failed") return <span className="text-destructive">Open it to see why and retry</span>
-  if (row.status === "sending") return <span className="text-warning">Unfinished send</span>
+  if (row.status === "sending") return <span className="text-warning">Being sent now</span>
   if (row.status === "in_review" && row.submitted) return <span>Waiting since <Ago at={row.submitted} /></span>
   if (row.status === "approved") return <span>Ready to send</span>
   return null
