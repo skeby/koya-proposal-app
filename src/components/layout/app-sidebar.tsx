@@ -12,6 +12,8 @@ import {
   SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from "@/components/ui/sidebar"
 import type { Me } from "@/lib/types"
+import { watchTheme } from "./theme"
+import { ThemeSwitch } from "./theme-switch"
 
 /** The shadcn dashboard-01 sidebar, with this app's pages. */
 export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
@@ -19,6 +21,7 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
   const { setOpenMobile, isMobile } = useSidebar()
   useEffect(() => setOpenMobile(false), [path, setOpenMobile])
   useEffect(() => keepFor(me.id), [me.id])
+  useEffect(watchTheme, [])
 
   const items = [
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, active: path === "/dashboard" },
@@ -78,6 +81,8 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
                   <div className="truncate text-sm font-medium">{me.full_name}</div>
                   <div className="text-muted-foreground truncate text-xs">{me.email}</div>
                 </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <ThemeSwitch />
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => { forgetAll(); (document.getElementById("sign-out") as HTMLFormElement).submit() }}><LogOutIcon />Sign out</DropdownMenuItem>
               </DropdownMenuContent>

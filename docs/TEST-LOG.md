@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 29 December 2026: 156 database, text, notes, dashboard, PDF and file tests, 224 browser checks and 8 webhook checks, all passing.
+Results on the current version, 29 December 2026: 156 database, text, notes, dashboard, PDF and file tests, 231 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -302,6 +302,10 @@ Also checked live: an Arabic company name, a Chinese client name and both script
 | **The first run on GitHub failed**, on a check that passes here: the different address in the notes. The tests counted things right after opening a page, while the loading screen was still there, and GitHub's machines are slower | Opening a page in the tests now waits for its content. To confirm it, the tests were run in a browser slowed down six times: the old ones failed, the new ones pass |
 | The second run on GitHub failed as well, at the first sign-in, and only in one of the four suites. The script waited for the app but not for the stand-in for Supabase, which can start later | It waits for all of them. With a stand-in that starts six seconds late, the old script fails with the same error and the new one passes. The sign-in form itself was tried 54 times on slow browsers and networks, and before its script had loaded, without a problem |
 | The box for Finish sending said "The client gets the email exactly as shown here", which sounds like a second email | It says that the client does not get it twice |
+
+## The theme switch, 29 December
+
+The button in the navbar became a switch in the account menu: light, dark, or the same as the device. Someone who never chose still starts in dark, and choices made before the change are kept. Seven new checks: the start without a choice, Light, System while the device changes, a reload from its first paint, a second tab, the keyboard, and a phone in a private window that refuses to save anything.
 
 ## Known limits
 

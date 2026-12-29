@@ -26,7 +26,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Every failure records its step and reason, shows in the app, and can be retried. A logged failure is not a handled one.
 
 ## Design
-- Neutral black and white shadcn/ui, dark by default with a light mode. Colour only for status, never as the only signal.
+- Neutral black and white shadcn/ui, dark by default. The switch for light, dark and system is in the account menu. Colour only for status, never as the only signal.
 - Page layout: keep the shadcn/ui dashboard-01 sidebar and navbar on every signed-in page. Use its Sidebar component; do not write a custom one. Details in the spec under "Screens and roles".
 - The sidebar holds pages only. Actions such as New proposal go in the navbar.
 - Signed-in pages use the full width. Only the proposal itself and the client page have a fixed width.

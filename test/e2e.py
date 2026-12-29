@@ -96,7 +96,7 @@ with sync_playwright() as pw:
     submit(); a.goto(f"{B}/proposals/{pid}"); expect(panel.get_by_role("heading", name="What it was written from")).to_be_visible(); ok("the second time, the approver sees what they asked for", panel.get_by_text("Mention the training session earlier.").count() == 1 and panel.get_by_text("You,").count() == 1); a.wait_for_timeout(400); a.screenshot(path=S + "12-review-again.png")
     a.set_viewport_size({"width": 390, "height": 844}); a.goto(f"{B}/proposals/{pid}"); a.wait_for_timeout(400); a.screenshot(path=S + "m-review.png")
     ok("on a phone, what to check comes before the proposal and the source after it", panel.get_by_role("heading", name="Before you approve").bounding_box()["y"] < a.get_by_role("heading", name="1. Introduction").bounding_box()["y"] < panel.get_by_role("heading", name="What it was written from").bounding_box()["y"])
-    ok("the approver can decide on a phone", a.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0 and a.get_by_role("heading", name="Palmgrove Dental", exact=True).bounding_box()["width"] > 60 and btn(a, "Approve").is_visible() and btn(a, "Switch between light and dark").is_visible())
+    ok("the approver can decide on a phone", a.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0 and a.get_by_role("heading", name="Palmgrove Dental", exact=True).bounding_box()["width"] > 60 and btn(a, "Approve").is_visible() and btn(a, "Toggle Sidebar").is_visible())
     a.set_viewport_size({"width": 1440, "height": 900})
     # 7 pdf failure
     m.goto(B + "/activity"); m.get_by_role("button", name=re.compile("^Failure drill")).click(); m.locator("#pdf").click(); expect(m.locator("#pdf")).to_be_checked(); m.wait_for_timeout(500); m.screenshot(path=S + "14-drill.png")
@@ -206,7 +206,7 @@ with sync_playwright() as pw:
         for path, nm in [("/proposals", "list"), (f"/proposals/{f}", "editor"), (f"/proposals/{pid}/email", "email"), (f"/proposals/{f}/inputs", "inputs"), (f"/proposals/{pid}/activity", "activity")]:
             s.goto(B + path); s.wait_for_timeout(300); wide = s.evaluate("document.documentElement.scrollWidth - innerWidth"); ok(f"{nm} fits {w}px", wide <= 0, f"{wide}px over")
             if w == 390: s.screenshot(path=S + f"m-{nm}.png")
-    s.set_viewport_size({"width": 1440, "height": 900}); s.goto(f"{B}/proposals/{f}"); s.get_by_role("button", name="Switch between light and dark").click(); s.wait_for_timeout(700); s.screenshot(path=S + "29-light.png"); s.reload(); ok("the theme is remembered", not s.evaluate("document.documentElement.classList.contains('dark')"))
+    s.set_viewport_size({"width": 1440, "height": 900}); s.goto(f"{B}/proposals/{f}"); s.get_by_role("button", name="Account menu").click(); s.get_by_role("menuitemradio", name="Light").click(); s.wait_for_timeout(900); s.keyboard.press("Escape"); s.wait_for_timeout(300); s.screenshot(path=S + "29-light.png"); s.reload(); ok("the theme is remembered", not s.evaluate("document.documentElement.classList.contains('dark')"))
     s.goto(B + "/proposals"); s.wait_for_timeout(300); s.screenshot(path=S + "30-list-light.png")
     # a bounce is noticed without anyone opening the Email page
     y = new(company_name="Bounce Ltd"); generate(); submit(); approve(y); toast(a, "Approved"); s.goto(f"{B}/proposals/{y}/email"); send(); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); s.goto(B + "/team"); state(lookup="bounced")

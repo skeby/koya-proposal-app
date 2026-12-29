@@ -1,9 +1,8 @@
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
-import { ThemeToggle } from "./theme-toggle"
 
 /** The dashboard-01 navbar: sidebar toggle, title, status, then the page's main action. On phones the action gets its own row. */
-export function SiteHeader({ title, status, extra, children }: { title: string; status?: React.ReactNode; /** A small action that is always there, beside the theme toggle. */ extra?: React.ReactNode; children?: React.ReactNode }) {
+export function SiteHeader({ title, status, extra, children }: { title: string; status?: React.ReactNode; /** A small action at the far right, after the page's main action. */ extra?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="bg-background sticky top-0 z-20 flex min-h-(--header-height) shrink-0 items-center border-b md:rounded-t-xl">
       <div className="flex w-full min-w-0 flex-wrap items-center gap-2 px-4 py-2 sm:flex-nowrap sm:py-0 lg:px-6">
@@ -13,7 +12,6 @@ export function SiteHeader({ title, status, extra, children }: { title: string; 
         {status}
         <div className="order-last flex w-full items-center gap-2 max-sm:empty:hidden max-sm:has-[#page-action]:hidden sm:order-none sm:ml-auto sm:w-auto sm:shrink-0">{children}</div>
         {extra}
-        <ThemeToggle />
       </div>
     </header>
   )

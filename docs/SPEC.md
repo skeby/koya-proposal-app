@@ -50,8 +50,8 @@ Everyone can see the clients and the team. Below, "writes", "approves" and so on
 
 Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashboard-01): sidebar on the left, navbar across the top.
 
-- **Sidebar:** Dashboard, Proposals, Clients, Team and Activity, the same for everyone. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom.
-- **Navbar:** sidebar toggle, page title or client name, status, the page's main action and the theme toggle.
+- **Sidebar:** Dashboard, Proposals, Clients, Team and Activity, the same for everyone. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device) and sign out.
+- **Navbar:** sidebar toggle, page title or client name, status and the page's main action.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
 - **Without the layout:** sign-in and the client page.

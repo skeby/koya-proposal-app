@@ -82,6 +82,8 @@
 }
 
 @theme inline {
+  /* A small overshoot, for the pill of the theme switch. */
+  --ease-spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
   --radius-sm: calc(var(--radius) - 4px);
@@ -124,8 +126,11 @@
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
 }
 
-/* Switching theme grows a circle from the toggle, as in the Unoye apps. */
+/* Switching theme opens the new colours as a circle from the switch, as in the Unoye apps. */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+/* The theme switch stays on top of the circle, so its own movement is not cut in half. */
+::view-transition-group(theme-switch), ::view-transition-new(theme-switch) { animation: none; }
+::view-transition-old(theme-switch) { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
