@@ -1,7 +1,7 @@
 import "server-only"
 import { cache } from "react"
 import { notFound } from "next/navigation"
-import { getMe } from "@/lib/auth"
+import { getMe, pageUser } from "@/lib/auth"
 import { sameCompany, type Known } from "@/lib/clients"
 import { clientEmails } from "@/lib/notes/copy"
 import { PAGE_SIZE } from "@/lib/pages"
@@ -156,33 +156,31 @@ export async function getDaySpend(): Promise<{ calls: number; cost: number }> {
 
 const SHOWN_NOTICES = 20
 /** This person's newest notifications, the unread ones first, and the newest log entry they can see, which tells an open page that something changed. */
-export async function getPulse(): Promise<{ notices: Notice[]; latest: number; email: { on: boolean } | null }> {
+export async function getPulse(): Promise<{ notices: Notice[]; latest: number }> {
   const me = await getMe()
-  if (!me) return { notices: [], latest: 0, email: null }
+  if (!me) return { notices: [], latest: 0 }
   const db = await userClient()
-  const [mine, last, names, profile] = await Promise.all([
+  const [mine, last, names] = await Promise.all([
     db.from("notifications").select("id,proposal_id,kind,actor_id,note,created_at,read_at").order("id", { ascending: false }).limit(SHOWN_NOTICES),
     db.from("events").select("id").order("id", { ascending: false }).limit(1), people(),
-    db.from("profiles").select("notify_email,notify_by_email").eq("id", me.id).maybeSingle(),
   ])
   const rows = must(mine) as Notification[], ids = [...new Set(rows.map((n) => n.proposal_id))]
   // Asked very often, so only the names that are needed are read. The row rules apply here too.
   const companies = new Map(ids.length ? (must(await db.from("proposals").select("id,company_name").in("id", ids)) as { id: string; company_name: string }[]).map((p) => [p.id, p.company_name]) : [])
-  const settings = must(profile) as { notify_email: string | null; notify_by_email: boolean } | null
   return {
     notices: rows.filter((n) => companies.has(n.proposal_id)).map((n) => ({
       id: n.id, at: n.created_at, unread: !n.read_at,
       ...wording({ ...n, company: companies.get(n.proposal_id)!, actor: n.actor_id ? names[n.actor_id]?.full_name ?? null : null }),
     })),
     latest: (must(last) as { id: number }[])[0]?.id ?? 0,
-    email: settings?.notify_email ? { on: settings.notify_by_email } : null,
   }
 }
 
-/** When the daily check last ran, or null if it never did. Everyone who sees the whole log can read it. */
-export async function lastDailyCheck(): Promise<string | null> {
+/** Where this person's notifications are emailed, and whether they want them. */
+export async function getNotifyEmail(): Promise<{ email: string; on: boolean }> {
+  const me = await pageUser()
   const db = await userClient()
-  return (must(await db.from("events").select("created_at").eq("type", "daily.check").order("id", { ascending: false }).limit(1)) as { created_at: string }[])[0]?.created_at ?? null
+  return { email: me.email, on: (must(await db.from("profiles").select("notify_by_email").eq("id", me.id).single()) as { notify_by_email: boolean }).notify_by_email }
 }
 
 /** One page of the log, newest first, and how many entries there are. Null if there is no such page. */

@@ -13,6 +13,8 @@ def ok(name, cond=True, note=""):
     results.append((name, bool(cond))); print(("PASS " if cond else "FAIL ") + name + (f"  [{note}]" if note and not cond else ""), flush=True)
 with sync_playwright() as pw:
     br = pw.chromium.launch()
+    # As if the daily check had stopped three days ago. The first person to open the dashboard sets off the alert.
+    sql("update private.daily_watch set since = now() - interval '3 days'")
     # Notes what the browser would have shown, and lets a test say that nobody is looking at the page.
     SHOWN = "window.shown = []; window.Notification = class { constructor(title, o) { window.shown.push([title, o.body, o.tag]) } close() {} static permission = 'granted'; static requestPermission() { return Promise.resolve('granted') } }"
     def person(email, pw_, script=""):
@@ -25,6 +27,7 @@ with sync_playwright() as pw:
     toast = lambda p, t: expect(p.locator("[data-sonner-toast]").filter(has_text=re.compile(t)).first).to_be_visible(timeout=30000)
     btn = lambda p, n: p.get_by_role("button", name=n, exact=True)
     dialog = lambda p: p.get_by_role("alertdialog")
+    alerts = lambda what: sum(what in e["subject"] for e in state()["emails"])
     bell = lambda p: p.get_by_role("button", name=re.compile("^Notifications"))
     look = lambda p: (p.wait_for_timeout(2100), p.evaluate("window.dispatchEvent(new Event('focus'))"))
     val = lambda k: s.input_value("#" + k)
@@ -90,16 +93,33 @@ with sync_playwright() as pw:
     btn(s, "Discard").click(); dialog(s).get_by_role("button", name="Discard").click(); s.wait_for_timeout(300)
 
     # ---------- notifications ----------
-    sql("update profiles set notify_email='ngozi@example.com' where email='approver@koya.test'; delete from notifications")
+    sql("delete from notifications")
     a.goto(B + "/dashboard"); n = new(company_name="Bell Ltd"); generate(); mails = len(state()["emails"]); submit(); look(a); toast(a, "Bell Ltd is waiting for your decision")
     a.wait_for_timeout(1500); ok("the approver's open page hears about it and updates by itself", "1 unread" in bell(a).get_attribute("aria-label") and a.locator("#content").get_by_text("Bell Ltd").count() >= 1); bell(a).click(); a.wait_for_timeout(300); a.screenshot(path=S + "f13-bell.png"); a.keyboard.press("Escape")
-    told = [e for e in state()["emails"][mails:] if "Bell Ltd" in e["subject"]]; ok("one email goes to the address that was set, and none to the sign-in address", [e["to"] for e in told] in (["ngozi@example.com"], [["ngozi@example.com"]]) and f"/proposals/{n}" in told[0]["text"], str(told)[:300])
+    told = [e for e in state()["emails"][mails:] if "Bell Ltd" in e["subject"]]; to = [x for e in told for x in ([e["to"]] if isinstance(e["to"], str) else e["to"])]; ok("everyone who can approve gets one email at the address they sign in with, and the author gets none", sorted(to) == sorted(sql("select email from profiles p join roles r on r.key = p.role where 'approve_proposals' = any (r.permissions)").split()) and "sales@koya.test" not in to and all(f"/proposals/{n}" in e["text"] for e in told), str(to))
     a.goto(f"{B}/proposals/{n}"); a.wait_for_timeout(1500); ok("opening the proposal reads it", bell(a).get_attribute("aria-label") == "Notifications")
     s.goto(f"{B}/proposals/{n}"); btn(a, "Request changes").click(); a.fill("#comment", "Please add VAT to the price."); btn(a, "Send back").click(); toast(a, "Sent back")
     look(s); toast(s, "Changes needed for Bell Ltd"); expect(btn(s, "Send for approval")).to_be_visible(); s.screenshot(path=S + "f14-changes.png"); ok("the salesperson hears the reason, and the open page unlocks by itself", s.locator("[data-sonner-toast]").filter(has_text="Please add VAT").count() == 1)
     a.goto(B + "/dashboard"); a.evaluate("Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' }); document.hasFocus = () => false; window.shown = []"); s.goto(f"{B}/proposals/{n}"); submit(); a.wait_for_timeout(21000)
     ok("when the page is in the background, the browser shows it", a.evaluate("window.shown").__len__() == 1 and "Bell Ltd" in a.evaluate("window.shown")[0][0], str(a.evaluate("window.shown"))); a.reload()
-    bell(a).click(); a.get_by_role("switch", name="Email notifications").click(); a.wait_for_timeout(700); ok("each person can switch their emails off", sql("select notify_by_email from profiles where email='approver@koya.test'") == "f"); a.get_by_role("switch", name="Email notifications").click(); a.wait_for_timeout(500); a.keyboard.press("Escape")
+    bell(a).click(); a.get_by_role("link", name="Notification settings").click(); a.wait_for_url(re.compile("/settings")); mail = a.get_by_role("switch", name="By email"); expect(mail).to_be_checked(); mail.click(); a.wait_for_timeout(900)
+    ok("the bell leads to Settings, where each person can switch their emails off", sql("select notify_by_email from profiles where email='approver@koya.test'") == "f" and not mail.is_checked()); mail.click(); a.wait_for_timeout(900); a.screenshot(path=S + "f24-settings.png")
+    here = a.get_by_role("switch", name="On this computer"); expect(here).to_be_checked(); here.click(); off = a.evaluate("localStorage.getItem('koya_browser_notices_off')"); a.evaluate("window.shown = []"); here.click(); ok("the browser's switch is kept in the browser, and shows a first one when it goes on", off == "1" and a.evaluate("window.shown")[0][0] == "Notifications are on")
+
+    # ---------- the browser is asked from the bell, and only after a click that says so ----------
+    ASKED = lambda answer: "window.shown = []; window.asked = 0; window.Notification = class { constructor(title) { window.shown.push(title) } close() {} static permission = sessionStorage.answer || 'default'; static requestPermission() { window.asked++; sessionStorage.answer = window.Notification.permission = '%s'; return Promise.resolve('%s') } }" % (answer, answer)
+    offer = lambda p: p.get_by_text("Get these on your computer?")
+    def asked(answer):
+        p = s.context.new_page(); p.add_init_script(ASKED(answer)); p.goto(B + "/dashboard"); p.evaluate("localStorage.removeItem('koya_browser_notices_later')"); bell(p).click(); expect(offer(p)).to_be_visible(); return p
+    q = asked("granted"); q.wait_for_timeout(300); q.screenshot(path=S + "f29-offer.png"); quiet = q.evaluate("window.asked"); btn(q, "Turn on").click(); expect(offer(q)).to_have_count(0); once = q.evaluate("[window.asked, window.shown]"); q.reload(); bell(q).click(); q.wait_for_timeout(300)
+    ok("opening the bell offers notifications, and only 'Turn on' makes the browser ask", quiet == 0 and once == [1, ["Notifications are on"]] and offer(q).count() == 0, str((quiet, once))); q.close()
+    q = asked("denied"); btn(q, "Turn on").click(); toast(q, "Your browser blocks these now"); ok("after 'Block' the app says where to undo it", offer(q).count() == 0 and q.evaluate("window.shown") == []); q.close()
+    q = asked("granted"); btn(q, "Not now").click(); expect(offer(q)).to_have_count(0); q.reload(); bell(q).click(); q.wait_for_timeout(300); ok("'Not now' is remembered, and nothing was asked", offer(q).count() == 0 and q.evaluate("window.asked") == 0); q.close()
+
+    # ---------- Settings from the account menu ----------
+    s.get_by_role("button", name="Account menu").click(); s.wait_for_timeout(200); s.screenshot(path=S + "f25-menu.png"); s.get_by_role("menuitem", name="Settings").click(); s.wait_for_url(re.compile("/settings")); expect(s.get_by_text("sales@koya.test, the address you sign in with")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "f26-settings-sales.png")
+    ok("the account menu leads to Settings, and a browser that never asked shows its switch as off", not s.get_by_role("switch", name="On this computer").is_checked() and s.get_by_role("switch", name="By email").is_checked())
+
     a.goto(f"{B}/proposals/{n}"); approve(); look(s); toast(s, "Bell Ltd was approved"); s.goto(B + "/dashboard"); bell(s).click(); s.wait_for_timeout(200); btn(s, "Mark all as read").click(); s.wait_for_timeout(700); ok("everything can be marked as read", sql("select count(*) from notifications n join profiles p on p.id = n.user_id where p.email='sales@koya.test' and read_at is null") == "0" and bell(s).get_attribute("aria-label") == "Notifications"); s.keyboard.press("Escape")
 
     two = new(company_name="Two Approvers Ltd"); generate(); submit(); a.goto(f"{B}/proposals/{two}"); btn(a, "Request changes").click(); a.fill("#comment", "Half a comment that took me ten minutes"); m.goto(f"{B}/proposals/{two}"); approve(m); look(a); toast(a, "Half a comment that took me ten minutes")
@@ -133,9 +153,8 @@ with sync_playwright() as pw:
         try: return json.load(urllib.request.urlopen(urllib.request.Request(B + "/api/daily", headers={"authorization": f"Bearer {secret}"} if secret else {})))
         except urllib.error.HTTPError as e: return e.code
     ok("nobody can start the daily check without its secret", [daily(), daily("wrong"), daily("local-daily-check-secreT")] == [401, 401, 401])
-    m.goto(B + "/dashboard"); warned = m.get_by_text("The daily check has not run yet").count(); m.screenshot(path=S + "f15-daily.png"); a.goto(B + "/dashboard")
-    w = new(company_name="Waiting Ltd"); generate(); submit(); sql(f"update proposals set submitted_at = now() - interval '30 hours' where id='{w}'"); first = daily("local-daily-check-secret"); m.reload()
-    ok("the dashboard tells whoever runs the app when it does not run, and nobody else", warned == 1 and a.get_by_text("The daily check").count() == 0 and m.get_by_text("The daily check").count() == 0)
+    w = new(company_name="Waiting Ltd"); generate(); submit(); sql(f"update proposals set submitted_at = now() - interval '30 hours' where id='{w}'"); first = daily("local-daily-check-secret"); m.goto(B + "/dashboard"); shown = m.inner_text("#content"); m.goto(B + "/activity"); shown += m.inner_text("#content")
+    ok("no page mentions the daily check", "aily check" not in shown); missed = [p for p in state()["posted"] if p["step"] == "Daily check"]; ok("whoever runs the app is told once that it had stopped", len(missed) == 1 and alerts("Daily check failed") == 1 and "has not run since" in missed[0]["message"], str(missed))
     ok("it finds what has waited for more than a day", first["waiting"] == 1, str(first))
 
     # ---------- the proposal itself ----------
@@ -145,5 +164,6 @@ with sync_playwright() as pw:
     q.set_viewport_size({"width": 360, "height": 780}); q.wait_for_timeout(200); q.screenshot(path=S + "f18-client-phone.png", full_page=True); ok("the client page does not scroll sideways on a phone", q.evaluate("document.documentElement.scrollWidth <= innerWidth") and q.get_by_role("heading", name="Reminder workflow").count() == 1)
     s.goto(f"{B}/proposals/{n}"); s.wait_for_timeout(300); s.screenshot(path=S + "f19-in-app.png"); s.goto(f"{B}/proposals/{j}"); s.wait_for_timeout(300)
     s.set_viewport_size({"width": 390, "height": 844}); s.goto(B + "/dashboard"); bell(s).click(); s.wait_for_timeout(300); s.screenshot(path=S + "f20-bell-phone.png"); ok("the bell fits on a phone", s.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    s.goto(B + "/settings"); s.wait_for_timeout(400); s.screenshot(path=S + "f30-settings-phone.png"); a.goto(B + "/settings"); a.evaluate("document.documentElement.classList.remove('dark')"); a.wait_for_timeout(300); a.screenshot(path=S + "f31-settings-light.png"); ok("so does the settings page", s.evaluate("document.documentElement.scrollWidth <= innerWidth"))
     print("console errors:", json.dumps(sorted(set(errors)), indent=1))
 bad = [n for n, c in results if not c]; print(f"\n{len(results) - len(bad)} of {len(results)} passed"); sys.exit(f"FAILED: {bad}" if bad else 0)

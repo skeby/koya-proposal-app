@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 255 database, text, notes, alert, dashboard, PDF and file tests, 283 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 257 database, text, notes, alert, dashboard, PDF and file tests, 290 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -375,6 +375,22 @@ The same agent then got the finished build and was asked to break it. It found t
 Fifteen rules were then broken on purpose, one at a time. The tests noticed fourteen. The one they missed, a title left alone at the end of a page in the PDF, had a test that was too kind. It now moves the text down line by line over a whole page, and fails as it should.
 
 This round added 95 code tests and 40 browser checks, in `test/inputs.test.ts`, `test/alerts.test.ts`, the older files and `test/e2e_feedback.py`.
+
+### The Settings page
+
+Added on 30 December, after using the live app:
+
+| What came up | What changed |
+| --- | --- |
+| Where notifications go was a small text at the bottom of the bell | A Settings page |
+| Emails went only to an address that was set with SQL, because the demo accounts had addresses nobody reads. The first version of the Settings page kept that and confirmed the address with a code | Emails go to the address a person signs in with, and the demo accounts get addresses that are read. The code was taken out again before it went live: it worked around the test data |
+| A person's address was copied once, when the account was made | It follows a change of the sign-in address |
+| The dashboard told admins that the daily check had not run yet, which they could do nothing about | No page mentions the check, and it no longer writes in Activity. If it has not run for two days, whoever runs the app gets one alert email a day |
+| Nothing asked for permission to show notifications in the browser, unless someone went looking for the switch | The bell offers it. The browser's own question comes only after "Turn on", because it can be asked once |
+| The first line of that offer was too long, so its buttons fell onto a second row (seen in a screenshot) | Shorter words |
+| The new test for a changed address failed | The app was right. The test before it had used up the 40 emails of the day; the count is now emptied first |
+
+Two new code tests and seven new browser checks cover it: who gets an email and who does not, a changed address, a check that stopped, a browser that says yes, no or nothing, and the page on a phone.
 
 ## Known limits
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { ActivityIcon, BuildingIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LayoutDashboardIcon, LogOutIcon, UsersIcon } from "lucide-react"
+import { ActivityIcon, BuildingIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LayoutDashboardIcon, LogOutIcon, SettingsIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
@@ -85,6 +85,7 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
                 <DropdownMenuSeparator />
                 <ThemeSwitch />
                 <DropdownMenuSeparator />
+                <DropdownMenuItem asChild><Link href="/settings"><SettingsIcon />Settings</Link></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => { forgetAll(); (document.getElementById("sign-out") as HTMLFormElement).submit() }}><LogOutIcon />Sign out</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

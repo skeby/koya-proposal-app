@@ -989,31 +989,51 @@ describe("notifications", () => {
     await submit(await draft())
     await refuses(as(null, "select * from notifications"), /permission denied/)
     await refuses(as(boss, "delete from notifications"), /permission denied/)
-    await refuses(as(boss, "update profiles set notify_email='x@y.co'"), /permission denied/)
+    await refuses(as(boss, "update profiles set notify_by_email=false, email='x@y.co'"), /permission denied/)
     await refuses(as(boss, "select take_notification_emails(gen_random_uuid())"), /permission denied/)
   })
-  it("emails only an address that was set for it, once, and stops at 40 a day", async () => {
+  it("emails the address someone signs in with, once, unless they switched it off, and stops at 40 a day", async () => {
     const id = await draft()
-    await submit(id)
-    expect(await call("take_notification_emails", id)).toEqual([])
-    await db.query("update profiles set notify_email = 'boss@example.com' where id = $1", [boss])
-    await db.query("update profiles set notify_email = 'two@example.com' where id = $1", [boss2])
     await call("set_notify_by_email", boss2, false)
-    expect(await call("take_notification_emails", id)).toEqual([expect.objectContaining({ kind: "submitted", to: "boss@example.com", actor: "sales", company: "Palmgrove", proposal_id: id })])
+    await submit(id)
+    const { email } = await row("select email from auth.users where id=$1", boss), due = await call("take_notification_emails", id)
+    expect(due.map((d: { to: string }) => d.to)).toContain(email)
+    expect(due.every((d: { to: string }) => d.to !== "boss2@koya.test")).toBe(true)
+    expect(due[0]).toMatchObject({ kind: "submitted", actor: "sales", company: "Palmgrove", proposal_id: id })
     expect(await call("take_notification_emails", id)).toEqual([])
     await call("set_notify_by_email", boss2, true)
     // The limit counts emails, also for notifications that were taken back since.
     await db.query("truncate private.notification_emails"); let sent = 0
     for (let n = 0; n < 24; n++) { await call("withdraw_proposal", sales, id); await submit(id); sent += (await call("take_notification_emails", id)).length }
     expect(sent).toBe(40)
-    await db.query("update profiles set notify_email = null, notify_by_email = true")
-    await refuses(db.query("update profiles set notify_email = 'not an address' where id = $1", [boss]), /check constraint/)
+  })
+  it("follows a change of the sign-in address, and nobody else's changes", async () => {
+    const { email } = await row("select email from auth.users where id=$1", boss), others = "select string_agg(email, ',' order by id) s from profiles where id <> $1"
+    const before = (await row(others, boss)).s
+    await db.query("update auth.users set email = 'new+boss@example.com' where id = $1", [boss])
+    expect((await row("select email from profiles where id=$1", boss)).email).toBe("new+boss@example.com")
+    expect((await row(others, boss)).s).toBe(before)
+    await db.query("truncate private.notification_emails")
+    const id = await draft(); await submit(id)
+    expect((await call("take_notification_emails", id)).map((d: { to: string }) => d.to)).toContain("new+boss@example.com")
+    await db.query("update auth.users set email = $2 where id = $1", [boss, email])
   })
 })
 
 describe("the daily check", () => {
   const late = (id: string) => db.query("update proposals set submitted_at = now() - interval '30 hours' where id=$1", [id])
-  it("reminds approvers of what has waited for more than a day, once a day, and leaves a line in the log", async () => {
+  beforeEach(() => db.query("truncate private.daily_runs; update private.daily_watch set since = now(), told_at = null"))
+  it("says once a day that it stopped, also if it never started, and nothing while it runs", async () => {
+    expect(await call("daily_check_missed")).toBeNull()
+    await db.query("update private.daily_watch set since = now() - interval '5 days'")
+    expect(await call("daily_check_missed")).not.toBeNull()
+    expect(await call("daily_check_missed")).toBeNull()
+    await db.query("update private.daily_watch set told_at = now() - interval '25 hours'")
+    await call("daily_check"); expect(await call("daily_check_missed")).toBeNull()
+    await db.query("update private.daily_runs set at = now() - interval '3 days'")
+    expect(await call("daily_check_missed")).not.toBeNull()
+  })
+  it("reminds approvers of what has waited for more than a day, once a day", async () => {
     const [old, fresh] = [await draft(), await draft({ ...intake, company_name: "New one" })]
     await submit(old); await submit(fresh); await late(old)
     const first = await call("daily_check"), again = await call("daily_check")
@@ -1023,7 +1043,8 @@ describe("the daily check", () => {
     expect([first.reminded, again.reminded]).toEqual([workday, false])
     expect((await row("select count(*)::int n from notifications where kind='reminder' and user_id=$1", boss)).n).toBe(workday ? 1 : 0)
     expect((await row("select count(*)::int n from notifications where kind='reminder' and user_id=$1", sales)).n).toBe(0)
-    expect((await row("select count(*)::int n, max(summary) s from events where type='daily.check'"))).toEqual({ n: 2, s: "Daily check: 1 proposal has waited for more than a day" })
+// It is the app's own business, so nothing shows in Activity.
+    expect((await row("select (select count(*) from events where type like 'daily%')::int log, (select count(*) from private.daily_runs)::int runs"))).toEqual({ log: 0, runs: 2 })
     await decide(old)
     expect((await row("select count(*)::int n from notifications where kind='reminder' and read_at is null")).n).toBe(0)
   })

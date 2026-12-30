@@ -1,11 +1,12 @@
 "use client"
 
-import { BellIcon } from "lucide-react"
+import { BellIcon, SettingsIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { createContext, use, useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { toast } from "sonner"
-import { readNotifications, setNotifyByEmail } from "@/app/actions"
+import { readNotifications } from "@/app/actions"
+import { browserNoticesOn, browserPermission, notNow, offerBrowserNotices, showNotice, turnOnBrowserNotices } from "@/components/browser-notices"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -13,15 +14,10 @@ import type { Notice } from "@/lib/notifications"
 import { cn } from "@/lib/utils"
 
 /** `latest` is the newest log entry this person can see. When it moves, something on the screen may be out of date. */
-export type Pulse = { notices: Notice[]; latest: number; email: { on: boolean } | null }
+export type Pulse = { notices: Notice[]; latest: number }
 
 const EVERY = 20_000
-const Notices = createContext<{ notices: Notice[]; email: Pulse["email"]; read: (ids: number[]) => void }>({ notices: [], email: null, read: () => {} })
-
-/** The browser's own notifications: whether they can be shown, and this browser's own switch. Storage can be blocked, so it never has to work. */
-const OFF = "koya_browser_notices_off"
-const allowed = () => typeof Notification !== "undefined" && Notification.permission === "granted"
-function switchedOff() { try { return localStorage.getItem(OFF) === "1" } catch { return false } }
+const Notices = createContext<{ notices: Notice[]; read: (ids: number[]) => void }>({ notices: [], read: () => {} })
 
 /**
  * Keeps an open page honest. Every 20 seconds it asks for one small answer: is there anything new for me? Only when
@@ -48,18 +44,12 @@ export function NoticesProvider({ server, children }: { server: Pulse; children:
   const tell = (n: Notice) => {
     if (document.visibilityState === "visible" && document.hasFocus()) {
       toast(n.title, { description: n.body, action: { label: "Open", onClick: () => router.push(n.href) } })
-    } else if (allowed() && !switchedOff()) {
-      // The same tag in several tabs shows one notification. On some phones a page may not show any, and throws.
-      try {
-        const shown = new Notification(n.title, { body: n.body, tag: `koya-${n.id}` })
-        shown.onclick = () => { window.focus(); router.push(n.href); shown.close() }
-      } catch {}
-    }
+    } else if (browserNoticesOn()) showNotice(n.title, n.body, `koya-${n.id}`, () => router.push(n.href))
   }
 
   const look = useEffectEvent(async () => {
     // Nobody is looking, and nobody asked to be called.
-    if (document.visibilityState === "hidden" && (!allowed() || switchedOff())) return
+    if (document.visibilityState === "hidden" && !browserNoticesOn()) return
     let next: Pulse
     try {
       // Signed out: the answer is a redirect, and the next click says so.
@@ -92,11 +82,32 @@ export function NoticesProvider({ server, children }: { server: Pulse; children:
     return () => clearTimeout(timer)
   }, [opened, read])
 
-  return <Notices value={{ notices, email: pulse.email, read }}>{children}</Notices>
+  return <Notices value={{ notices, read }}>{children}</Notices>
+}
+
+/**
+ * Offers notifications from the browser. Opening the bell does not ask by itself: people who only want to read the list
+ * would press "Block", and the browser never asks a second time.
+ */
+function Offer() {
+  // The panel is only drawn after a click, so the browser can be asked straight away.
+  const [shown, setShown] = useState(offerBrowserNotices)
+  if (!shown) return null
+  const accept = async () => {
+    await turnOnBrowserNotices()
+    setShown(false)
+    if (browserPermission() === "denied") toast.info("Your browser blocks these now", { description: "You can allow them in its site settings, beside the address bar." })
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2 pr-2 pl-4 text-sm">
+      <p>Get these on your computer?</p>
+      <div className="flex max-sm:-ml-3"><Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => { notNow(); setShown(false) }}>Not now</Button><Button size="sm" variant="secondary" onClick={() => void accept()}>Turn on</Button></div>
+    </div>
+  )
 }
 
 export function Bell() {
-  const { notices, email, read } = use(Notices)
+  const { notices, read } = use(Notices)
   const [open, setOpen] = useState(false)
   const unread = notices.filter((n) => n.unread)
   return (
@@ -128,44 +139,9 @@ export function Bell() {
             ))}
           </ul>
         )}
-        <Channels email={email} />
+        <Offer />
+        <Link href="/settings#notifications" onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground flex h-11 items-center gap-2 border-t px-4 text-sm"><SettingsIcon className="size-4" />Notification settings</Link>
       </PopoverContent>
     </Popover>
   )
 }
-
-/** The two other ways to be told, each with its own switch. Rendered only while the list is open, so the browser is always there. */
-function Channels({ email }: { email: Pulse["email"] }) {
-  const [permission, setPermission] = useState(() => (typeof Notification === "undefined" ? "missing" : Notification.permission))
-  const [off, setOff] = useState(switchedOff)
-  const [mail, setMail] = useState(email?.on ?? false)
-  const browser = async () => {
-    if (permission === "default") return setPermission(await Notification.requestPermission())
-    try { if (off) localStorage.removeItem(OFF); else localStorage.setItem(OFF, "1") } catch {}
-    setOff(!off)
-  }
-  const emails = async () => {
-    setMail(!mail)
-    const { ok, error } = await setNotifyByEmail(!mail).then((r) => ({ ok: r.ok, error: r.ok ? "" : r.message }), () => ({ ok: false, error: "That was not saved. Try again." }))
-    if (!ok) { setMail(mail); toast.error(error) }
-  }
-  const on = permission === "granted" && !off
-  return (
-    <div className="text-muted-foreground grid gap-1 border-t px-4 py-2 text-sm">
-      {permission !== "missing" && (
-        <div className="flex min-h-8 items-center justify-between gap-3">
-          <span>{permission === "denied" ? "Your browser blocks notifications from this site." : "On this computer, while the app is open"}</span>
-          {permission !== "denied" && <Toggle on={on} label="Browser notifications" flip={browser} />}
-        </div>
-      )}
-      <div className="flex min-h-8 items-center justify-between gap-3">
-        <span>{email ? "By email" : "By email: no address is set for you yet"}</span>
-        {email && <Toggle on={mail} label="Email notifications" flip={emails} />}
-      </div>
-    </div>
-  )
-}
-
-const Toggle = ({ on, label, flip }: { on: boolean; label: string; flip: () => void }) => (
-  <Button size="sm" variant={on ? "secondary" : "outline"} className="h-7 w-12" role="switch" aria-checked={on} aria-label={label} onClick={flip}>{on ? "On" : "Off"}</Button>
-)

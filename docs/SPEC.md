@@ -21,7 +21,9 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Naming the model | The app says "AI" to everyone: on its pages, in the log, in messages and in the data it sends to the browser. Text the AI wrote is still marked, so people can tell it from a person's. The models are named in one file, `src/lib/ai/models.ts`, and which one answered is kept in `ai_calls`, for whoever runs the app | Another model can take over without changing what people read, and staff do not need to know which one it is |
 | Text that follows the form | When a name changes, code swaps it in the text in the same step. When anything else changes, each section says what changed since it was written, and only the sections that are about it. The person rewrites the section or confirms that it still fits | A name can be swapped safely. A changed scope cannot: the sentences around it were written for the old one. Tags in the text were tried and dropped: they hit other names such as "Kora Pay", and a private name would still be in the notes |
 | Keeping pages quick | A page someone just left is remembered for 30 seconds, tabs and filters answer at once with a skeleton, and every open page asks every 20 seconds whether anything changed | A second cache in the browser (TanStack Query) would need its own copy of every read and of who may see it. The one in Next.js already has the pages |
-| Notifications | Made by the database from the log, in the same step as the decision. Shown under the bell, by the browser while a tab is open, and by email to an address that is set for it | Nothing can be decided without its notification, and no page has to remember to send one. A sign-in address is not always a mailbox |
+| Notifications | Made by the database from the log, in the same step as the decision. Shown under the bell, by the browser while a tab is open, and by email to the address the person signs in with. Browser and email can be switched off under Settings | Nothing can be decided without its notification, and no page has to remember to send one. Every account has an address its person reads, the demo accounts too |
+| Asking for browser notifications | Offered inside the bell with Turn on and Not now. The browser's own question comes only after Turn on | A browser asks once. People who open the bell to read would press Block, and the app could never ask again |
+| The PDF of a sent proposal | Made once at approval and kept. A later change of the design does not touch it | The client always downloads the same file that was emailed |
 | Templates | Koya's proposal and email templates stay in the code. Editable ones are later work | The brief offers them as references. Approval covers the form and sections, not the email wording, so editable wording would first need a change to approval |
 | Proposal design | A grey cover panel with the title and the names, each section title beside its text, deliverables as small cards, timeline and price in dark panels. No stock photos or decoration. The page and the PDF look the same | It has to feel like a proposal, not a web page, and the two things a client looks for, when and how much, stand out |
 
@@ -55,7 +57,7 @@ Everyone can see the clients. Below, "writes", "approves" and so on mean anyone 
 
 Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashboard-01): sidebar on the left, navbar across the top.
 
-- **Sidebar:** Dashboard, Proposals, Clients and Activity for everyone, and Team for admins. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device) and sign out.
+- **Sidebar:** Dashboard, Proposals, Clients and Activity for everyone, and Team for admins. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device), Settings and sign out.
 - **Navbar:** sidebar toggle, page title or client name, status, the page's main action and the bell with notifications. Inside a proposal, the tabs stay under it while the page scrolls.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
@@ -72,6 +74,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. Who writes can start a proposal from a client. Who manages clients can add or remove one |
 | Team | Who sees the team (admins) | Who has which role, and what each role allows, read from the table the database checks. Everyone else is sent to the Dashboard, and the database gives them only their own account and role. Names still show on proposals and in Activity. Roles are changed in Supabase |
 | Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address. Admins have a Failure drill button: it makes the next Claude, approval, PDF, email or logging step fail once, to show how failures are handled |
+| Settings | Everyone | Where this person's notifications go: under the bell (always), from the browser and by email, each of the last two with a switch. Opened from the account menu and from the bell |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
 **Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.
@@ -86,7 +89,7 @@ Claude writes the prose. Names, dates, timeline and price come from the form and
 
 | Table | Holds |
 | --- | --- |
-| profiles | User, name, role, and where their notifications are emailed |
+| profiles | User, name, email, role, and whether they want notifications by email |
 | roles | Name and permissions of each role |
 | proposals | Intake fields, status, owner, current version |
 | materials | Pasted text or file, extracted text, extraction status |
@@ -195,8 +198,8 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | The decision cannot be saved, for example because the database is down | The dialog says so and stays open with the comment and tick. The proposal stays in review, the reason is in Activity, an alert goes out, and the same button tries again | Must |
 | Approver never responds | The list shows how long it has waited, and the proposal names who can approve it | Must |
 | Nobody else can approve | The app says so, before and after sending for approval, instead of naming nobody | Must |
-| Reminder to the approver | A check runs every working morning. What has waited for more than a day is under the bell of everyone who can approve, and in one email if they have an address set | Must |
-| The daily check does not run | The dashboard tells whoever runs the app | Must |
+| Reminder to the approver | A check runs every working morning. What has waited for more than a day is under the bell of everyone who can approve, and in one email | Must |
+| The daily check does not run for two days | Whoever runs the app gets an alert email, once a day. No page mentions the check, because nobody who works on proposals can do anything about it | Must |
 | Someone approves or asks for changes while the salesperson has the page open | The page says so, with the reason, and unlocks by itself | Must |
 
 ### Delivery and logging
