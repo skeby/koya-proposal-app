@@ -56,7 +56,7 @@ export function Paper({ doc, active, action, className }: { doc: ProposalDoc; ac
       </header>
       <div className="px-5 pb-10 @xl:px-10 @xl:pb-14">
         {doc.sections.map((s) => (
-          <section key={s.key} id={`doc-${s.key}`} className={cn("grid scroll-mt-24 gap-x-7 gap-y-2.5 border-b py-7 @xl:grid-cols-[10rem_minmax(0,1fr)]", active === s.key && "ring-foreground/15 rounded-md ring-2 ring-offset-8 ring-offset-white")}>
+          <section key={s.key} id={`doc-${s.key}`} className={cn("grid scroll-mt-40 lg:scroll-mt-28 gap-x-7 gap-y-2.5 border-b py-7 @xl:grid-cols-[10rem_minmax(0,1fr)]", active === s.key && "ring-foreground/15 rounded-md ring-2 ring-offset-8 ring-offset-white")}>
             <h2 className="text-[17px] leading-snug font-semibold tracking-tight">{s.title}</h2>
             <div className="min-w-0">
               {s.blocks.map((b, i) => <DocBlock key={i} block={b} />)}

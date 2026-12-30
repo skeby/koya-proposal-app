@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 255 database, text, notes, alert, dashboard, PDF and file tests, 282 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 255 database, text, notes, alert, dashboard, PDF and file tests, 283 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -374,7 +374,7 @@ The same agent then got the finished build and was asked to break it. It found t
 
 Fifteen rules were then broken on purpose, one at a time. The tests noticed fourteen. The one they missed, a title left alone at the end of a page in the PDF, had a test that was too kind. It now moves the text down line by line over a whole page, and fails as it should.
 
-This round added 95 code tests and 39 browser checks, in `test/inputs.test.ts`, `test/alerts.test.ts`, the older files and `test/e2e_feedback.py`.
+This round added 95 code tests and 40 browser checks, in `test/inputs.test.ts`, `test/alerts.test.ts`, the older files and `test/e2e_feedback.py`.
 
 ## Known limits
 

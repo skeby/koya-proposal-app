@@ -31,7 +31,7 @@ export function ReviewPanel({ proposal, materials, points, saved, others, same, 
 }) {
   const check = currentCheck(proposal)
   return (
-    <aside aria-label="For your decision" tabIndex={0} className="min-w-0 gap-5 text-sm max-lg:contents lg:sticky lg:grid lg:top-17 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:pr-2">
+    <aside aria-label="For your decision" tabIndex={0} className="min-w-0 gap-5 text-sm max-lg:contents lg:sticky lg:grid lg:top-28 lg:max-h-[calc(100svh-8.75rem)] lg:overflow-y-auto lg:pr-2">
       <Part title="Before you approve" early>
         {!check && <Note><p>The input check has not run on these inputs. Compare the proposal with the material yourself.</p></Note>}
         {points.length > 0

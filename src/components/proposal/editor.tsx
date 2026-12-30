@@ -118,8 +118,8 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
             ))}
           </ol>
         </TabsContent>
-        <TabsContent value="preview" forceMount className="mt-0 min-w-0 data-[state=inactive]:hidden lg:sticky lg:top-17 lg:data-[state=inactive]:block">
-          <div className="overflow-auto rounded-lg border lg:max-h-[calc(100svh-6rem)]"><Paper doc={doc} active={open} /></div>
+        <TabsContent value="preview" forceMount className="mt-0 min-w-0 data-[state=inactive]:hidden lg:sticky lg:top-28 lg:data-[state=inactive]:block">
+          <div className="overflow-auto rounded-lg border lg:max-h-[calc(100svh-8.75rem)]"><Paper doc={doc} active={open} /></div>
         </TabsContent>
       </div>
     </Tabs>
@@ -221,7 +221,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
     })
 
   return (
-    <li id={`section-${sectionKey}`} className="scroll-mt-20">
+    <li id={`section-${sectionKey}`} className="scroll-mt-40 lg:scroll-mt-28">
       <button type="button" onClick={onToggle} aria-expanded={open} className="hover:bg-muted/50 flex w-full items-center gap-3 px-4 py-3 text-left">
         {writing.busy ? <Spinner className="size-4 shrink-0" /> : <state.Icon className={cn("size-4 shrink-0", state.tone)} aria-hidden />}
         <span className="min-w-0 flex-1">
