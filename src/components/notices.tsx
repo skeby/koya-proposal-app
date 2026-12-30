@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils"
 export type Pulse = { notices: Notice[]; latest: number }
 
 const EVERY = 20_000
-const Notices = createContext<{ notices: Notice[]; read: (ids: number[]) => void }>({ notices: [], read: () => {} })
+type Shared = { notices: Notice[]; read: (ids: number[]) => void; open: boolean; setOpen: (open: boolean) => void }
+const Notices = createContext<Shared>({ notices: [], read: () => {}, open: false, setOpen: () => {} })
 
 /**
  * Keeps an open page honest. Every 20 seconds it asks for one small answer: is there anything new for me? Only when
@@ -29,6 +30,9 @@ export function NoticesProvider({ server, children }: { server: Pulse; children:
   const [from, setFrom] = useState(server)
   const [pulse, setPulse] = useState(server)
   if (from !== server) { setFrom(server); setPulse(server) }
+  // Kept here and not in the bell: while a page loads, the bell is another one than on the page itself, and the list would close when
+  // the page comes. It holds the page it was opened on, so going to another page closes it.
+  const [openOn, setOpenOn] = useState<string | null>(null)
   // Read here, but the server may not know yet.
   const [done, setDone] = useState<readonly number[]>([])
   const newest = useRef(Math.max(0, ...server.notices.map((n) => n.id)))
@@ -82,7 +86,7 @@ export function NoticesProvider({ server, children }: { server: Pulse; children:
     return () => clearTimeout(timer)
   }, [opened, read])
 
-  return <Notices value={{ notices, read }}>{children}</Notices>
+  return <Notices value={{ notices, read, open: openOn === path, setOpen: (open) => setOpenOn(open ? path : null) }}>{children}</Notices>
 }
 
 /**
@@ -107,8 +111,7 @@ function Offer() {
 }
 
 export function Bell() {
-  const { notices, read } = use(Notices)
-  const [open, setOpen] = useState(false)
+  const { notices, read, open, setOpen } = use(Notices)
   const unread = notices.filter((n) => n.unread)
   return (
     <Popover open={open} onOpenChange={setOpen}>

@@ -63,6 +63,14 @@ The app says "AI" and never names the model. To change it, edit `src/lib/ai/mode
 | Files | 4 MB, 100 pages, no scans |
 | One Claude run | Stops with a clear message after about 3.5 minutes |
 
+## Look at it on your own computer
+
+```bash
+bash test/local/preview.sh
+```
+
+This needs Node 22 or newer and no account, key or database. It starts its own Postgres with made-up proposals and stand-ins for Supabase, Claude and Resend, and prints the address and four accounts, one for each role. It cannot reach the live app, whatever is in `.env.local`, and nothing is sent.
+
 ## Tests
 
 ```bash

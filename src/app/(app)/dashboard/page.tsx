@@ -2,18 +2,21 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { after } from "next/server"
 import { BadgeCheckIcon, ClockIcon, FileSignatureIcon, MessageSquareWarningIcon, OctagonXIcon, PlusIcon } from "lucide-react"
+import { DayChart } from "@/components/dashboard/day-chart"
 import { SiteHeader } from "@/components/layout/site-header"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { pageUser } from "@/lib/auth"
-import { stepOf, type Kind, type Step } from "@/lib/dashboard"
+import { everyDay, lasted, stepOf, type Dashboard, type Kind, type Step } from "@/lib/dashboard"
 import { getDashboard } from "@/lib/data"
 import { watchDailyCheck } from "@/lib/daily"
 import { checkRecentEmails } from "@/lib/email/reports"
-import { DAY_LIMIT } from "@/lib/limits"
+import { full, inFull, mainCurrency, short, worthOf, type Sum } from "@/lib/money"
 import { can } from "@/lib/permissions"
-import { anyOf, stageOf, STATUS } from "@/lib/proposal/status"
+import { listPath, type Show } from "@/lib/proposal/filters"
+import { amountLine } from "@/lib/proposal/price"
+import { anyOf, stageOf } from "@/lib/proposal/status"
 import type { Status } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -24,6 +27,8 @@ const ICON = {
   change: { Icon: MessageSquareWarningIcon, tone: "text-warning", label: "Changes requested" }, fix: { Icon: OctagonXIcon, tone: "text-destructive", label: "Failed" },
 }
 const SHOWN = 8
+const LONG = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })
+const TICK = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
 type Found = { total: number; oldest: string | null; steps: Step[] }
 
 export default async function DashboardPage() {
@@ -32,14 +37,14 @@ export default async function DashboardPage() {
   after(checkRecentEmails)
   after(watchDailyCheck)
   // Someone can do both jobs, so the page is put together from what they may do.
-  const writes = can(me, "write_proposals"), approves = can(me, "approve_proposals"), everyone = can(me, "see_all_proposals")
+  const writes = can(me, "write_proposals")
   // The database counts, and gives back the first eight of each kind.
-  const { total, status, steps, sent, spend } = await getDashboard()
+  const { total, status, steps, sent, failed, reviewed, worth, days, took, latest } = await getDashboard()
   const found = (kind: Exclude<Kind, "waiting">): Found => ({ total: steps[kind]?.total ?? 0, oldest: steps[kind]?.oldest ?? null, steps: (steps[kind]?.rows ?? []).map((p) => stepOf(kind, p)) })
   const decide = found("decide"), failures = found("other"), fix = found("fix"), change = found("change"), send = found("send")
   const mine = { total: fix.total + change.total + send.total, steps: [...fix.steps, ...change.steps, ...send.steps] }
   const waiting = { total: steps.waiting?.total ?? 0, oldest: steps.waiting?.oldest ?? null, rows: (steps.waiting?.rows ?? []).map((p) => ({
-    id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, who: `${p.asked.length ? `With ${anyOf(p.asked)}` : "Nobody can decide it now"}${stageOf(p, ", stage ")}`,
+    id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, price: amountLine(p.price ?? ""), who: `${p.asked.length ? `With ${anyOf(p.asked)}` : "Nobody can decide it now"}${stageOf(p, ", stage ")}`,
   })) }
 
   const header = (
@@ -63,88 +68,131 @@ export default async function DashboardPage() {
     )
   }
 
-  const since = (at: string | null) => (at ? <>The oldest was sent <Ago at={at} /></> : "Nothing is waiting")
-  const parts = [[send.total, "to send"], [change.total, "to change"], [fix.total, "to fix"]].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(", ")
-  const stats: { label: string; value: string; note: React.ReactNode }[] = [
-    ...(approves ? [{ label: "Waiting for your decision", value: String(decide.total), note: since(decide.oldest) }] : []),
-    ...(writes ? [{ label: approves ? "Your own proposals to act on" : "Needs you now", value: String(mine.total), note: parts || "Nothing right now" }] : []),
-    ...(writes && !approves ? [{ label: "Waiting for approval", value: String(waiting.total), note: since(waiting.oldest) }] : []),
-    ...(everyone && !writes ? [{ label: "Open failures", value: String(failures.total), note: failures.total ? "Listed below" : "Nothing needs fixing" }] : []),
-    { label: "Sent in the last 30 days", value: String(sent.sent), note: sent.sent ? `${sent.delivered} confirmed as delivered` : "None yet" },
-    ...(spend ? [{ label: "Writing cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls` }] : []),
+  // Everything is added up for each currency on its own. The large number is the one that most proposals use.
+  const main = mainCurrency([...worth, ...days])
+  const step = (label: string, show: Show, keys: Status[], note: Stage["note"], n = keys.reduce((sum, key) => sum + (status[key] ?? 0), 0), sums: Sum[] = worth.filter((w) => keys.includes(w.status))): Stage =>
+    ({ label, href: listPath(show), n, note, ...worthOf(sums, main) })
+  // Approved, and something still keeps it from the client.
+  const stuck = failed.email ? `${failed.email} did not arrive` : failed.pdf ? `${failed.pdf} ${failed.pdf === 1 ? "has" : "have"} no PDF yet` : failed.sending ? `${failed.sending} stopped halfway` : null
+  const pipeline: Stage[] = [
+    step("Draft", "draft", ["draft"], null),
+    step("In review", "in_review", ["in_review"], reviewed ? { text: <>The oldest waits <Ago at={reviewed} bare /></>, tone: isLate(reviewed) ? "text-warning" : "" } : null),
+    step("Approved", stuck && !status.approved ? "failed" : "ready", ["approved", "sending", "delivery_failed"], stuck ? { text: stuck, tone: "text-destructive" } : { text: "Ready to send", tone: "" }),
+    step("Sent, last 30 days", "sent", [], { text: sent.delivered === sent.sent ? "All confirmed as delivered" : `${sent.delivered.toLocaleString("en")} confirmed as delivered`, tone: "" }, sent.sent, days),
   ]
-  // Sending lasts seconds, so it is only listed when something is there.
-  const stages = (Object.keys(STATUS) as Status[]).map((key) => ({ status: key, count: status[key] ?? 0 })).filter((s) => s.count || s.status !== "sending")
-  const most = Math.max(...stages.map((s) => s.count))
+  const needs = { total: decide.total + mine.total, steps: [...decide.steps, ...mine.steps] }
 
   return (
     <>
       {header}
-      <div className="grid flex-1 content-start gap-10 p-4 lg:p-6">
-        <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-8", stats.length === 4 ? "xl:grid-cols-4" : "sm:grid-cols-3")}>
-          {stats.map((s, i) => (
-            <div key={s.label} className={cn("flex flex-col gap-1", i > 0 && (stats.length === 4 ? "even:border-l even:pl-6 xl:border-l xl:pl-6" : "max-sm:even:border-l max-sm:even:pl-6 sm:border-l sm:pl-6"))}>
-              <dt className="text-muted-foreground text-sm">{s.label}</dt>
-              <dd className="text-3xl font-semibold tracking-tight tabular-nums">{s.value}</dd>
-              <dd className="text-muted-foreground text-sm">{s.note}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="grid min-w-0 gap-8">
-            {approves && <Steps title="Waiting for your decision" found={decide} empty="Nothing is waiting for you." />}
-            {writes && <Steps title={approves ? "Your own proposals" : "What to do next"} found={mine} empty="Nothing needs you right now." />}
-            {failures.total > 0 && <Steps title={writes ? "Other people's failures" : "Open failures"} found={failures} />}
+      <div className="grid flex-1 content-start gap-8 p-4 lg:p-6">
+        <section aria-label="Proposals by step" className="bg-border grid grid-cols-2 gap-px overflow-hidden rounded-lg border xl:grid-cols-4">{pipeline.map((s) => <StageCell key={s.label} stage={s} />)}</section>
+        <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_24rem]">
+          {/* The chart takes the height that is left, so both columns end at the same place. */}
+          <div className="flex min-w-0 flex-col gap-8">
+            <Block title="Needs you" count={needs.total}><Steps found={needs} empty="Nothing needs you right now." /></Block>
+            {failures.total > 0 && <Block title={writes ? "Other people's failures" : "Open failures"} count={failures.total}><Steps found={failures} /></Block>}
             {waiting.total > 0 && (
-              <section className="grid gap-3"><h2 className="font-semibold">Waiting for approval</h2>
+              <Block title="With an approver" count={waiting.total}>
                 <ul className="divide-y rounded-lg border">
                   {waiting.rows.map((w) => (
-                    <li key={w.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-3 text-sm">
-                      <Link href={`/proposals/${w.id}`} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline">{w.company}</Link><span className="text-muted-foreground min-w-0 [overflow-wrap:anywhere]">{w.who}. Sent <Ago at={w.at} /></span>
+                    <li key={w.id} className="relative flex items-center gap-4 px-4 py-3 text-sm">
+                      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><Link href={`/proposals/${w.id}`} className="font-medium after:absolute after:inset-0 hover:underline focus-visible:outline-2">{w.company}</Link><p className="text-muted-foreground">{w.who}</p></div>
+                      <Terms price={w.price}><Waits at={w.at} /></Terms>
                     </li>
                   ))}
                 </ul>
-              </section>
+              </Block>
+            )}
+            <Block title="Sent each day" note="Last 30 days" grows>
+              {sent.sent === 0 ? <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-sm">Nothing was sent in the last 30 days.</p>
+                : <div className="flex flex-1 flex-col rounded-lg border p-4"><DayChart bars={everyDay(days).map((d) => ({ n: d.n, date: LONG.format(new Date(d.day)), tick: TICK.format(new Date(d.day)), worth: inFull(d.sums, main) }))} /></div>}
+            </Block>
+          </div>
+          <div className="grid min-w-0 content-start gap-8">
+            <Block title="Latest" link={{ href: "/activity", text: "All activity" }}>
+              <ul className="divide-y rounded-lg border">
+                {latest.map((e) => (
+                  <li key={e.id} className="relative flex gap-4 px-4 py-3 text-sm">
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <p className={cn("line-clamp-2", e.level === "error" && "text-destructive")}>{e.level === "error" && <OctagonXIcon className="mr-1.5 inline size-4 align-[-3px]" aria-label="Failure" />}
+                        {e.proposal_id ? <Link href={`/proposals/${e.proposal_id}/activity`} className="after:absolute after:inset-0 hover:underline focus-visible:outline-2">{e.summary}</Link> : e.summary}</p>
+                      <p className="text-muted-foreground truncate">{[e.company, whoDid(e, me.id)].filter(Boolean).join(", ")}</p>
+                    </div>
+                    <span className="text-muted-foreground text-xs leading-5 whitespace-nowrap"><Ago at={e.created_at} /></span>
+                  </li>
+                ))}
+              </ul>
+            </Block>
+            {took.n > 0 && took.total !== null && (
+              <Block title="Where the time goes" note="Last 30 days">
+                <div className="grid gap-5 rounded-lg border p-4 text-sm">
+                  <p><span className="text-3xl font-semibold tracking-tight">{lasted(took.total)}</span><span className="text-muted-foreground block">from saving the form to sending the proposal</span></p>
+                  <dl className="grid gap-4">
+                    {([["Writing and checking", took.write], ["Waiting for approval", took.approve], ["Sending after approval", took.send]] as const).map(([label, seconds]) => (
+                      <div key={label} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5"><dt>{label}</dt><dd className="tabular-nums">{lasted(seconds ?? 0)}</dd>
+                        <dd aria-hidden className="bg-muted col-span-2 h-2 overflow-hidden rounded-full"><span className="bg-foreground/85 block h-full rounded-r-full" style={{ width: `${((seconds ?? 0) / Math.max(took.write ?? 0, took.approve ?? 0, took.send ?? 0, 1)) * 100}%` }} /></dd></div>
+                    ))}
+                  </dl>
+                  <p className="text-muted-foreground text-xs">{took.n === 1 ? "From the one proposal that was sent." : `The middle of ${took.n.toLocaleString("en")} proposals: half were faster, half slower.`}</p>
+                </div>
+              </Block>
             )}
           </div>
-          <section className="grid gap-4"><h2 className="font-semibold">{total === 1 ? "1 proposal" : `All ${total.toLocaleString("en")} proposals`} by status</h2>
-            <ul className="grid gap-3 text-sm">
-              {stages.map((s) => (
-                <li key={s.status} className="grid grid-cols-[7.5rem_minmax(0,1fr)_2.75rem] items-center gap-3">
-                  <span>{STATUS[s.status].label}</span>
-                  <span aria-hidden className="h-2.5">{s.count > 0 && <span className={cn("block h-full rounded-r-sm", s.status === "delivery_failed" || s.status === "sending" ? "bg-destructive" : s.status === "sent" ? "bg-foreground" : "bg-muted-foreground/70")} style={{ width: `${Math.max(4, (s.count / most) * 100)}%` }} />}</span>
-                  <span className="text-right tabular-nums">{s.count}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
         </div>
       </div>
     </>
   )
 }
 
-function Steps({ title, found: { total, steps }, empty }: { title: string; found: Pick<Found, "total" | "steps">; empty?: string }) {
+/** One step of the pipeline: how many proposals are in it and what they are worth. It leads to those proposals. */
+type Stage = { label: string; href: string; n: number; big: { in: string; sum: number } | null; others: string; unpriced: number; note: { text: React.ReactNode; tone: string } | null }
+function StageCell({ stage: { label, href, n, big, others, unpriced, note } }: { stage: Stage }) {
   return (
-    <section className="grid gap-3"><h2 className="font-semibold">{title}</h2>
-      {steps.length === 0 ? <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-sm">{empty}</p> : (
-        <ul className="divide-y rounded-lg border">
-          {steps.slice(0, SHOWN).map((s) => {
-            const { Icon, tone, label } = ICON[s.kind]
-            return (
-              <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
-                <Icon className={cn("size-4.5 shrink-0", tone)} aria-label={label} />
-                <div className="min-w-0 flex-1 basis-60 text-sm">
-                  <p className="flex flex-wrap items-baseline gap-x-2"><span className="font-medium [overflow-wrap:anywhere]">{s.company}</span><span className="text-muted-foreground text-xs"><Ago at={s.at} /></span></p>
-                  <p className="text-muted-foreground line-clamp-3 [overflow-wrap:anywhere]">{s.text}</p>
-                </div>
-                <Button asChild size="sm" variant="outline"><Link href={s.href}>{s.action}<span className="sr-only">: {s.company}</span></Link></Button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {total > SHOWN && <Link href="/proposals" className="text-muted-foreground hover:text-foreground justify-self-start text-sm underline underline-offset-4">See all {total}</Link>}
+    <Link href={href} className="bg-background hover:bg-muted/40 flex min-w-0 flex-col gap-1 p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 xl:p-5">
+      <span className="text-muted-foreground flex justify-between gap-3 text-sm"><span>{label}</span><span className="tabular-nums">{n.toLocaleString("en")}</span></span>
+      {big ? <span className="text-2xl font-semibold tracking-tight sm:text-3xl" title={full(big.in, big.sum)}>{short(big.in, big.sum)}</span> : <span className="text-muted-foreground text-2xl font-semibold tracking-tight sm:text-3xl">{n ? "No price" : "None"}</span>}
+      {others && <span className="text-sm">{others}</span>}
+      {n > 0 && (unpriced > 0 && unpriced < n ? <span className="text-muted-foreground text-sm">{unpriced} {unpriced === 1 ? "has" : "have"} no price yet</span> : note && <span className={cn("text-muted-foreground text-sm", note.tone)}>{note.text}</span>)}
+    </Link>
+  )
+}
+
+function Block({ title, count, note, link, grows = false, children }: { title: string; count?: number; note?: string; grows?: boolean; link?: { href: string; text: string }; children: React.ReactNode }) {
+  return (
+    <section className={cn("flex min-w-0 flex-col gap-3", grows && "flex-1")}>
+      <div className="flex items-baseline justify-between gap-4"><h2 className="font-semibold">{title}{count ? <span className="text-muted-foreground font-normal tabular-nums"> {count.toLocaleString("en")}</span> : null}</h2>
+        {note && <span className="text-muted-foreground text-sm">{note}</span>}{link && <Link href={link.href} className="text-muted-foreground hover:text-foreground text-sm underline underline-offset-4">{link.text}</Link>}</div>
+      {children}
     </section>
+  )
+}
+
+/** The price of a row, and under it how long it has waited. */
+const Terms = ({ price, children }: { price: string; children: React.ReactNode }) => <div className="text-right text-sm"><p className={cn("tabular-nums", !price && "text-muted-foreground")}>{price || "No price"}</p><p>{children}</p></div>
+/** Amber once it is more than a day. */
+const isLate = (at: string) => Date.now() - Date.parse(at) > 86_400_000
+const Waits = ({ at }: { at: string }) => <span className={isLate(at) ? "text-warning" : "text-muted-foreground"}><Ago at={at} bare /></span>
+const whoDid = (e: Dashboard["latest"][number], me: string) => (e.actor_id === me ? "you" : e.actor_id ? e.actor ?? "someone" : e.type.startsWith("email.") ? "email service" : "the app")
+
+function Steps({ found: { total, steps }, empty }: { found: Pick<Found, "total" | "steps">; empty?: string }) {
+  if (!steps.length) return <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-sm">{empty}</p>
+  return (
+    <>
+      <ul className="divide-y rounded-lg border">
+        {steps.slice(0, SHOWN).map((s) => {
+          const { Icon, tone, label } = ICON[s.kind]
+          return (
+            <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
+              <Icon className={cn("size-4.5 shrink-0", tone)} aria-label={label} />
+              <div className="min-w-0 flex-1 basis-40 text-sm [overflow-wrap:anywhere]"><p className="font-medium">{s.company}</p><p className="text-muted-foreground line-clamp-3">{s.text}</p></div>
+              <Terms price={s.price}>{s.kind === "decide" ? <Waits at={s.at} /> : <span className="text-muted-foreground"><Ago at={s.at} /></span>}</Terms>
+              <Button asChild size="sm" variant="outline" className="max-sm:w-full"><Link href={s.href}>{s.action}<span className="sr-only">: {s.company}</span></Link></Button>
+            </li>
+          )
+        })}
+      </ul>
+      {total > SHOWN && <Link href="/proposals" className="text-muted-foreground hover:text-foreground justify-self-start text-sm underline underline-offset-4">See all {total.toLocaleString("en")}</Link>}
+    </>
   )
 }

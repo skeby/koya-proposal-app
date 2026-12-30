@@ -1,6 +1,6 @@
 import { getMe } from "@/lib/auth"
-import { MOST_TEXT } from "@/lib/clients"
 import { findClients } from "@/lib/data"
+import { MOST_TEXT } from "@/lib/pages"
 
 /**
  * The next 20 clients for a search, while someone types. A plain request, because server actions wait for each other, and an

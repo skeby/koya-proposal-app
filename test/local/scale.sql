@@ -28,7 +28,7 @@ select p.id, a.id, replace(gen_random_uuid()::text || gen_random_uuid()::text, '
   case when p.status = 'sent' then p.created_at end, case when p.status = 'sent' and p.n % 50 <> 0 then p.created_at end, p.created_at
 from prop p join public.approvals a on a.proposal_id = p.id where p.status in ('sent', 'approved', 'delivery_failed');
 insert into public.events (proposal_id, actor_id, type, level, summary, detail, created_at)
-select p.id, p.owner_id, case when e = 1 then 'proposal.created' else 'section.edited' end, case when (p.n * 10 + e) % 97 = 0 then 'error' else 'info' end, 'Something happened', '{}', p.created_at + e * interval '1 minute'
+select p.id, p.owner_id, case e when 1 then 'proposal.created' when 2 then 'approval.requested' else 'section.edited' end, case when (p.n * 10 + e) % 97 = 0 then 'error' else 'info' end, 'Something happened', '{}', p.created_at + e * interval '1 minute'
 from prop p, generate_series(1, 10) e order by p.n, e;
 insert into public.events (proposal_id, actor_id, type, level, summary, detail, created_at)
 select null, w.id, 'client.saved', 'info', 'Saved a client', '{}', now() - g * interval '1 hour' from generate_series(1, 5000) g join who w on w.role = 'approver' and w.n = g % 50;

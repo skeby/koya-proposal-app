@@ -124,6 +124,12 @@ export function tidyPrice(text: string): string {
 /** The form's fields for any saved value. One that cannot be read goes to the terms, so nobody loses it. */
 export const priceFields = (text: string): Price => splitPrice(text) ?? readPrice(text) ?? { ...NO_PRICE, terms: text }
 
+/** Only the amount, without the terms: "₦1,600,000" or "₦1,600,000 to ₦2,000,000". Empty without one. */
+export function amountLine(text: string): string {
+  const p = priceFields(text)
+  return p.amount ? writePrice({ ...p, terms: "" }) : ""
+}
+
 /** An amount from a box as a number, or null if there is none. */
 export const amountOf = (box: string) => (Number.isNaN(digits(box)) ? null : digits(box))
 

@@ -63,6 +63,8 @@ export type Proposal = {
 export type ProposalRow = Pick<Proposal, "id" | "owner_id" | "status" | "company_name" | "client_name" | "updated_at" | "submitted_at" | "returned_at" | "last_error" | "run_id" | "run_started_at" | "stage" | "stages"> & {
   /** Names: whose it is, and who was asked to decide the stage it is in. Nobody unless it is in review. */
   owner: string; asked: string[]
+  /** The line with the price as it stands in the form. */
+  price: string | null
   /** Whether the person who asked for the list needs to act on it. */
   waiting: boolean
   /** How its newest email and PDF went. */

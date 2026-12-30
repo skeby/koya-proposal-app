@@ -17,3 +17,13 @@ export function pageLinks(page: number, pages: number): (number | null)[] {
     return gap === 1 ? [n] : gap === 2 ? [n - 1, n] : [null, n]
   })
 }
+
+/** The longest text that is searched for. */
+export const MOST_TEXT = 100
+/** The text of a search from the address. */
+export const searchText = (q: string | string[] | undefined) => (Array.isArray(q) ? q[0] : q ?? "").trim().slice(0, MOST_TEXT)
+/** A path with what belongs in its address. What is empty is left out, so a plain list has a plain address. */
+export function pathWith(path: string, query: Record<string, string | undefined>) {
+  const text = new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => Boolean(e[1]))).toString()
+  return text ? `${path}?${text}` : path
+}

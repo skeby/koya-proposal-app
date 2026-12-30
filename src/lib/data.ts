@@ -85,11 +85,14 @@ export const getProposal = cache(async (id: string): Promise<Proposal> => {
 export const waitingCount = async (): Promise<number> => rpc<number>("waiting_count", { p_actor: (await pageUser()).id })
 
 /** One page of the proposals this person can see, and how many there are under each filter. What needs them comes first. */
-export const listProposals = async (show: Show, page: number): Promise<{ counts: Record<Show, number>; rows: ProposalRow[] }> =>
-  rpc("list_proposals", { p_actor: (await pageUser()).id, p_show: show, p_skip: (page - 1) * PAGE_SIZE, p_size: PAGE_SIZE })
+export const listProposals = async (show: Show, page: number, text = ""): Promise<{ counts: Record<Show, number>; rows: ProposalRow[] }> =>
+  rpc("list_proposals", { p_actor: (await pageUser()).id, p_show: show, p_skip: (page - 1) * PAGE_SIZE, p_size: PAGE_SIZE, p_text: text })
 
 /** Everything on the dashboard, counted by the database. */
 export const getDashboard = async (): Promise<Dashboard> => rpc<Dashboard>("dashboard", { p_actor: (await pageUser()).id })
+
+/** What writing cost in the last 24 hours. Null for someone who does not run the app. */
+export const getDaySpend = async () => rpc<{ calls: number; cost: number } | null>("day_spend", { p_actor: (await pageUser()).id })
 
 /**
  * Whether a colleague has a proposal for the same company and address. A salesperson cannot see it, so this only says
@@ -152,8 +155,8 @@ export async function getNotifyEmail(): Promise<{ email: string; on: boolean }> 
 }
 
 /** One page of the log, newest first, and how many entries there are. Null if there is no such page. */
-export async function getEvents({ page, proposal = null, failures = false }: { page: number; proposal?: string | null; failures?: boolean }): Promise<{ rows: Event[]; total: number } | null> {
-  const found = await rpc<{ rows: Event[]; total: number }>("list_events", { p_actor: (await pageUser()).id, p_proposal: proposal, p_failures: failures, p_skip: (page - 1) * PAGE_SIZE, p_size: PAGE_SIZE })
+export async function getEvents({ page, proposal = null, failures = false, text = "" }: { page: number; proposal?: string | null; failures?: boolean; text?: string }): Promise<{ rows: Event[]; total: number } | null> {
+  const found = await rpc<{ rows: Event[]; total: number }>("list_events", { p_actor: (await pageUser()).id, p_proposal: proposal, p_failures: failures, p_skip: (page - 1) * PAGE_SIZE, p_size: PAGE_SIZE, p_text: text })
   return page > 1 && !found.rows.length ? null : found
 }
 

@@ -23,8 +23,8 @@ function Note({ row }: { row: Row }) {
   return null
 }
 
-/** One page of proposals. `none`: this person has no proposals at all. `everyone`: the list holds other people's too, so it says whose each one is. */
-export function ProposalList({ rows: shown, none, writes, everyone }: { rows: Row[]; none: boolean; writes: boolean; everyone: boolean }) {
+/** One page of proposals. `none`: this person has no proposals at all. `found`: how many a search finds under All, or null without one. `everyone`: the list holds other people's too, so it says whose each one is. */
+export function ProposalList({ rows: shown, none, found, writes, everyone }: { rows: Row[]; none: boolean; found: number | null; writes: boolean; everyone: boolean }) {
   if (none) {
     return (
       <Empty className="border">
@@ -39,7 +39,7 @@ export function ProposalList({ rows: shown, none, writes, everyone }: { rows: Ro
       </Empty>
     )
   }
-  if (!shown.length) return <p className="text-muted-foreground rounded-lg border p-8 text-center text-sm">Nothing here right now.</p>
+  if (!shown.length) return <p className="text-muted-foreground rounded-lg border p-8 text-center text-sm">{found === null ? "Nothing here right now." : found ? `Nothing under this filter matches. All has ${found}.` : `No proposal matches. Try part of the company, the client${everyone ? ", their address or the salesperson" : " or their address"}.`}</p>
   return (
     <>
       <div className="hidden overflow-hidden rounded-lg border md:block">

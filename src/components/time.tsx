@@ -15,15 +15,15 @@ function ago(ms: number, iso: string): string {
   return days < 7 ? `${days} ${days === 1 ? "day" : "days"} ago` : day.format(new Date(iso))
 }
 
-/** "5 min ago", kept up to date, with the full Lagos time on hover. */
-export function Ago({ at }: { at: string }) {
+/** "5 min ago", kept up to date, with the full Lagos time on hover. `bare` leaves out "ago", for how long something waits. */
+export function Ago({ at, bare = false }: { at: string; bare?: boolean }) {
   const [now, setNow] = useState<number | null>(null)
   useEffect(() => {
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
   }, [])
-  return <time dateTime={at} title={`${full.format(new Date(at))}, Lagos`} suppressHydrationWarning>{ago((now ?? Date.now()) - Date.parse(at), at)}</time>
+  return <time dateTime={at} title={`${full.format(new Date(at))}, Lagos`} suppressHydrationWarning>{ago((now ?? Date.now()) - Date.parse(at), at).replace(bare ? " ago" : "", "")}</time>
 }
 
 export const When = ({ at }: { at: string }) => <time dateTime={at}>{full.format(new Date(at))}</time>

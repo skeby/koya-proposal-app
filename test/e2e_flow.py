@@ -83,7 +83,7 @@ with sync_playwright() as pw:
     ok("one person is asked, and only they get an email", len(who) == 1 and told == [sql(f"select email from profiles where full_name='{who[0]}'")], str((who, told)))
     ok("the salesperson sees who has it", f"Waiting for {who[0]}." in page(s)); s.goto(B + "/proposals"); ok("the list says so too", f"With {who[0]}, sent" in page(s))
     for p in people.values(): p.goto(B + "/dashboard"); p.wait_for_timeout(300)
-    ok("it is in the to-do list and under the bell of that person only", {n: ("Small Ltd" in p.locator("section").first.inner_text(), "unread" in bell(p)) for n, p in people.items()} == {n: (n == who[0], n == who[0]) for n in people}, str({n: bell(p) for n, p in people.items()}))
+    ok("it is in the to-do list and under the bell of that person only", {n: ("Small Ltd" in p.locator("section").filter(has=p.get_by_role("heading", name=re.compile("^Needs you"))).inner_text(), "unread" in bell(p)) for n, p in people.items()} == {n: (n == who[0], n == who[0]) for n in people}, str({n: bell(p) for n, p in people.items()}))
     helper = next(p for n, p in people.items() if n != who[0]); helper.goto(f"{B}/proposals/{small}"); ok("someone else in the stage can step in, and is told who was asked", f"The app asked {who[0]} to decide this. You can decide it too." in page(helper) and btn(helper, "Approve").count() == 1); helper.screenshot(path=S + "a04-step-in.png")
     approve(helper, "The salesperson can send it now"); ok("with one stage, one approval is enough", status(small) == "approved")
 
@@ -96,7 +96,7 @@ with sync_playwright() as pw:
     ok("after one of two approvals nothing is approved, and there is no PDF or link", [status(big), sql(f"select count(*) from deliveries where proposal_id='{big}'")] == ["in_review", "0"] and asked(big) == ["Kemi Ojo"]); a.wait_for_timeout(1500)
     ok("the next person gets an email that names the stage", [(e["to"], "You decide stage 2 of 2, Management." in e["text"]) for e in state()["emails"][mails:]] in ([("admin@koya.test", True)], [(["admin@koya.test"], True)]), str(state()["emails"][mails:])[:300])
     a.reload(); a.wait_for_timeout(300); ok("the first approver sees their approval, and no buttons", "You approved 1. Review." in page(a) and f"Approved by {one}" in page(a) and btn(a, "Approve").count() == 0); a.screenshot(path=S + "a08-after-first.png")
-    s.goto(f"{B}/proposals/{big}/email"); ok("the salesperson cannot send it yet", "Waiting for approval" in page(s) and btn(s, "Send to client").count() == 0 or btn(s, "Send to client").first.is_disabled()); s.goto(B + "/dashboard"); ok("their dashboard says who has it, and at which stage", "With Kemi Ojo, stage 2 of 2, Management." in page(s)); s.screenshot(path=S + "a09-dashboard.png")
+    s.goto(f"{B}/proposals/{big}/email"); ok("the salesperson cannot send it yet", "Waiting for approval" in page(s) and btn(s, "Send to client").count() == 0 or btn(s, "Send to client").first.is_disabled()); s.goto(B + "/dashboard"); ok("their dashboard says who has it, and at which stage", "With Kemi Ojo, stage 2 of 2, Management" in page(s)); s.screenshot(path=S + "a09-dashboard.png")
     m.goto(B + "/dashboard"); ok("the admin finds it in their to-do list", "From Tunde Bakare. Stage 2 of 2, Management." in page(m)); old = m.context.new_page(); wait_until_loaded(old).goto(f"{B}/proposals/{big}"); m.goto(f"{B}/proposals/{big}"); m.wait_for_timeout(300); m.screenshot(path=S + "a10-stage-2.png")
 
     # ---------- changes, a new round and old pages ----------

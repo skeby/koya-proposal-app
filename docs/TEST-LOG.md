@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 452 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 396 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 465 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 410 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -486,7 +486,24 @@ The question was whether the lists still work when there is a lot in them. They 
 | 6 checks in three browser suites failed | They expected an answer about a client at once, or the old texts. They now wait for the answer of the database |
 | A new check expected 4 clients for "company 2" and got 6 | The search was right: it looks for both words, so Company 02 and Company 12 count too |
 
-After it: 452 code tests and 396 browser checks, all passing.
+After it: 452 code tests and 400 browser checks, all passing.
+
+GitHub found one more, after this was online. The grey navbar shown while a page loads has the bell too. On a slow machine a click on it opened the list, and the list closed when the page came. Whether it is open is now kept outside the bell, and a test clicks the bell while three pages load.
+
+## Search on every list, and a new dashboard, 30 December
+
+The dashboard said things twice, left out the price and had numbers that led nowhere. Three designs were drawn with the live data and one was chosen: the steps of a proposal with what they are worth.
+
+| Failed first | Fix |
+| --- | --- |
+| The first version of the search took up to 3.6 s in 505,000 log entries and 0.9 s in 50,000 proposals | The words were worked out again for every row. Now once: 0.8 s and 0.14 s. A salesperson's own log takes 0.01 s |
+| The list of proposals was too wide for a phone once the search box stood beside the filters | The filters scroll on their own again |
+| The dashboard was 23 px too wide on a phone | A table for screen readers took up space. It no longer does |
+| A check for a page that does not exist failed once in four runs | It counted the rows before the page had moved on. It waits now |
+
+The amounts, the days in Lagos (also just before and after midnight), a proposal that is sent twice and the time of each step are covered by tests, and so is that nobody finds or counts what they may not see. The first look at a filled preview showed "Ready to send" on an approved proposal without a PDF, and a chart that was half empty with two proposals a day. Both are fixed.
+
+After it: 465 code tests and 410 browser checks, all passing.
 
 ## Known limits
 
