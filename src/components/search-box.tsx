@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState, useTransition } from "reac
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { MOST_TEXT, pathWith } from "@/lib/pages"
+import { MOST_TEXT, pathWith, SEARCH_WAIT } from "@/lib/pages"
 
 /**
  * The search box above a list. The text goes in the address, so Back, a reload and the page links keep it. `keep` is what else
@@ -26,7 +26,7 @@ export function SearchBox({ text, path, keep = {}, label, placeholder, className
   // Back, or a link to the whole list, changes the address without this box.
   useEffect(() => { if (text !== asked.current) { asked.current = text; setTyped(text) } }, [text])
   useEffect(() => {
-    const timer = setTimeout(() => ask(typed.trim()), 250)
+    const timer = setTimeout(() => ask(typed.trim()), SEARCH_WAIT)
     return () => clearTimeout(timer)
   }, [typed])
   return (

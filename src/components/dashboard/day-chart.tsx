@@ -29,15 +29,17 @@ export function DayChart({ bars }: { bars: Bar[] }) {
     setAt(Math.min(last, Math.max(0, to)))
   }
   return (
-    <div className={cn("flex flex-1 flex-col pt-6", !few && "pl-8")}>
+    <div className="flex flex-1 flex-col p-4 pt-8">
+      <div className={cn("flex flex-1 flex-col", !few && "pl-7")}>
       <div role="group" tabIndex={0} aria-label="Proposals sent on each of the last 30 days. The arrow keys go from day to day." onKeyDown={move} onBlur={() => setAt(null)} onPointerLeave={() => setAt(null)}
-        className="focus-visible:ring-ring/50 relative min-h-40 flex-1 rounded-sm outline-none focus-visible:ring-[3px]">
-        {[1, 0.5].map((part) => (
-          <div key={part} aria-hidden className="border-border/60 absolute inset-x-0 border-t" style={{ bottom: `${part * 100}%` }}>
-            {!few && <span className="text-muted-foreground absolute right-full mr-2 -translate-y-1/2 text-xs tabular-nums">{(top * part).toLocaleString("en")}</span>}
+        className="focus-visible:ring-ring/50 relative min-h-52 flex-1 rounded-sm outline-none focus-visible:ring-[3px]">
+        {/* The numbers start where the title starts, and the lines behind them. */}
+        {[1, 0.5, 0].map((part) => (
+          <div key={part} aria-hidden className={cn("absolute inset-x-0", part && "border-t")} style={{ bottom: `${part * 100}%` }}>
+            {!few && <span className="text-muted-foreground absolute -left-7 -translate-y-1/2 text-xs">{(top * part).toLocaleString("en")}</span>}
           </div>
         ))}
-        <div aria-hidden className="border-muted-foreground/40 absolute inset-0 flex border-b">
+        <div aria-hidden className="border-muted-foreground/50 absolute inset-0 flex border-b">
           {bars.map((b, i) => (
             <div key={i} onPointerEnter={() => setAt(i)} className={cn("relative flex min-w-0 flex-1 items-end justify-center rounded-t-sm", i === at && "bg-muted/60")}>
               {/* A day without any gets a small mark, so that the days can be counted. */}
@@ -63,6 +65,7 @@ export function DayChart({ bars }: { bars: Bar[] }) {
         {bars.map((b, i) => (last - i) % 7 === 0 && (
           <span key={i} className={cn("absolute whitespace-nowrap", i === last ? "right-0" : "-translate-x-1/2")} style={i === last ? undefined : { left: `${((i + 0.5) / bars.length) * 100}%` }}>{i === last ? "Today" : b.tick}</span>
         ))}
+      </div>
       </div>
       <div className="sr-only"><table><caption>Days on which proposals were sent</caption><thead><tr><th>Day</th><th>Sent</th><th>Worth</th></tr></thead>
         <tbody>{bars.filter((b) => b.n).map((b) => <tr key={b.date}><td>{b.date}</td><td>{b.n}</td><td>{b.worth}</td></tr>)}</tbody></table></div>

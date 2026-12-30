@@ -34,7 +34,7 @@ export function openFailure(p: ProposalRow, now = Date.now()): { text: string; a
   if (p.status === "delivery_failed") return { text: d?.outcome === "bounced" ? "The client did not get the email." : d?.error ?? "The email was not sent.", action: "See what happened", page: "/email" }
   // A send in progress is not a failure until it has gone quiet.
   if (p.status === "sending" && Date.parse(d?.last_attempt_at ?? p.updated_at) + 46_000 < now) return { text: "The app stopped before it could save how the send ended.", action: "Finish sending", page: "/email" }
-  if (p.status === "approved" && d && !d.pdf_path && d.pdf_error) return { text: "The PDF could not be created, so it cannot be sent yet.", action: "Create the PDF", page: "/email" }
+  if (p.status === "approved" && d && !d.pdf_path && d.pdf_error) return { text: "The PDF could not be created.", action: "Create the PDF", page: "/email" }
   return null
 }
 
@@ -42,7 +42,7 @@ export function openFailure(p: ProposalRow, now = Date.now()): { text: string; a
 export function stepOf(kind: Exclude<Kind, "waiting">, p: StepRow): Step {
   const base = { id: p.id, company: p.company_name, own: kind !== "decide" && kind !== "other", price: amountLine(p.price ?? "") }, failure = openFailure(p)
   switch (kind) {
-    case "decide": return { ...base, kind, text: `From ${p.owner}.${stageOf(p, " Stage ", ".")}`, at: p.submitted_at ?? p.updated_at, action: "Review", href: `/proposals/${p.id}` }
+    case "decide": return { ...base, kind, text: `From ${p.owner}${stageOf(p, ", stage ")}`, at: p.submitted_at ?? p.updated_at, action: "Review", href: `/proposals/${p.id}` }
     case "change": return { ...base, kind, text: p.comment ? `The approver asked for changes: “${p.comment}”` : "The approver asked for changes.", at: p.returned_at ?? p.updated_at, action: "Make the change", href: `/proposals/${p.id}` }
     case "send": return { ...base, kind, text: "Approved, but not sent yet.", at: p.updated_at, action: "Check and send", href: `/proposals/${p.id}/email` }
     // Someone else has to fix it, but whoever oversees the work should know.

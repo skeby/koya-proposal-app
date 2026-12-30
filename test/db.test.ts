@@ -1597,9 +1597,9 @@ describe("one page at a time", () => {
     const again = await call("dashboard", sales); expect([again.sent.sent, again.days.map((d: { day: string }) => d.day), again.took.n]).toEqual([3, [d29, d1, d0], 3])
     expect((await call("dashboard", other))).toMatchObject({ days: [], sent: { sent: 0, delivered: 0 }, took: { n: 0, total: null } })
   })
-  it("shows the four newest entries that the person may see", async () => {
+  it("shows the ten newest entries that the person may see", async () => {
     await mine(sales, "Mine"); await mine(other, "Theirs"); await call("add_client", manager, "A", "B", "a@b.example"); const gone = await mine(sales, "Gone"); await call("delete_proposal", sales, gone); await mine(sales, "Newest")
-    for (const who of [sales, other, boss, admin]) expect([who, (await call("dashboard", who)).latest]).toEqual([who, (await call("list_events", who, null, false, 0, 4)).rows.map((e: Record<string, unknown>) =>
+    for (const who of [sales, other, boss, admin]) expect([who, (await call("dashboard", who)).latest]).toEqual([who, (await call("list_events", who, null, false, 0, 10)).rows.map((e: Record<string, unknown>) =>
       Object.fromEntries(["id", "proposal_id", "type", "level", "summary", "created_at", "actor_id", "actor", "company"].map((k) => [k, e[k]])))])
   })
   it("searches the clients by every word, in any column, and gives each one once over the pages", async () => {

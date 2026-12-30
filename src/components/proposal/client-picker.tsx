@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { askClients, type ClientPage } from "@/lib/clients"
-import { MOST_TEXT, PAGE_SIZE } from "@/lib/pages"
+import { MOST_TEXT, PAGE_SIZE, SEARCH_WAIT } from "@/lib/pages"
 import type { Client } from "@/lib/types"
 
 /** What is listed, and the text it is the answer to. */
@@ -49,7 +49,7 @@ function Picking({ first, onPick }: { first: ClientPage; onPick: (client: Client
       if (!page) return setFailed(true)
       setShown({ ...page, text })
       setMarked(page.rows[0]?.id ?? "")
-    }, 200)
+    }, SEARCH_WAIT)
     return () => { clearTimeout(timer); stop.abort() }
   }, [text, first])
 

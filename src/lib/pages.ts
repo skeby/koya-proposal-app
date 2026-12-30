@@ -18,6 +18,8 @@ export function pageLinks(page: number, pages: number): (number | null)[] {
   })
 }
 
+/** How long a search waits after the last key, in milliseconds, so that it does not ask for every letter. Enter does not wait. */
+export const SEARCH_WAIT = 500
 /** The longest text that is searched for. */
 export const MOST_TEXT = 100
 /** The text of a search from the address. */

@@ -17,16 +17,16 @@ alter table public.proposals
 create function private.month_start() returns timestamptz
 language sql stable set search_path = '' as $$ select ((now() at time zone 'Africa/Lagos')::date - 29)::timestamp at time zone 'Africa/Lagos' $$;
 
--- The newest entries of the log that a person may see, by the same rules as list_events. The five newest are always among them.
+-- The newest entries of the log that a person may see, by the same rules as list_events. The ten newest are always among them.
 create function private.latest(p_actor uuid) returns setof bigint
 language sql stable rows 20 set search_path = '' as $$
-  (select e.id from public.events e where (select private.has(p_actor, 'see_all_proposals')) order by e.id desc limit 5)
+  (select e.id from public.events e where (select private.has(p_actor, 'see_all_proposals')) order by e.id desc limit 10)
   union all
-  select l.id from public.proposals p, lateral (select e.id from public.events e where e.proposal_id = p.id order by e.id desc limit 5) l
+  select l.id from public.proposals p, lateral (select e.id from public.events e where e.proposal_id = p.id order by e.id desc limit 10) l
   where not (select private.has(p_actor, 'see_all_proposals')) and p.owner_id = p_actor
   union all
   (select e.id from public.events e where not (select private.has(p_actor, 'see_all_proposals')) and e.proposal_id is null
-    and (e.actor_id = p_actor or e.detail ->> 'owner_id' = p_actor::text) order by e.id desc limit 5)
+    and (e.actor_id = p_actor or e.detail ->> 'owner_id' = p_actor::text) order by e.id desc limit 10)
 $$;
 
 -- As before, with the price.
@@ -105,7 +105,7 @@ language sql stable security definer set search_path = '' as $$
       'send', percentile_cont(0.5) within group (order by send), 'total', percentile_cont(0.5) within group (order by total)) from took),
     'latest', (select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'proposal_id', e.proposal_id, 'type', e.type, 'level', e.level, 'summary', e.summary, 'created_at', e.created_at,
         'actor_id', e.actor_id, 'actor', a.full_name, 'company', p.company_name) order by e.id desc), '[]')
-      from (select id from private.latest(p_actor) l (id) order by id desc limit 4) newest join public.events e on e.id = newest.id
+      from (select id from private.latest(p_actor) l (id) order by id desc limit 10) newest join public.events e on e.id = newest.id
       left join public.profiles a on a.id = e.actor_id left join public.proposals p on p.id = e.proposal_id))
 $$;
 

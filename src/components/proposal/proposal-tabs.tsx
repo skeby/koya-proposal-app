@@ -14,7 +14,7 @@ export function ProposalTabs({ show, text, counts }: { show: Show; text: string;
       {/* Arrow keys move between the tabs, and Enter or space opens one, so that not every tab on the way is loaded. */}
       <Tabs value={chosen} activationMode="manual" onValueChange={(key) => go?.(listPath(key as Show, text))}>
         <TabsList>
-          {FILTERS.map((f) => <TabsTrigger key={f.key} value={f.key}>{f.label}<span className="text-muted-foreground text-xs tabular-nums">{counts[f.key]}</span></TabsTrigger>)}
+          {FILTERS.map((f) => <TabsTrigger key={f.key} value={f.key}><span className="flex items-baseline gap-1.5">{f.label}<span className="text-muted-foreground text-xs">{counts[f.key].toLocaleString("en")}</span></span></TabsTrigger>)}
         </TabsList>
       </Tabs>
     </div>

@@ -25,11 +25,11 @@ describe("what a person should do next, in words", () => {
     expect(stepOf("send", p({ status: "approved", delivery: delivery() }))).toMatchObject({ kind: "send", href: "/proposals/p1/email" })
     expect(stepOf("fix", p({ status: "approved", delivery: delivery({ pdf_path: null, pdf_error: "x" }) }))).toMatchObject({ action: "Create the PDF" })
     expect(stepOf("fix", p({ status: "delivery_failed", delivery: delivery({ outcome: "bounced" }) }))).toMatchObject({ text: "The client did not get the email." })
-    expect(stepOf("decide", p({ status: "in_review", submitted_at: at(5) }))).toMatchObject({ kind: "decide", own: false, text: "From Tunde Bakare.", at: at(5) })
+    expect(stepOf("decide", p({ status: "in_review", submitted_at: at(5) }))).toMatchObject({ kind: "decide", own: false, text: "From Tunde Bakare", at: at(5) })
     expect(stepOf("other", p({ status: "delivery_failed", delivery: delivery({ outcome: "bounced" }) }))).toMatchObject({ kind: "fix", own: false, action: "Open", href: "/proposals/p1/email" })
   })
   it("names the stage if there is more than one", () => {
-    expect(stepOf("decide", p({ status: "in_review", stage: 2, stages: [{ name: "Review", from: null, people: null }, { name: "Management", from: 5, people: null }] })).text).toBe("From Tunde Bakare. Stage 2 of 2, Management.")
+    expect(stepOf("decide", p({ status: "in_review", stage: 2, stages: [{ name: "Review", from: null, people: null }, { name: "Management", from: 5, people: null }] })).text).toBe("From Tunde Bakare, stage 2 of 2, Management")
   })
   it("does not call a sent proposal failed because of an old AI error", () => {
     expect(openFailure(p({ status: "sent", last_error: error, delivery: delivery({ outcome: "sent" }) }), now)).toBeNull()

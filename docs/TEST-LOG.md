@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 465 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 410 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 465 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 412 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -503,7 +503,9 @@ The dashboard said things twice, left out the price and had numbers that led now
 
 The amounts, the days in Lagos (also just before and after midnight), a proposal that is sent twice and the time of each step are covered by tests, and so is that nobody finds or counts what they may not see. The first look at a filled preview showed "Ready to send" on an approved proposal without a PDF, and a chart that was half empty with two proposals a day. Both are fixed.
 
-After it: 465 code tests and 410 browser checks, all passing.
+The layout was then measured at twice its size. The columns of the upper row did not stand above the ones below, prices moved with the width of the button beside them, one card began 4 px lower than its neighbour, and the counts in the tabs of the proposals page sat higher than their labels. Every part is now a card on one grid, and a check compares the edges of all eight cards, also with the grey shapes shown while the page loads. The search waits half a second after the last key instead of a quarter.
+
+After it: 465 code tests and 412 browser checks, all passing.
 
 ## Known limits
 
