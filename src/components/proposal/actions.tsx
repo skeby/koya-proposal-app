@@ -1,6 +1,6 @@
 "use client"
 
-import { ListChecksIcon, PencilIcon, SparklesIcon } from "lucide-react"
+import { CopyPlusIcon, PencilLineIcon, SearchCheckIcon, WandSparklesIcon } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect } from "react"
@@ -30,7 +30,7 @@ export function GenerateButton({ proposal, anyway = false, label = "Generate pro
   }
   const button = (
     <Button size="sm" variant={variant} disabled={busy} onClick={confirm ? undefined : () => start()}>
-      {busy ? <Spinner /> : <SparklesIcon />}{busy ? "Writing…" : label}
+      {busy ? <Spinner /> : <WandSparklesIcon />}{busy ? "Writing…" : label}
     </Button>
   )
   return confirm ? <Confirm busy={busy} title={`${label}?`} action={label} description={confirm} trigger={button} onConfirm={start} /> : button
@@ -40,7 +40,7 @@ export function CheckButton({ id }: { id: string }) {
   const { busy, run } = useAction()
   return (
     <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => checkProposalInputs(id), { success: "Inputs checked" })}>
-      {busy ? <Spinner /> : <ListChecksIcon />}{busy ? "Checking…" : "Check the inputs"}
+      {busy ? <Spinner /> : <SearchCheckIcon />}{busy ? "Checking…" : "Check the inputs"}
     </Button>
   )
 }
@@ -64,7 +64,7 @@ export function EditButton({ proposal }: { proposal: Proposal }) {
       description={sent
         ? "The version already sent stays as it is, and its link keeps working. Once you send the new version, the old page says that there is a newer one. The new version needs approval before you can send it."
         : "Editing removes the approval. The proposal goes back to Draft and needs approval again before you can send it."}
-      trigger={<Button size="sm" variant="outline"><PencilIcon />{sent ? "New version" : "Edit proposal"}</Button>}
+      trigger={<Button size="sm" variant="outline">{sent ? <CopyPlusIcon /> : <PencilLineIcon />}{sent ? "New version" : "Edit proposal"}</Button>}
       onConfirm={(close) => run(() => reopenProposal(proposal.id), { then: () => { close(); router.push(`/proposals/${proposal.id}`) } })} />
   )
 }

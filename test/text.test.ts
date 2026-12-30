@@ -4,6 +4,7 @@ import { safePath } from "@/lib/safe-path"
 import { renderClientEmail, emailFingerprint } from "@/lib/email/render"
 import { findUnsupported } from "@/lib/proposal/claims"
 import { buildDocument, missingFields, parseText } from "@/lib/proposal/document"
+import { fromEditor, tidy, toEditor, type Node } from "@/lib/proposal/rich"
 import { cleanText, EMPTY_INTAKE, intakeSchema, plainWords } from "@/lib/proposal/fields"
 import { onlyMissing } from "@/lib/proposal/review"
 
@@ -200,5 +201,35 @@ describe("where to go after signing in", () => {
   it("stays inside the app, however the address is written", () => {
     expect(["/clients?page=2", "/proposals/1/email"].map(safePath)).toEqual(["/clients?page=2", "/proposals/1/email"])
     for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "/.//evil.example/login", "/proposals/..//evil.example", "/%2e//evil.example", "/sign-in", "/sign-out", "javascript:alert(1)", undefined, ["/x"]]) expect(safePath(bad), String(bad)).toBe("/dashboard")
+  })
+})
+
+describe("the section editor", () => {
+  const p = (...content: Node[]): Node => ({ type: "paragraph", content }), words = (text: string, bold = false): Node => ({ type: "text", text, ...(bold && { marks: [{ type: "bold" }] }) })
+  const doc = (...content: Node[]): Node => ({ type: "doc", content })
+  const TEXTS = [
+    "### Project scope\nWe will set up reminders.\n\nThis does not include payments.\n\n### Approach\nWe test in one clinic first.",
+    "Hello **Ada**, thanks.\n- **Phones first:** each branch has one\n- Training\n\nThen we go live.",
+    "1. One\n2) Two\n* Three\n\n• Four", "# Big\n## Small\nA line\nand the next", "  Spaces   here \n\n\n\n and there  ",
+    "2 ** 3 = 8, and a*b*c", "-10% for early payment", "**All bold**", "", "\n\n", "شكرا لكم\n\n- صفحة الطلب\n\n感谢您", "₦1,600,000 (**half upfront**), half later", "<b>not a tag</b> & done",
+  ]
+  it("draws the same proposal after a text went through the editor", () => {
+    for (const text of TEXTS) {
+      expect(parseText(tidy(text)), text).toEqual(parseText(text))
+      expect(tidy(tidy(text)), text).toBe(tidy(text))
+    }
+  })
+  it("writes text the way the AI does, so an untouched section has nothing to save", () => {
+    expect(tidy(TEXTS[0])).toBe(TEXTS[0])
+    expect(tidy("- a\n- b\n\nText")).toBe("- a\n- b\n\nText")
+  })
+  it("never leaves a star or an empty mark behind", () => {
+    expect(fromEditor(doc(p(words("Hi "), words(" Ada ", true), words("there"))))).toBe("Hi  **Ada** there")
+    expect(fromEditor(doc(p(words("a", true), words("b*c", true), words("**", true))))).toBe("**abc**")
+    expect(fromEditor(doc(p(words("  ", true)), p(), { type: "heading", content: [words("Scope")] }, { type: "bulletList", content: [{ type: "listItem", content: [p()] }, { type: "listItem", content: [p(words("x"))] }] }))).toBe("### Scope\n- x")
+  })
+  it("gives the editor only what it knows", () => {
+    expect(toEditor("")).toEqual(doc({ type: "paragraph" }))
+    expect(toEditor("### A\nb **c**\n- d")).toEqual(doc({ type: "heading", attrs: { level: 3 }, content: [words("A")] }, p(words("b "), words("c", true)), { type: "bulletList", content: [{ type: "listItem", content: [p(words("d"))] }] }))
   })
 })

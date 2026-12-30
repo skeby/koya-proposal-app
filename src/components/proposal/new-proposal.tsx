@@ -1,6 +1,6 @@
 "use client"
 
-import { ClipboardListIcon, XIcon } from "lucide-react"
+import { NotebookPenIcon, XIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -142,7 +142,7 @@ export function NewProposal({ me, salesperson, today, clients, known, picked }: 
   return (
     <>
       <SiteHeader title="New proposal">
-        <Button ref={opener} type="button" size="sm" variant="outline" aria-expanded={open} aria-controls="notes-panel" onClick={() => show(!open)}><ClipboardListIcon />Fill from notes</Button>
+        <Button ref={opener} type="button" size="sm" variant="outline" aria-expanded={open} aria-controls="notes-panel" onClick={() => show(!open)}><NotebookPenIcon />Fill from notes</Button>
       </SiteHeader>
       <div className="flex flex-1">
         <div className="flex min-w-0 flex-1 flex-col px-4 pt-4 lg:px-6 lg:pt-6">

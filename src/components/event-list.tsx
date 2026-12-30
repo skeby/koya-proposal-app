@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { CircleAlertIcon } from "lucide-react"
+import { OctagonXIcon } from "lucide-react"
 import { When } from "@/components/time"
 import type { Event } from "@/lib/types"
 
@@ -24,7 +24,7 @@ export function EventList({ events, names, companies, technical = false, empty =
         return (
           <li key={e.id} className="grid gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
             <div className="min-w-0 [overflow-wrap:anywhere]">
-              <p className={error ? "text-destructive flex gap-2 font-medium" : ""}>{error && <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-label="Failure" />}{e.summary}</p>
+              <p className={error ? "text-destructive flex gap-2 font-medium" : ""}>{error && <OctagonXIcon className="mt-0.5 size-4 shrink-0" aria-label="Failure" />}{e.summary}</p>
               {companies && e.proposal_id && <Link className="text-muted-foreground hover:text-foreground underline underline-offset-4" href={`/proposals/${e.proposal_id}/activity`}>{companies[e.proposal_id] ?? "Proposal"}</Link>}
               {companies && !e.proposal_id && text(e.detail.company) && <p className="text-muted-foreground">{text(e.detail.company)} (deleted)</p>}
               {comment && <p className="text-muted-foreground whitespace-pre-line">“{comment}”</p>}

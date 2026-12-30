@@ -1,6 +1,6 @@
 "use client"
 
-import { CircleAlertIcon, InfoIcon } from "lucide-react"
+import { InfoIcon, TriangleAlertIcon } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
@@ -119,7 +119,7 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                 const strange = unusual(key) ?? (key === "client_email" && others.length ? `${values.company_name.trim()} is saved with ${others.join(", ")}. Check that this address is right too.` : null)
                 const props = {
                   id: key, value: values[key], "aria-invalid": Boolean(errors[key]) || over || undefined, "aria-describedby": `${key}-note`,
-                  className: cn((hint?.needsLook || strange) && "border-warning dark:border-warning"),
+                  className: cn((hint?.needsLook || strange) && "border-warning/60 dark:border-warning/60"),
                   onFocus: () => setFocused(key), onBlur: () => setFocused(null),
                 }
                 const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(key, e.target.value)
@@ -133,8 +133,8 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                     <div id={`${key}-note`} className={cn("text-xs", over || errors[key] ? "text-destructive" : "text-muted-foreground")}>
                       {over ? `${values[key].length.toLocaleString("en")} of ${field.max.toLocaleString("en")} characters. Shorten it before you save.`
                         : errors[key] ??
-                          (strange ? <span className="text-warning flex gap-1.5"><CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{strange}</span></span>
-                            : hint ? <div className={cn("flex gap-1.5", hint.needsLook && "text-warning")}>{hint.needsLook && <CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />}<div className="min-w-0 [overflow-wrap:anywhere]">{hint.body}</div></div>
+                          (strange ? <span className="text-warning flex gap-1.5"><TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{strange}</span></span>
+                            : hint ? <div className={cn("flex gap-1.5", hint.needsLook && "text-warning")}>{hint.needsLook && <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />}<div className="min-w-0 [overflow-wrap:anywhere]">{hint.body}</div></div>
                             : readOnly && isBlank(values[key]) ? "Not filled in." : readOnly ? ""
                             : key === "client_email" && complete ? (saved ? "A saved client." : "A new client. The approver confirms this address.")
                             : field.hint)}
@@ -143,8 +143,8 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                 )
               })}
               {group.title === "Client" && already.length > 0 && (
-                <p role="status" className={cn("flex gap-2 rounded-lg border px-3 py-2.5 text-sm @xl:col-span-12", open && "border-warning")}>
-                  {open ? <CircleAlertIcon className="text-warning mt-0.5 size-4 shrink-0" aria-hidden /> : <InfoIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />}
+                <p role="status" className={cn("flex gap-2 rounded-lg border px-3 py-2.5 text-sm @xl:col-span-12", open && "border-warning/40")}>
+                  {open ? <TriangleAlertIcon className="text-warning mt-0.5 size-4 shrink-0" aria-hidden /> : <InfoIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />}
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {open ? "There is already a proposal for this client" : "The last proposal for this client was sent"}: <Link href={`/proposals/${already[0].id}`} className="underline underline-offset-4">{already[0].company}</Link>
                     <span className="text-muted-foreground"> ({open && `${STATUS[already[0].status].label}, `}{open && "changed "}<Ago at={already[0].updated} />{already.length > 1 && `, and ${already.length - 1} more`})</span>. {open ? "Open it instead, or go on if this is a new project." : ""}

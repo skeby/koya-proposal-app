@@ -30,6 +30,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 ## Design
 - Neutral black and white shadcn/ui, dark by default. The switch for light, dark and system is in the account menu. Colour only for status, never as the only signal.
 - Page layout: keep the shadcn/ui dashboard-01 sidebar and navbar on every signed-in page. Use its Sidebar component; do not write a custom one. Details in the spec under "Screens and roles".
+- Icons: a triangle for something to check, an octagon with a cross for a failure, a dashed circle for something missing. Outlines in amber are at 40 to 60 percent.
 - The sidebar holds pages only. Actions such as New proposal go in the navbar.
 - Signed-in pages use the full width. Only the proposal itself and the client page have a fixed width.
 - Editor content: section list with status in the middle, live preview on the right.

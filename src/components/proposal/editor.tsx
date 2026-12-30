@@ -1,13 +1,14 @@
 "use client"
 
-import { ChevronDownIcon, CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, HistoryIcon, SparklesIcon } from "lucide-react"
+import { ChevronDownIcon, CircleCheckIcon, CircleDashedIcon, HistoryIcon, MessageSquareWarningIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import { regenerateSection, restoreSection, saveSection } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
 import { CheckButton, GenerateButton } from "@/components/proposal/actions"
-import { Paper } from "@/components/proposal/paper"
+import { Paper, TextBlocks } from "@/components/proposal/paper"
 import { SubmitDialog } from "@/components/proposal/submit-dialog"
 import { Ago } from "@/components/time"
 import { getKept, keep, sectionsKey } from "@/components/unsaved"
@@ -19,13 +20,17 @@ import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Textarea } from "@/components/ui/textarea"
 import { cannotPrint } from "@/lib/pdf/letters"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, SECTION_NEEDS, SECTIONS, type SectionKey } from "@/lib/proposal/fields"
+import { tidy } from "@/lib/proposal/rich"
 import { changesInWords, checkSections, currentCheck, inWords, oddInputs, pointsToCheck, sectionText, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
 import type { Material, Proposal, Sections, SectionVersion } from "@/lib/types"
 import { cn } from "@/lib/utils"
+
+// The editor is the largest part of this page and nobody sees it before a section is opened, so it is loaded apart.
+const loadSectionText = () => import("@/components/proposal/section-text")
+const SectionText = dynamic(() => loadSectionText().then((m) => m.SectionText), { ssr: false, loading: () => <div className="h-42 rounded-md border" /> })
 
 type Props = {
   proposal: Proposal; sections: CurrentSections; versions: SectionVersion[]; materials: Material[]
@@ -86,7 +91,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
 
   // The navbar holds the main action on wide screens; phones have it above the sections.
   const [navbar, setNavbar] = useState<HTMLElement | null>(null)
-  useEffect(() => setNavbar(document.getElementById("page-action")), [])
+  useEffect(() => { setNavbar(document.getElementById("page-action")); void loadSectionText().catch(() => {}) }, [])
   const current = currentCheck(proposal)
   // A new key when the text or the check changes: "I checked these points" must not carry over to other points.
   const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} approvers={approvers} others={others} />
@@ -102,7 +107,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <TabsContent value="sections" forceMount className="mt-0 grid min-w-0 gap-4 data-[state=inactive]:hidden lg:data-[state=inactive]:grid">
           {feedback && (
-            <Alert><CircleAlertIcon /><AlertDescription>
+            <Alert><MessageSquareWarningIcon /><AlertDescription>
               <p className="text-foreground font-medium">{feedback.name} asked for changes <span className="text-muted-foreground font-normal"><Ago at={feedback.at} /></span></p>
               <p className="whitespace-pre-line">{feedback.comment}</p>
             </AlertDescription></Alert>
@@ -212,7 +217,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
   const attention = check.warnings.length > 0 || stale || terms
   const by = saved.author_kind !== "person" ? "AI" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
   const state = gap.length ? { Icon: CircleDashedIcon, tone: "text-warning", label: `To confirm: ${gap.join(", ").toLowerCase()}` }
-    : attention ? { Icon: CircleAlertIcon, tone: "text-warning", label: terms ? `Check the ${FIELD_LABEL[terms.field].toLowerCase()}` : stale ? `${changedLabel(check.changed)} changed` : "Check the text" }
+    : attention ? { Icon: TriangleAlertIcon, tone: "text-warning", label: terms ? `Check the ${FIELD_LABEL[terms.field].toLowerCase()}` : stale ? `${changedLabel(check.changed)} changed` : "Check the text" }
     : { Icon: CircleCheckIcon, tone: "text-success", label: "Ready" }
 
   const rewrite = (close?: () => void) =>
@@ -235,14 +240,13 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
       {open && (
         <div className="grid gap-4 px-4 pb-4">
           <div className="grid gap-2">
-            <Label htmlFor={`text-${sectionKey}`} className="sr-only">{title} text</Label>
-            <Textarea id={`text-${sectionKey}`} value={text ?? saved.content} disabled={busy} onChange={(e) => onEdit(e.target.value)} className="field-sizing-content max-h-[50svh] min-h-32 leading-relaxed" />
-            <p className="text-muted-foreground text-xs">Start a line with “- ” for a list or “### ” for a subheading. Put ** around words to make them bold.
-              {(sectionKey === "timeline" || sectionKey === "pricing") && ` The ${sectionKey === "pricing" ? "price" : "timeline"} itself comes from Inputs.`}</p>
+            {/* Text that looks the same as the saved one is not a change, so opening or undoing leaves nothing to save. */}
+            <SectionText id={`text-${sectionKey}`} label={`${title} text`} value={text ?? saved.content} disabled={busy} onChange={(v) => onEdit(v === tidy(saved.content) ? undefined : v)} />
+            {(sectionKey === "timeline" || sectionKey === "pricing") && <p className="text-muted-foreground text-xs">The {sectionKey === "pricing" ? "price" : "timeline"} itself comes from Inputs.</p>}
           </div>
           {saving.error && !behind && <Alert variant="destructive"><AlertDescription>{saving.error}</AlertDescription></Alert>}
           {behind ? (
-            <Alert><CircleAlertIcon className="text-warning" /><AlertDescription>
+            <Alert><TriangleAlertIcon className="text-warning" /><AlertDescription>
               <p className="text-foreground font-medium">{by} saved a newer version while you were typing</p>
               <p>Your text is not saved yet. Open History to read the newer version, then choose which to keep.</p>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -270,9 +274,9 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
               {saved.author_kind === "person" || changed ? (
                 <Confirm busy={writing.busy} title={`Rewrite ${title.toLowerCase()}?`} action="Rewrite"
                   description={changed ? "Your unsaved changes here will be lost. Save them first if you want them in the history." : "This section has edits made by hand. They stay in the history, so you can restore them."}
-                  trigger={<Button size="sm" variant="outline" className="h-9" disabled={busy}><SparklesIcon />Regenerate</Button>} onConfirm={rewrite} />
+                  trigger={<Button size="sm" variant="outline" className="h-9" disabled={busy}><RefreshCwIcon />Regenerate</Button>} onConfirm={rewrite} />
               ) : (
-                <Button size="sm" variant="outline" className="h-9" disabled={busy} onClick={() => rewrite()}>{writing.busy ? <Spinner /> : <SparklesIcon />}Regenerate</Button>
+                <Button size="sm" variant="outline" className="h-9" disabled={busy} onClick={() => rewrite()}>{writing.busy ? <Spinner /> : <RefreshCwIcon />}Regenerate</Button>
               )}
             </div>
             {writing.error && <Alert variant="destructive"><AlertDescription>{writing.error} The section was not changed.</AlertDescription></Alert>}
@@ -308,7 +312,7 @@ function History({ title, proposal, current, versions, names, me, disabled }: {
                 )}
               </div>
               {v.instruction && <p className="text-muted-foreground mt-2 text-xs">Asked for: “{v.instruction}”</p>}
-              <p className="mt-3 max-h-48 overflow-auto leading-relaxed break-words whitespace-pre-wrap">{v.content}</p>
+              <div className="mt-3 max-h-48 overflow-auto break-words"><TextBlocks text={v.content} /></div>
             </li>
           ))}
         </ol>

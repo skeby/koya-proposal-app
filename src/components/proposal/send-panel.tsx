@@ -1,6 +1,6 @@
 "use client"
 
-import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CopyIcon, ExternalLinkIcon, SendIcon } from "lucide-react"
+import { CircleCheckIcon, CircleDashedIcon, CircleXIcon, CopyIcon, ExternalLinkIcon, MailCheckIcon, MailXIcon, OctagonXIcon, SendIcon, TriangleAlertIcon } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -28,7 +28,7 @@ type Props = {
 }
 
 function Check({ ok, children }: { ok: boolean | null; children: React.ReactNode }) {
-  const Icon = ok === null ? CircleDashedIcon : ok ? CircleCheckIcon : CircleAlertIcon
+  const Icon = ok === null ? CircleDashedIcon : ok ? CircleCheckIcon : CircleXIcon
   return (
     <li className="flex gap-2.5"><Icon className={cn("mt-0.5 size-4 shrink-0", ok === null ? "text-muted-foreground" : ok ? "text-success" : "text-destructive")} aria-hidden />
       <div className="min-w-0 [overflow-wrap:anywhere]"><span className="sr-only">{ok === null ? "Not done: " : ok ? "Done: " : "Problem: "}</span>{children}</div></li>
@@ -61,11 +61,11 @@ export function SendPanel(p: Props) {
   return (
     <div className="grid content-start gap-6">
       {sent && d && (
-        <Alert>{d.complained_at ? <CircleAlertIcon className="text-warning" /> : <CircleCheckIcon className="text-success" />}<AlertTitle>{d.complained_at ? `${d.to_email} marked it as spam` : `Sent to ${d.to_email}`}</AlertTitle>
+        <Alert>{d.complained_at ? <TriangleAlertIcon className="text-warning" /> : <CircleCheckIcon className="text-success" />}<AlertTitle>{d.complained_at ? `${d.to_email} marked it as spam` : `Sent to ${d.to_email}`}</AlertTitle>
           <AlertDescription><p>Sent <Ago at={d.sent_at!} />. {d.complained_at ? <>It arrived, but the client marked it as spam <Ago at={d.complained_at} />. Talk to them before you email again.</> : d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : d.traceable ? <DeliveryWatch proposal={p.id} delivery={d.id} /> : "Marked as sent by hand, so delivery cannot be confirmed here."}</p></AlertDescription></Alert>
       )}
       {(error || p.status === "delivery_failed" || unfinished) && !sent && (
-        <Alert variant="destructive"><CircleAlertIcon />
+        <Alert variant="destructive"><OctagonXIcon />
           <AlertTitle>{unfinished ? "This send is unfinished" : unknown ? "It is not clear whether the email went out" : p.status === "delivery_failed" ? (d?.outcome === "bounced" ? "The client did not get the email" : "The email was not sent") : "Not sent"}</AlertTitle>
           <AlertDescription>
             <p>{error ?? (tooOld ? "We never heard whether the last attempt went out." : d?.error) ?? (unfinished ? "The app stopped before it could save the result." : "Open Activity for the reason.")}</p>
@@ -99,11 +99,11 @@ export function SendPanel(p: Props) {
               <p className="text-sm">This attempt is more than 23 hours old, so the app cannot retry it safely. Ask whoever runs the app whether the email to {p.to} went out, then choose. If it did not go out, you can send it again or edit it.</p>
               <div className="flex flex-wrap gap-2">
                 <Confirm busy={busy} title="Mark it as sent?" action="Mark as sent" description={`Use this if you know that the email to ${p.to} went out. Nothing is sent again.`}
-                  trigger={<Button disabled={busy}><CircleCheckIcon />It went out</Button>}
+                  trigger={<Button disabled={busy}><MailCheckIcon />It went out</Button>}
                   onConfirm={(close) => run(() => settleSend(p.id, d!.id, true), { success: "Marked as sent", then: close, failed: close })} />
                 <Confirm busy={busy} title="Mark it as not sent?" action="It did not go out"
                   description={`Use this only if you know that no email went to ${p.to}. If it did go out and you send it again, they get it twice. Nothing is sent now.`}
-                  trigger={<Button variant="outline" disabled={busy}><CircleAlertIcon />It did not go out</Button>}
+                  trigger={<Button variant="outline" disabled={busy}><MailXIcon />It did not go out</Button>}
                   onConfirm={(close) => run(() => settleSend(p.id, d!.id, false), { success: "Marked as not sent", then: close, failed: close })} />
               </div>
             </div>

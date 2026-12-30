@@ -1,6 +1,6 @@
 "use client"
 
-import { ActivityIcon, BuildingIcon, ChevronsUpDownIcon, FileCheckIcon, FileTextIcon, LayoutDashboardIcon, LogOutIcon, SettingsIcon, UsersIcon } from "lucide-react"
+import { ActivityIcon, ChevronsUpDownIcon, ContactRoundIcon, FileCheckIcon, FileSignatureIcon, GaugeIcon, LogOutIcon, SettingsIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
@@ -25,12 +25,12 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
   useEffect(watchTheme, [])
 
   const items = [
-    { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, active: path === "/dashboard" },
-    { title: "Proposals", href: "/proposals", icon: FileTextIcon, active: path.startsWith("/proposals"), badge: waiting },
-    { title: "Clients", href: "/clients", icon: BuildingIcon, active: path === "/clients" },
+    { title: "Dashboard", href: "/dashboard", icon: GaugeIcon, active: path === "/dashboard" },
+    { title: "Proposals", href: "/proposals", icon: FileSignatureIcon, active: path.startsWith("/proposals"), badge: waiting },
+    { title: "Clients", href: "/clients", icon: ContactRoundIcon, active: path === "/clients" },
     ...(can(me, "see_team") ? [{ title: "Team", href: "/team", icon: UsersIcon, active: path === "/team" }] : []),
     { title: "Activity", href: "/activity", icon: ActivityIcon, active: path === "/activity" },
-  ] as { title: string; href: string; icon: typeof FileTextIcon; active: boolean; badge?: number }[]
+  ] as { title: string; href: string; icon: typeof ActivityIcon; active: boolean; badge?: number }[]
 
   const initials = me.full_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()
 

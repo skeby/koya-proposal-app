@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { CircleAlertIcon } from "lucide-react"
+import { OctagonXIcon, TriangleAlertIcon } from "lucide-react"
 import { SavedInputs } from "@/components/proposal/intake-form"
 import { Materials } from "@/components/proposal/materials"
 import { ProposalActions } from "@/components/proposal/actions"
@@ -29,10 +29,10 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
         </p>
       )}
       {mine && problem && (
-        <Alert variant="destructive" className="mb-6"><CircleAlertIcon /><AlertTitle>The last run failed</AlertTitle><AlertDescription>{problem}</AlertDescription></Alert>
+        <Alert variant="destructive" className="mb-6"><OctagonXIcon /><AlertTitle>The last run failed</AlertTitle><AlertDescription>{problem}</AlertDescription></Alert>
       )}
       {mine && shared && proposal.status !== "sent" && (
-        <Alert className="border-warning mb-6"><CircleAlertIcon className="text-warning" /><AlertTitle>A colleague also has a proposal for this client</AlertTitle>
+        <Alert className="border-warning/40 mb-6"><TriangleAlertIcon className="text-warning" /><AlertTitle>A colleague also has a proposal for this client</AlertTitle>
           <AlertDescription>It has the same company and email address. Speak to your approver before you send a second one.</AlertDescription></Alert>
       )}
       <div className="grid gap-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

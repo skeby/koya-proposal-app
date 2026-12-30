@@ -1,4 +1,4 @@
-import { CircleAlertIcon, CircleCheckIcon } from "lucide-react"
+import { CircleCheckIcon, TriangleAlertIcon } from "lucide-react"
 import Link from "next/link"
 import { Ago } from "@/components/time"
 import { FIELD_LABEL, isBlank, type FieldKey } from "@/lib/proposal/fields"
@@ -15,7 +15,7 @@ function Part({ title, early, children }: { title: string; early?: boolean; chil
 }
 
 function Note({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
-  const Icon = ok ? CircleCheckIcon : CircleAlertIcon
+  const Icon = ok ? CircleCheckIcon : TriangleAlertIcon
   return <div className="flex items-start gap-2"><Icon aria-label={ok ? "Fine" : "To look at"} role="img" className={`mt-0.5 size-4 shrink-0 ${ok ? "text-success" : "text-warning"}`} /><div className="grid min-w-0 gap-1.5 [overflow-wrap:anywhere]">{children}</div></div>
 }
 

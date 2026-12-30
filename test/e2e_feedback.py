@@ -1,5 +1,5 @@
 """Browser checks for the feedback of 30 December: text that follows the form, form rules, plain errors, notifications,
-instant switching, the daily check and the proposal design. On the local stand-ins. Run after a fresh start."""
+instant switching, the daily check, the proposal design and the section editor. On the local stand-ins. Run after a fresh start."""
 import json, re, subprocess, sys, time, urllib.error, urllib.request
 from playwright.sync_api import sync_playwright, expect
 from ready import wait_until_loaded
@@ -50,6 +50,36 @@ with sync_playwright() as pw:
         dialog(p).get_by_role("button", name="Approve").click(); toast(p, "Approved")
     def send(i): s.goto(f"{B}/proposals/{i}/email"); btn(s, "Send to client").first.click(); dialog(s).get_by_role("button", name="Send to client").click()
     text = lambda p: p.locator("article").inner_text()
+
+    # ---------- the section editor ----------
+    i = new(company_name="Editor Ltd", client_name="Ada Obi"); generate(); stored = lambda k: sql(f"select content from section_versions where proposal_id='{i}' and section='{k}' order by version desc limit 1")
+    box = lambda k: s.locator(f"#text-{k}"); tool = lambda n: s.get_by_role("toolbar").get_by_role("button", name=n, exact=True); row = lambda k: s.locator(f"#section-{k}")
+    was = stored("proposed_solution"); s.locator("#section-proposed_solution > button").click(); expect(box("proposed_solution")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "f32-editor.png")
+    ok("a section opens as formatted text, without symbols and without unsaved changes", "###" in was and "#" not in box("proposed_solution").inner_text() and box("proposed_solution").locator("h3").count() == was.count("### ") and "unsaved" not in row("proposed_solution").inner_text() and btn(s, "Save").count() == 0)
+    # A new section text, only with the keyboard and the buttons.
+    s.locator("#section-next_steps > button").click(); e = box("next_steps"); expect(e).to_be_visible(); e.click(); s.keyboard.press("ControlOrMeta+a"); s.keyboard.press("Backspace")
+    tool("Subheading").click(); s.keyboard.type("Before we start"); s.keyboard.press("Enter"); s.keyboard.type("Please reply to "); tool("Bold").click(); s.keyboard.type("this email"); pressed = tool("Bold").get_attribute("aria-pressed"); s.keyboard.press("ControlOrMeta+b"); s.keyboard.type(" by Friday."); s.keyboard.press("Enter")
+    tool("List").click(); s.keyboard.type("Choose the first shop"); s.keyboard.press("Enter"); s.keyboard.type("Name one contact"); s.wait_for_timeout(200); s.screenshot(path=S + "f33-editor-typed.png")
+    want = "### Before we start\nPlease reply to **this email** by Friday.\n\n- Choose the first shop\n- Name one contact"; shown = s.locator("#doc-next_steps")
+    ok("the preview follows, and shows the subheading, bold words and list", shown.locator("h3", has_text="Before we start").count() == 1 and shown.locator("strong", has_text="this email").count() == 1 and shown.locator("li").count() == 2 and pressed == "true")
+    btn(s, "Save").click(); toast(s, "Next steps saved"); ok("it is saved with the same three marks as before", stored("next_steps") == want, repr(stored("next_steps")))
+    s.reload(); s.locator("#section-next_steps > button").click(); expect(e).to_be_visible(); ok("and opens again the same, with nothing to save", e.locator("li").count() == 2 and btn(s, "Save").count() == 0)
+    # Typing the symbols still works, for people who know them.
+    e.click(); s.keyboard.press("ControlOrMeta+a"); s.keyboard.press("Backspace"); s.keyboard.type("### Old way"); s.keyboard.press("Enter"); s.keyboard.type("- one"); s.wait_for_timeout(200); ok("typed symbols turn into formatting", e.locator("h3").inner_text() == "Old way" and e.locator("li").inner_text() == "one")
+    for _ in range(12):
+        if tool("Undo").is_disabled(): break
+        tool("Undo").click()
+    s.wait_for_timeout(200); ok("undoing everything leaves nothing to save", btn(s, "Save").count() == 0 and e.locator("strong").inner_text() == "this email")
+    paste = lambda kind, data: e.evaluate("(el, [k, d]) => { const t = new DataTransfer(); t.setData(k, d); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })) }", [kind, data])
+    def clear(): e.click(); s.keyboard.press("ControlOrMeta+a"); s.keyboard.press("Backspace")
+    clear(); paste("text/html", "<h1>Plan</h1><p>Some <i>slanted</i> <a href='https://x.example'>linked</a> <b>bold</b> text<img src=x onerror='window.hacked=1'></p><ol><li>First<ul><li>Inside</li></ul></li><li>Second</li></ol><table><tr><td>Cell</td></tr></table><script>window.hacked=1</script>"); btn(s, "Save").click(); toast(s, "Next steps saved"); s.wait_for_timeout(500)
+    got = stored("next_steps"); ok("text pasted from Word or a page keeps its words, and only the looks a proposal can show", got.startswith("### Plan\nSome slanted linked **bold** text") and all(w in got for w in ("- First", "Inside", "- Second", "Cell")) and "http" not in got and "<" not in got and s.evaluate("window.hacked") is None, repr(got))
+    clear(); paste("text/plain", "### Copied\nfrom a **history**\n- a\n- b"); s.wait_for_timeout(200); ok("pasted plain text with symbols is formatted too", e.locator("h3").inner_text() == "Copied" and e.locator("strong").inner_text() == "history" and e.locator("li").count() == 2)
+    btn(s, "Discard").click(); dialog(s).get_by_role("button", name="Discard").click(); s.wait_for_timeout(300); ok("discarding puts the saved text back in the editor", e.locator("h3").inner_text() == "Plan")
+    s.get_by_role("button", name=re.compile("^History")).click(); s.wait_for_timeout(400); s.screenshot(path=S + "f34-history.png"); old = s.get_by_role("dialog"); ok("the history shows formatted text", "###" not in old.inner_text() and old.locator("strong", has_text="this email").count() == 1)
+    old.get_by_role("button", name="Restore").first.click(); toast(s, "Version 2 restored"); s.wait_for_timeout(500); ok("a restored version appears in the open editor", e.locator("h3").inner_text() == "Before we start" and stored("next_steps") == want)
+    s.fill("#ask-next_steps", "Shorter"); btn(s, "Regenerate").click(); dialog(s).get_by_role("button", name="Rewrite").click(); toast(s, "Next steps rewritten"); s.wait_for_timeout(500); ok("so does a rewrite", "Before we start" not in e.inner_text() and btn(s, "Save").count() == 0)
+    s.set_viewport_size({"width": 390, "height": 844}); s.wait_for_timeout(300); e.scroll_into_view_if_needed(); s.screenshot(path=S + "f35-editor-phone.png"); ok("the editor fits on a phone", s.evaluate("document.documentElement.scrollWidth <= innerWidth")); s.set_viewport_size({"width": 1440, "height": 900})
 
     # ---------- the text follows the form ----------
     i = new(company_name="Palmgrove Dental", client_name="Amara Nwosu"); generate(); before = text(s).count("Palmgrove")

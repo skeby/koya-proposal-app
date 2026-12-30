@@ -1,6 +1,6 @@
 "use client"
 
-import { FlaskConicalIcon } from "lucide-react"
+import { SirenIcon } from "lucide-react"
 import { setDrill } from "@/app/actions"
 import { useAction } from "@/components/use-action"
 import { Button } from "@/components/ui/button"
@@ -21,7 +21,7 @@ export function Drills({ on }: { on: string[] }) {
   const { busy, run } = useAction()
   return (
     <Dialog>
-      <DialogTrigger asChild><Button size="sm" variant="outline" className={on.length ? "border-warning dark:border-warning" : undefined}><FlaskConicalIcon />Failure drill{on.length > 0 && `: ${on.length} on`}</Button></DialogTrigger>
+      <DialogTrigger asChild><Button size="sm" variant="outline" className={on.length ? "border-warning/50 dark:border-warning/50" : undefined}><SirenIcon />Failure drill{on.length > 0 && `: ${on.length} on`}</Button></DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>Failure drill</DialogTitle>
           <DialogDescription>Make one step fail once, to see what people see and how they recover. It affects whoever does that step next, then switches itself off.</DialogDescription></DialogHeader>

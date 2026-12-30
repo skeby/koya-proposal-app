@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { after } from "next/server"
-import { CircleAlertIcon, CircleCheckIcon, ClockIcon, FileTextIcon, MessageSquareIcon, PlusIcon } from "lucide-react"
+import { BadgeCheckIcon, FileSignatureIcon, HourglassIcon, MessageSquareWarningIcon, OctagonXIcon, PlusIcon } from "lucide-react"
 import { SiteHeader } from "@/components/layout/site-header"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -19,8 +19,8 @@ import { cn } from "@/lib/utils"
 export const metadata: Metadata = { title: "Dashboard" }
 
 const ICON = {
-  decide: { Icon: ClockIcon, tone: "text-warning", label: "Waiting" }, send: { Icon: CircleCheckIcon, tone: "text-success", label: "Approved" },
-  change: { Icon: MessageSquareIcon, tone: "text-warning", label: "Changes requested" }, fix: { Icon: CircleAlertIcon, tone: "text-destructive", label: "Failed" },
+  decide: { Icon: HourglassIcon, tone: "text-warning", label: "Waiting" }, send: { Icon: BadgeCheckIcon, tone: "text-success", label: "Approved" },
+  change: { Icon: MessageSquareWarningIcon, tone: "text-warning", label: "Changes requested" }, fix: { Icon: OctagonXIcon, tone: "text-destructive", label: "Failed" },
 }
 const SHOWN = 8
 
@@ -53,7 +53,7 @@ export default async function DashboardPage() {
         <div className="flex-1 p-4 lg:p-6">
           <Empty className="border">
             <EmptyHeader>
-              <EmptyMedia variant="icon"><FileTextIcon /></EmptyMedia>
+              <EmptyMedia variant="icon"><FileSignatureIcon /></EmptyMedia>
               <EmptyTitle>{writes ? "No proposals yet" : "Nothing to approve yet"}</EmptyTitle>
               <EmptyDescription>{writes ? "Add the notes from a client call to get a first draft." : "When a salesperson sends a proposal for approval, it shows up here."}</EmptyDescription>
             </EmptyHeader>

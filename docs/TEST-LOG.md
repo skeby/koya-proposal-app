@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 257 database, text, notes, alert, dashboard, PDF and file tests, 290 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 261 database, text, notes, alert, dashboard, PDF and file tests, 303 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -391,6 +391,18 @@ Added on 30 December, after using the live app:
 | The new test for a changed address failed | The app was right. The test before it had used up the 40 emails of the day; the count is now emptied first |
 
 Two new code tests and seven new browser checks cover it: who gets an email and who does not, a changed address, a check that stopped, a browser that says yes, no or nothing, and the page on a phone.
+
+### The section editor, amber and icons
+
+Added on 30 December, after using the live app:
+
+| What came up | What changed |
+| --- | --- |
+| Editing a section meant typing `###`, `- ` and `**` | An editor with buttons. Four code tests check that a text draws the same proposal after it went through the editor, and thirteen browser checks cover typing, buttons, pasting from Word, undo, discard, history, restoring, a rewrite and a phone |
+| The history showed the symbols too | It shows the formatted text |
+| Amber was too bright, above all as an outline | A softer amber, and thinner outlines. Contrast with the background is 9.5 in dark and 5.4 in light; 4.5 is the least for text |
+| One round sign with "!" stood for warnings, errors and a failed email | A triangle for something to check, an octagon with a cross for a failure, as in the messages in the corner |
+| A handshake for clients and small envelopes for sent and failed could not be read at their size (seen in a screenshot) | A contact card, a paper plane and the octagon |
 
 ## Known limits
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { BuildingIcon } from "lucide-react"
+import { ContactRoundIcon } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -12,7 +12,7 @@ export function ClientPicker({ clients, onPick }: { clients: Client[]; onPick: (
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild><Button type="button" size="sm" variant="outline"><BuildingIcon />Saved clients</Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button type="button" size="sm" variant="outline"><ContactRoundIcon />Saved clients</Button></PopoverTrigger>
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0" aria-label="Saved clients">
         <Command>
           <CommandInput placeholder="Search by company, name or email" />

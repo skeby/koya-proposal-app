@@ -1,6 +1,6 @@
 "use client"
 
-import { BuildingIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { ContactRoundIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
 import { addClient, removeClient } from "@/app/actions"
@@ -51,7 +51,7 @@ export function ClientList({ rows, manages, writes }: { rows: ClientRow[]; manag
   const { busy, run } = useAction()
   if (!rows.length) {
     return (
-      <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><BuildingIcon /></EmptyMedia><EmptyTitle>No clients yet</EmptyTitle>
+      <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><ContactRoundIcon /></EmptyMedia><EmptyTitle>No clients yet</EmptyTitle>
         <EmptyDescription>A client is saved here when their first proposal is approved.</EmptyDescription></EmptyHeader></Empty>
     )
   }

@@ -1,6 +1,6 @@
 "use client"
 
-import { FileTextIcon } from "lucide-react"
+import { FileSignatureIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { Pager } from "@/components/pager"
@@ -51,7 +51,7 @@ export function ProposalList({ rows, writes, everyone }: { rows: Row[]; writes: 
     return (
       <Empty className="border">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><FileTextIcon /></EmptyMedia>
+          <EmptyMedia variant="icon"><FileSignatureIcon /></EmptyMedia>
           <EmptyTitle>No proposals yet</EmptyTitle>
           <EmptyDescription>
             {writes ? "Add the notes from a client call to get a first draft." : "Proposals sent for approval will appear here."}

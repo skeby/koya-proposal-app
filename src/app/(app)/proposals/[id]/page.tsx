@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { CircleAlertIcon, SparklesIcon } from "lucide-react"
+import { OctagonXIcon, WandSparklesIcon } from "lucide-react"
 import { GenerateButton, ProposalActions } from "@/components/proposal/actions"
 import { Decision } from "@/components/proposal/decision"
 import { Editor } from "@/components/proposal/editor"
@@ -41,7 +41,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
     <ProposalShell proposal={proposal} tab="proposal"
       actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={written} page="proposal">{actions ?? <></>}</ProposalActions>}>
       {mine && problem && (
-        <Alert variant="destructive" className="mb-6"><CircleAlertIcon /><AlertTitle>The last run failed</AlertTitle>
+        <Alert variant="destructive" className="mb-6"><OctagonXIcon /><AlertTitle>The last run failed</AlertTitle>
           <AlertDescription><p>{problem}</p>{!written && <div className="mt-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /></div>}</AlertDescription></Alert>
       )}
       {children}
@@ -73,7 +73,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
     }
     return shell(
       <Empty className="border">
-        <EmptyHeader><EmptyMedia variant="icon"><SparklesIcon /></EmptyMedia><EmptyTitle>No draft yet</EmptyTitle>
+        <EmptyHeader><EmptyMedia variant="icon"><WandSparklesIcon /></EmptyMedia><EmptyTitle>No draft yet</EmptyTitle>
           <EmptyDescription>{!mine ? "The salesperson has not generated this proposal yet."
             : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "The AI writes six sections from your inputs. You can edit every one of them."}</EmptyDescription></EmptyHeader>
         {mine && <EmptyContent>{needed.length ? <Button asChild size="sm"><Link href={`${base}/inputs`}>Go to Inputs</Link></Button> : <GenerateButton proposal={proposal} />}</EmptyContent>}

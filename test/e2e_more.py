@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     t.locator("#section-pricing > button").click(); t.fill("#text-pricing", "Saved in the second tab."); btn(t, "Save").click(); toast(t, "Pricing saved")
     btn(s, "Save").click(); expect(s.get_by_text("saved a newer version while you were typing")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "42-two-tabs.png")
     now = lambda: sql(f"select content from current_sections where proposal_id='{i}' and section='pricing'")
-    ok("typed text never replaces a newer version without asking", btn(s, "Save").count() == 0 and now() == "Saved in the second tab." and s.input_value("#text-pricing") == "Typed in the first tab.")
+    ok("typed text never replaces a newer version without asking", btn(s, "Save").count() == 0 and now() == "Saved in the second tab." and s.locator("#text-pricing").inner_text().strip() == "Typed in the first tab.")
     s.get_by_role("link", name="Inputs").click(); s.wait_for_url("**/inputs"); s.get_by_role("link", name="Proposal", exact=True).click(); s.wait_for_url(re.compile(i + "$")); s.locator("#section-pricing > button").click()
     ok("it still asks after a visit to another page", s.get_by_text("saved a newer version while you were typing").count() == 1)
     btn(s, "Keep mine").click(); btn(s, "Save").click(); toast(s, "Pricing saved"); s.wait_for_timeout(400); ok("choosing to keep it saves it as the newest version", now() == "Typed in the first tab."); t.close()
@@ -71,7 +71,7 @@ with sync_playwright() as pw:
     # rewriting everything with unsaved text
     s.goto(f"{B}/proposals/{i}/inputs"); s.fill("#project_scope", "Reminders for four clinics."); s.fill("#estimated_pricing", "₦2,500,000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.get_by_role("link", name="Proposal", exact=True).click(); s.wait_for_url(re.compile(i + "$"))
     s.locator("#section-timeline > button").click(); s.fill("#text-timeline", "Not saved yet."); btn(s, "Rewrite all six").click(); dialog(s).get_by_role("button", name="Rewrite all six").click(); toast(s, "text in a section that is not saved")
-    ok("rewriting all six waits until typed text is saved or discarded", s.input_value("#text-timeline") == "Not saved yet."); discard(s)
+    ok("rewriting all six waits until typed text is saved or discarded", s.locator("#text-timeline").inner_text().strip() == "Not saved yet."); discard(s)
 
     # long text is counted, not cut
     s.goto(B + "/proposals/new"); s.fill("#client_needs_summary", "word " * 2000); ok("a long paste is kept whole and counted", len(s.input_value("#client_needs_summary")) == 10000 and s.get_by_text("10,000 of 4,000 characters").count() == 1)

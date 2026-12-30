@@ -1,6 +1,6 @@
 "use client"
 
-import { CircleAlertIcon, CircleCheckIcon, FileTextIcon, UploadIcon, XIcon } from "lucide-react"
+import { CircleCheckIcon, FileTextIcon, OctagonXIcon, TriangleAlertIcon, UploadIcon, XIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { readNotesFile } from "@/app/actions"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -50,7 +50,7 @@ export function FillSummary({ summary, onGo }: { summary: Summary; onGo: (key: F
   )
 }
 function Line({ bad = false, children }: { bad?: boolean; children: React.ReactNode }) {
-  const Icon = bad ? CircleAlertIcon : CircleCheckIcon
+  const Icon = bad ? TriangleAlertIcon : CircleCheckIcon
   return <p className="flex gap-2"><Icon className={cn("mt-0.5 size-4 shrink-0", bad ? "text-warning" : "text-success")} aria-hidden /><span className="min-w-0">{children}</span></p>
 }
 
@@ -98,7 +98,7 @@ export function NotesPanel({ notes, onNotes, filling, error, summary, onFill, on
       <div className="px-5 pt-5 pb-4">{title}</div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4">
         <div role="status" className="empty:hidden">{summary && <FillSummary summary={summary} onGo={onGo} />}</div>
-        {error && <Alert variant="destructive"><CircleAlertIcon /><AlertDescription>{error}</AlertDescription></Alert>}
+        {error && <Alert variant="destructive"><OctagonXIcon /><AlertDescription>{error}</AlertDescription></Alert>}
         <Label htmlFor="notes" className="sr-only">Notes from the call</Label>
         <Textarea id="notes" value={notes.text} disabled={filling} onChange={(e) => type(e.target.value)} placeholder="Paste your notes, an email or a call transcript" className="min-h-48 flex-1 resize-none leading-relaxed" />
         {cleaned && <p className="text-muted-foreground -mt-2 text-xs">The time codes were removed from this transcript.</p>}

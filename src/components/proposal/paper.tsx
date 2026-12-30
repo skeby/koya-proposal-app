@@ -1,5 +1,5 @@
 import { CircleDashedIcon } from "lucide-react"
-import { canTighten, type Block, type ProposalDoc, type Run } from "@/lib/proposal/document"
+import { canTighten, parseText, type Block, type ProposalDoc, type Run } from "@/lib/proposal/document"
 import type { SectionKey } from "@/lib/proposal/fields"
 import { cn } from "@/lib/utils"
 
@@ -27,12 +27,15 @@ function DocBlock({ block }: { block: Block }) {
       </div>
     )
     case "gap": return (
-      <div className="border-warning text-warning my-3 flex items-center gap-2 rounded-lg border border-dashed px-4 py-3 text-sm font-medium first:mt-0">
+      <div className="border-warning/60 text-warning my-3 flex items-center gap-2 rounded-lg border border-dashed px-4 py-3 text-sm font-medium first:mt-0">
         <CircleDashedIcon className="size-4 shrink-0" aria-hidden />To confirm: {block.label.toLowerCase()}
       </div>
     )
   }
 }
+
+/** The text of one section, for its history. */
+export const TextBlocks = ({ text }: { text: string }) => <>{parseText(text).map((b, i) => <DocBlock key={i} block={b} />)}</>
 
 /**
  * The proposal as the client sees it: a cover panel, then each title beside its text. It looks at its own width, not the
