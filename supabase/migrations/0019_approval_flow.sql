@@ -40,9 +40,7 @@ create table public.approval_asks (
 );
 create index on public.approval_asks (user_id, asked_at desc);
 alter table public.approval_asks enable row level security;
-create policy "with the proposal" on public.approval_asks for select to authenticated using (private.can_see(proposal_id));
 revoke all on public.approval_asks from anon, authenticated;
-grant select on public.approval_asks to authenticated;
 grant all on public.approval_asks to service_role;
 
 -- What waits right now was sent to everyone who can approve, so all of them count as asked.
@@ -54,15 +52,20 @@ where p.status = 'in_review' and a.id <> p.owner_id and private.has(a.id, 'appro
 -- ---------- which stages, and who ----------
 
 -- The highest amount of a price in naira, from the line the form saves ("₦2,000,000 to ₦3,000,000, half upfront").
--- Null for another currency or a line that is not in that form. src/lib/proposal/price.ts writes it.
+-- src/lib/proposal/price.ts writes it. What comes on top in the terms is added: "₦4,900,000 plus ₦4,900,000 on delivery" is 9,800,000.
+-- Null means that it goes through every stage. That is for another currency, for a line that is not in that form ("₦6 million"),
+-- and for terms with a higher amount than the price or a short one ("9m"), because then nobody can say what the total is.
 create function private.naira(p_line text) returns numeric
 language sql immutable set search_path = '' as $$
-  select amount from (
+  select amount + coalesce((
+    select sum(replace(more[1], ',', '')::numeric)
+    from regexp_matches(p_line, '(?:\m(?:plus|another|additional|extra)|\+)[^\d%]{0,20}(\d[\d,]{3,}(?:\.\d+)?)', 'gi') more), 0)
+  from (
     select greatest(replace(m[1], ',', '')::numeric, replace(m[2], ',', '')::numeric) as amount
-    from regexp_match(btrim(p_line), '^(?:₦|NGN |N)(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)(?: to ₦(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?))?(?=$|:|,(?!\d)| (?!to |and |-|k |m |thousand|million|billion))') m
+    -- After the amount: nothing, a colon, a comma that does not go on with the number, or a word that writePrice lets follow.
+    from regexp_match(btrim(p_line), '^(?:₦|NGN |N)(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)(?: to ₦(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?))?(?=$|:|,(?!\d| ?(?:000|\d{3}(?:,|$)))| (?:per|an?|each|every|monthly|yearly|before|plus|excluding|including|excl|incl)(?![[:alnum:]]))') m
   ) price
-  -- "₦1,000,000, plus ₦9,000,000 at the end": a higher amount in the terms means that the price cannot be trusted to be the total.
-  where not exists (select from regexp_matches(p_line, '(\d[\d,]*(?:\.\d+)?)(\s?(?:m|mn|million|b|bn|billion)\M)?', 'gi') n
+  where not exists (select from regexp_matches(p_line, '(\d[\d,]*(?:\.\d+)?)(\s?(?:k|thousand|m|mn|mil|million|b|bn|billion)\M)?', 'gi') n
     where n[2] is not null or replace(n[1], ',', '')::numeric > amount)
 $$;
 
@@ -141,7 +144,36 @@ begin
   return v_who;
 end $$;
 
+-- Tells one person that a proposal waits for them. The note names the stage when there is more than one.
+create function private.tell(v public.proposals, p_person uuid, p_kind text) returns void
+language sql set search_path = '' as $$
+  insert into public.notifications (user_id, proposal_id, kind, actor_id, note)
+  values (p_person, v.id, p_kind, case when p_kind = 'submitted' then v.owner_id end,
+    case when jsonb_array_length(v.stages) > 1 then format('%s of %s, %s', v.stage, jsonb_array_length(v.stages), v.stages -> (v.stage - 1) ->> 'name') end)
+$$;
+
+-- Nobody can decide the stage a proposal is in. Its author hears that, and whoever can change the flow.
+create function private.tell_stuck(v public.proposals) returns void
+language sql set search_path = '' as $$
+  select private.tell(v, p.id, 'stuck') from public.profiles p where p.id = v.owner_id or private.has(p.id, 'set_approval_flow')
+$$;
+
 -- ---------- for the pages ----------
+
+-- Who was asked and can still decide, for each of these proposals that waits: {"<proposal>": ["<person>"]}.
+create function public.waiting_for(p_ids jsonb) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(p.id, array(
+    select a.user_id from public.approval_asks a where a.proposal_id = p.id and a.round = p.round and a.stage = p.stage
+      and a.user_id in (select private.can_decide(p)) order by a.asked_at)), '{}')
+  from public.proposals p where p.status = 'in_review' and p_ids ? p.id::text
+$$;
+
+-- Whether there are enough people for the flow as it is now. Someone may have left since it was saved.
+create function public.flow_has_people() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select not exists (select 1 from public.approval_flow f, private.groups(f.stages, 1, '{}') g where cardinality(g.people) < g.size)
+$$;
 
 -- Before sending: the stages this proposal will go through, who can decide each one, and whether there are enough people.
 create function public.approval_plan(p_id uuid) returns jsonb
@@ -173,7 +205,7 @@ begin
   perform private.need(p_actor, 'set_approval_flow');
   select * into v from public.approval_flow for update;
   if v.version <> p_version then
-    perform private.fail('Someone else changed the approval flow while this page was open. Reload it and look at it again.');
+    perform private.fail('Someone else changed the approval flow while this page was open, so your changes were not saved.');
   end if;
   if jsonb_typeof(p_stages) is distinct from 'array' or jsonb_array_length(p_stages) not between 1 and 8 then
     perform private.fail('The flow needs 1 to 8 stages.');
@@ -204,7 +236,7 @@ begin
   update public.approval_flow set stages = v_stages, version = version + 1;
   perform private.log(null, p_actor, 'settings.approval_flow', 'Changed the approval flow to ' || (
     select string_agg(format('%s. %s (%s, %s)', e.i, e.stage ->> 'name',
-      case when e.stage ->> 'from' is null then 'every proposal' else 'from ₦' || to_char((e.stage ->> 'from')::numeric, 'FM999,999,999,999') end,
+      case when e.stage ->> 'from' is null then 'every proposal' else 'from ₦' || rtrim(to_char((e.stage ->> 'from')::numeric, 'FM999,999,999,999.99'), '.') end,
       coalesce((select string_agg(p.full_name, ', ' order by p.full_name) from public.profiles p where e.stage -> 'people' ? p.id::text), 'anyone who can approve')), '; ' order by e.i)
     from jsonb_array_elements(v_stages) with ordinality e (stage, i)), jsonb_build_object('was', v.stages, 'now', v_stages));
 end $$;
@@ -260,7 +292,7 @@ create function public.decide_proposal(
   p_round integer default null, p_stage integer default null
 ) returns uuid language plpgsql security definer set search_path = '' as $$
 declare
-  v public.proposals; v_content jsonb; v_approval uuid; v_delivery uuid; v_last record; v_final boolean;
+  v public.proposals; v_content jsonb; v_approval uuid; v_delivery uuid; v_asked uuid; v_last record; v_final boolean;
 begin
   perform private.need(p_actor, 'approve_proposals');
   select * into v from public.proposals where id = p_id for update;
@@ -295,7 +327,7 @@ begin
   end if;
   v_final := v.stage = jsonb_array_length(v.stages);
   -- A new client's address has to be confirmed by the last approver, not only shown to them.
-  if p_decision = 'approved' and v_final and not p_save_client and not private.is_client(v.client_email, v.company_name) then
+  if p_decision = 'approved' and v_final and p_save_client is not true and not private.is_client(v.client_email, v.company_name) then
     perform private.fail(format('%s at %s is a new client. Confirm that the app may email %s before you approve.',
       v.client_name, v.company_name, v.client_email));
   end if;
@@ -312,9 +344,10 @@ begin
       jsonb_build_object('revision', v.revision, 'comment', btrim(p_comment)));
   elsif not v_final then
     update public.proposals set stage = stage + 1, stage_since = now(), updated_at = now() where id = p_id;
-    perform private.ask(p_id);
+    v_asked := private.ask(p_id);
     perform private.log(p_id, p_actor, 'approval.stage', format('Approved stage %s of %s, %s', v.stage, jsonb_array_length(v.stages), v.stages -> (v.stage - 1) ->> 'name'),
       jsonb_build_object('revision', v.revision));
+    if v_asked is null then perform private.tell_stuck(p) from public.proposals p where p.id = p_id; end if;
   else
     insert into public.deliveries (proposal_id, approval_id, token, to_email)
     values (p_id, v_approval,
@@ -333,14 +366,6 @@ end $$;
 alter table public.notifications drop constraint notifications_kind_check;
 alter table public.notifications add constraint notifications_kind_check
   check (kind in ('submitted', 'approved', 'changes_requested', 'not_delivered', 'pdf_failed', 'reminder', 'stuck'));
-
--- Tells one person that a proposal waits for them. The note names the stage when there is more than one.
-create function private.tell(v public.proposals, p_person uuid, p_kind text) returns void
-language sql set search_path = '' as $$
-  insert into public.notifications (user_id, proposal_id, kind, actor_id, note)
-  values (p_person, v.id, p_kind, case when p_kind = 'submitted' then v.owner_id end,
-    case when jsonb_array_length(v.stages) > 1 then format('%s of %s, %s', v.stage, jsonb_array_length(v.stages), v.stages -> (v.stage - 1) ->> 'name') end)
-$$;
 
 -- As before, but only the person who is asked hears about it, at each stage.
 create or replace function private.notify() returns trigger
@@ -373,7 +398,7 @@ begin
 end $$;
 
 -- As before, and on working days it also asks the next person when a stage has waited for more than a day, or when
--- nobody who was asked can still decide. If nobody at all can, the author hears that. `tell` lists what has something to email.
+-- nobody who was asked can still decide. If nobody at all can, the author and the admins hear that. `tell` lists what has something to email.
 create or replace function public.daily_check() returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v public.proposals; v_waiting jsonb := '[]'; v_tell uuid[] := '{}'; v_remind boolean; v_late boolean; v_reminded uuid[]; v_next uuid;
@@ -395,7 +420,7 @@ begin
     perform private.tell(v, person, 'reminder') from unnest(v_reminded) person where v_late;
     v_next := private.ask(v.id);
     if v_next is not null then perform private.tell(v, v_next, 'submitted');
-    elsif cardinality(v_reminded) = 0 then perform private.tell(v, v.owner_id, 'stuck'); end if;
+    elsif cardinality(v_reminded) = 0 then perform private.tell_stuck(v); end if;
     v_tell := v_tell || v.id;
   end loop;
   insert into private.daily_runs (waiting) values (jsonb_array_length(v_waiting));

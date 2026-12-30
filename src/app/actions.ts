@@ -362,7 +362,7 @@ export async function withdrawProposal(id: string): Promise<Result> {
 const seenSchema = z.object({ revision: z.number().int(), round: z.number().int(), stage: z.number().int() })
 
 /** Decides one stage. `done` is true after the last one. `problem` says why the PDF could not be made then. */
-export async function decideProposal(id: string, seen: z.infer<typeof seenSchema>, decision: "approved" | "changes_requested", comment: string, saveClient = false): Promise<Result<{ done: boolean; problem: string | null }>> {
+export async function decideProposal(id: string, seen: z.infer<typeof seenSchema>, decision: "approved" | "changes_requested", comment: string, saveClient = false): Promise<Result<{ done: boolean; stuck: boolean; problem: string | null }>> {
   return attempt(async () => {
     const me = await actionUser("approve_proposals")
     const kind = z.enum(["approved", "changes_requested"]).parse(decision)
@@ -377,8 +377,10 @@ export async function decideProposal(id: string, seen: z.infer<typeof seenSchema
     notifyLater(id)
     // Only the last stage gives a delivery. Making the PDF earlier would replace the one a client already has.
     const problem = delivery ? await makePdf(id, me.id) : null
+    // The next stage can turn out to have nobody left. The app has told the salesperson and the admins.
+    const stuck = kind === "approved" && !delivery && !(await rpc<{ can: string[] }>("approval_state", { p_id: id })).can.length
     refresh()
-    return { done: delivery !== null, problem }
+    return { done: delivery !== null, stuck, problem }
   })
 }
 

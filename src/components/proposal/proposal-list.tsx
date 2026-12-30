@@ -34,7 +34,7 @@ function Note({ row }: { row: Row }) {
   if (row.failure) return <span className="text-destructive">{row.failure}</span>
   if (row.returned) return <span className="text-warning">Changes requested</span>
   if (row.status === "sending") return <span className="text-warning">Being sent now</span>
-  if (row.status === "in_review" && row.submitted) return <span>{row.with ? `With ${row.with}, sent` : "Waiting since"} <Ago at={row.submitted} /></span>
+  if (row.status === "in_review" && row.submitted) return <span>{row.with ? `With ${row.with}, sent` : "Nobody can decide it now, sent"} <Ago at={row.submitted} /></span>
   if (row.status === "approved") return <span>Ready to send</span>
   return null
 }

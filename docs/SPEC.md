@@ -70,7 +70,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 
 | Screen | Who | What it does |
 | --- | --- | --- |
-| Dashboard | Everyone | The page people land on, put together from what the person may do. Who writes: what needs them now, what is waiting for approval. Who approves: decisions waiting. Who sees everything: open failures, and Claude cost in the last 24 hours against the limit. Everyone: what was sent in the last 30 days, and proposals by stage |
+| Dashboard | Everyone | The page people land on, put together from what the person may do. Who writes: what needs them now, what is waiting for approval. Who approves: decisions waiting. Who sees everything: open failures, and Claude cost in the last 24 hours against the limit. Everyone: what was sent in the last 30 days, and proposals by status |
 | Proposals | Everyone | List with client, status, owner, last change and any failure, 20 to a page; what is waiting for this person comes first |
 | New proposal | Who writes | The 11 intake fields, with a date picker. Saved clients fills in the name, email and company. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the empty fields for the person to check, so a saved client is never replaced by a name misheard in a transcript |
 | Editor | The owner | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview. Send for approval shows the stages this price goes through and who can decide each one. While it waits, the page names the person who has it |
@@ -207,20 +207,21 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Someone approves their own proposal | Refused by the server for every role, admins too, not only hidden in the page | Must |
 | Someone's role changes or is taken away | Every read and every change asks the database what the role allows now | Must |
 | The proposal is large and one approval is not enough | An admin adds a stage from a set price. For a range, the higher amount counts. Exactly the amount counts too | Must |
-| The price is in another currency, cannot be read, or has a higher amount in its payment terms | It goes through every stage. Nothing is converted, and the terms are no way past a stage | Must |
-| The price is for a month or a year | The stages go by that one amount. The salesperson and the approver are told | Must |
+| The price is in another currency, cannot be read, or has a higher amount in its payment terms | It goes through every stage, because nobody can say what the total in naira is. What comes on top in the terms, such as "plus ₦300,000 for training", is added | Must |
+| The price is for one month, branch or other part | The stages go by the amount as it is written. The salesperson and the approver are told | Must |
 | A flow that no proposal could finish, because a stage has nobody or two stages have only one person between them | Refused when it is saved, and again when a proposal is sent | Must |
 | No stage for a price | Cannot happen: the first stage always covers every proposal | Must |
 | Someone is the only one for a later stage | They are kept for it, and the page tells them why they cannot decide the earlier one | Must |
 | The same person approves two stages | Refused. It then waits for someone else | Must |
 | The flow changes while a proposal waits | It keeps the stages it was sent with | Must |
 | The flow changes between opening Send for approval and pressing it | Refused once, and the box shows the new stages | Must |
-| Two admins change the flow at the same time | The second one is told to look again | Must |
+| Two admins change the flow at the same time | The second one cannot save. The page says why, and shows the new stages once they discard their own changes | Must |
 | Changes requested, withdrawn or edited after the first stage | It starts again at the first stage, with the person who knows it | Must |
 | An approval from an old page, after it was withdrawn and sent again | Refused. Each time it is sent has its own number | Must |
 | A new version of a sent proposal gets its first approval | The PDF and the link the client has do not change. Both are made after the last approval | Must |
 | The person who was asked leaves or loses the role | The next one is asked the next working morning, and others in the stage can decide at once | Must |
-| Nobody is left for a stage | The page says so, and the salesperson hears it. They can withdraw it and send it again under the flow as it is then | Must |
+| Nobody is left for a stage | The salesperson and the admins hear it, at once if it happens when an earlier stage is approved, or else on the next working morning. An admin chooses someone else, then the salesperson withdraws it and sends it again | Must |
+| Someone leaves, and the flow no longer has enough people | The Approval flow page says so, and at which stage. A proposal that nobody could finish cannot be sent | Must |
 | A deal split into two smaller proposals to stay below the amount | Not prevented. The approver sees the client's other proposals | Known limit |
 | Text changes after approval | Approval is tied to a version, so any edit returns it to Draft | Must |
 | Text changes while the approver is reading | Proposal is locked in review; the salesperson withdraws it to edit | Must |
@@ -257,7 +258,7 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | The address in the notes is not the one in the form | Both are shown to the salesperson before approval and to the approver, and have to be ticked | Must |
 | First proposal for a client | The last approver cannot approve until they tick that this address may be emailed. That saves the client | Must |
 | A new address for a company that is already saved | The saved address is shown beside it in the form, before approval and to the approver, in case this one is a typing mistake | Must |
-| The same client typed in another way, such as "Palmgrove Dental" and "PALMGROVE DENTAL LTD." | One client, if the address is the same. Capitals, spaces, dots, apostrophes and Ltd, Limited or PLC make no difference | Must |
+| The same client typed in another way, such as "Palmgrove Dental" and "PALMGROVE DENTAL LTD." | One client, if the address is the same. Capitals, spaces and signs make no difference, nor does Ltd, Limited, PLC, Inc, LLC, Nig or Nigeria at the end | Must |
 | The same address for two companies | Two clients. Removing one leaves the other | Must |
 | Capital letters or spaces in an address or company | Ignored when comparing | Must |
 | Client removed after approval | Send is refused, because the clients are read at the moment of sending | Must |

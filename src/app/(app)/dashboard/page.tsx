@@ -40,7 +40,7 @@ export default async function DashboardPage() {
   const own = (kind: Step["kind"]) => steps.filter((s) => s.own && s.kind === kind)
   const decide = steps.filter((s) => s.kind === "decide"), failures = steps.filter((s) => !s.own && s.kind === "fix")
   const oldestFirst = (a: { at: string }, b: { at: string }) => a.at.localeCompare(b.at)
-  const waiting = proposals.filter((p) => writes && p.owner_id === me.id && p.status === "in_review").map((p) => ({ id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, who: `${anyOf(p.asked.map((a) => names[a]?.full_name ?? "someone who left")) || "the approver"}${stageOf(p, ", stage ")}` })).sort(oldestFirst)
+  const waiting = proposals.filter((p) => writes && p.owner_id === me.id && p.status === "in_review").map((p) => ({ id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, who: `${p.asked.length ? `With ${anyOf(p.asked.map((a) => names[a]?.full_name ?? "someone who left"))}` : "Nobody can decide it now"}${stageOf(p, ", stage ")}` })).sort(oldestFirst)
   const sent = sentLately(deliveries)
 
   const header = (
@@ -101,7 +101,7 @@ export default async function DashboardPage() {
                 <ul className="divide-y rounded-lg border">
                   {waiting.slice(0, SHOWN).map((w) => (
                     <li key={w.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-3 text-sm">
-                      <Link href={`/proposals/${w.id}`} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline">{w.company}</Link><span className="text-muted-foreground min-w-0 [overflow-wrap:anywhere]">With {w.who}. Sent <Ago at={w.at} /></span>
+                      <Link href={`/proposals/${w.id}`} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline">{w.company}</Link><span className="text-muted-foreground min-w-0 [overflow-wrap:anywhere]">{w.who}. Sent <Ago at={w.at} /></span>
                     </li>
                   ))}
                 </ul>

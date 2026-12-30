@@ -4,7 +4,7 @@ type Who = { client_email: string; company_name: string }
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 /** "ADIRE  House Ltd." and "Adire House" are the same company. The database has the same rule (`private.company_key`), so a client is saved once. */
 export const companyKey = (company: string) => {
-  const bare = company.toLowerCase().replace(/['’.]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/ (?:ltd|limited|plc|inc|llc|nig|nigeria)(?: (?:ltd|limited|plc))?$/, "")
+  const bare = company.toLowerCase().replace(/['’.]/g, "").replace(/[^\p{L}\p{Nd}]+/gu, " ").trim().replace(/ (?:ltd|limited|plc|inc|llc|nig|nigeria)(?: (?:ltd|limited|plc))?$/, "")
   return bare || company.trim().toLowerCase()
 }
 export const sameCompany = (a: string, b: string) => companyKey(a) !== "" && companyKey(a) === companyKey(b)

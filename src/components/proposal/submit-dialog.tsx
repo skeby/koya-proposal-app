@@ -46,7 +46,7 @@ export function SubmitDialog({ proposal, missing, points, unsaved, plan, others 
           ))}
         </ol>
       )}
-      {!blocked && plan.recurring && <p className="text-warning text-sm">This price is for one month or year, and the stages go by that amount.</p>}
+      {!blocked && plan.recurring && <p className="text-warning text-sm">This price may be for one part, such as a month or a branch. The stages go by the amount as it is written.</p>}
       {!blocked && others.length > 0 && (
         <p className="text-warning text-sm [overflow-wrap:anywhere]">{proposal.company_name} is saved with {others.join(", ")}. This goes to {proposal.client_email}. Check that the new address is right.</p>
       )}

@@ -43,7 +43,7 @@ export function ReviewPanel({ proposal, materials, points, saved, others, same, 
       <Part title="Before you approve" early>
         {asks && <Note><p>The app asked {asks} to decide this. You can decide it too.</p></Note>}
         {oldPrice && <Note><p>The price changed since someone last decided on this. It was {oldPrice}.</p></Note>}
-        {recurring && <Note><p>This price is for one month or year, and the approval stages went by that amount.</p></Note>}
+        {recurring && <Note><p>This price may be for one part, such as a month or a branch. The approval stages went by the amount as it is written.</p></Note>}
         {!check && <Note><p>The input check has not run on these inputs. Compare the proposal with the material yourself.</p></Note>}
         {points.length > 0
           ? <Note><p>The salesperson ticked these as checked. Look at them again yourself.</p><ul className="list-disc space-y-1 pl-4">{points.map((p, i) => <li key={i}>{p}</li>)}</ul></Note>

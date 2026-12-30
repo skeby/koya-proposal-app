@@ -41,7 +41,7 @@ export function Decision({ proposal, warnings, isNew, others, next }: { proposal
         description={`${warnings ? `There ${warnings === 1 ? "is 1 point" : `are ${warnings} points`} to check, listed on this page. ` : ""}This approves the version you are reading. Any later edit removes the approval. ${next ? `Next comes ${next}, which someone else decides.` : `The salesperson sends it to ${proposal.client_email}.`}`}
         trigger={<Button size="sm">Approve</Button>}
         onConfirm={(close) => run(() => decideProposal(proposal.id, seen, "approved", "", isNew && confirmed), {
-          then: ({ done, problem }) => { if (problem) toast.error(problem, { duration: 10_000 }); else toast.success(done ? "Approved. The salesperson can send it now." : `Approved. It goes to ${next ?? "the next stage"} now.`); close() },
+          then: ({ done, stuck, problem }) => { if (problem) toast.error(problem, { duration: 10_000 }); else if (stuck) toast.warning(`Approved, but nobody can decide ${next ?? "the next stage"} at the moment. An admin has been told.`, { duration: 10_000 }); else toast.success(done ? "Approved. The salesperson can send it now." : `Approved. It goes to ${next ?? "the next stage"} now.`); close() },
         })}>
         {isNew && (
           <div className="grid gap-3 rounded-lg border p-3 text-sm">

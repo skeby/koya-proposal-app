@@ -22,22 +22,26 @@ import { cn } from "@/lib/utils"
 type Person = { id: string; name: string }
 const KEPT = "approval-flow"
 
-export function FlowEditor({ flow, people }: { flow: { version: number; stages: Stage[] }; people: Person[] }) {
-  const saved = draftOf(flow.stages)
-  const [stages, setStages] = useState<DraftStage[]>(() => getKept<DraftStage[]>(KEPT) ?? saved)
+/** Changes that are not saved yet, and the version of the flow they were made on. */
+type Kept = { version: number; stages: DraftStage[] }
+
+/** `enough`: whether the people who can approve now are enough for the saved stages. */
+export function FlowEditor({ flow, people, enough }: { flow: { version: number; stages: Stage[] }; people: Person[]; enough: boolean }) {
+  const saved = draftOf(flow.stages, people.map((p) => p.id))
+  const [{ version, stages }, setDraft] = useState<Kept>(() => getKept<Kept>(KEPT) ?? { version: flow.version, stages: saved })
   const [tried, setTried] = useState(false)
   const { busy, error, run, clear } = useAction()
-  const text = JSON.stringify(stagesOf(stages)), dirty = text !== JSON.stringify(stagesOf(saved)) || stages.some((s) => s.limited && !s.from)
-  useEffect(() => keep(KEPT, dirty ? stages : undefined), [dirty, stages])
+  const text = JSON.stringify(stagesOf(stages)), dirty = text !== JSON.stringify(stagesOf(saved)) || stages.some((s, i) => i > 0 && s.limited && !s.from)
+  // Someone else saved other stages after these changes were started. Saving would undo theirs without anyone noticing.
+  const overtaken = dirty && version !== flow.version
+  useEffect(() => keep(KEPT, dirty ? { version, stages } : undefined), [dirty, version, stages])
 
   const problems = stageProblems(stages), wrong = problems.findIndex((p) => Object.keys(p).length > 0)
-  const change = (next: DraftStage[]) => { clear(); setStages(next) }
+  const change = (next: DraftStage[]) => { clear(); setDraft({ version: dirty ? version : flow.version, stages: next }) }
   const edit = (i: number, some: Partial<DraftStage>) => change(stages.map((s, n) => (n === i ? { ...s, ...some } : s)))
   function move(i: number, by: 1 | -1) {
     const next = [...stages], [stage] = next.splice(i, 1)
     next.splice(i + by, 0, stage)
-    // Whatever comes first covers every proposal.
-    next[0] = { ...next[0], limited: false, from: "" }
     change(next)
   }
   function add() {
@@ -47,6 +51,7 @@ export function FlowEditor({ flow, people }: { flow: { version: number; stages: 
   }
   function save(event: React.FormEvent) {
     event.preventDefault()
+    if (overtaken) return
     if (wrong >= 0) {
       setTried(true)
       const box = document.getElementById(`${stages[wrong].id}-${Object.keys(problems[wrong])[0]}`)
@@ -54,7 +59,7 @@ export function FlowEditor({ flow, people }: { flow: { version: number; stages: 
       return box?.focus({ preventScroll: true })
     }
     // The saved flow gives this page a new key, so it starts from what was stored.
-    run(() => saveApprovalFlow(stagesOf(stages), flow.version), { success: "Approval flow saved", then: () => keep(KEPT, undefined) })
+    run(() => saveApprovalFlow(stagesOf(stages), version), { success: "Approval flow saved", then: () => keep(KEPT, undefined) })
   }
 
   return (
@@ -65,10 +70,11 @@ export function FlowEditor({ flow, people }: { flow: { version: number; stages: 
           <p className="text-muted-foreground mt-0.5 text-sm text-pretty">A proposal goes through these in order before it can be sent. A change counts from now on. What is already waiting keeps the stages it was sent with.</p>
         </div>
         <div className="grid min-w-0 content-start gap-4">
+          {!enough && !dirty && <Alert variant="destructive"><AlertDescription>Some proposals cannot be approved at the moment. Each stage needs a different person, and there are not enough people left. Choose more people, or take a stage out.</AlertDescription></Alert>}
           <ol className="grid gap-4">
             {stages.map((s, i) => (
-              <StageCard key={s.id} stage={s} n={i + 1} first={i === 0} last={i === stages.length - 1} people={people} problems={tried ? problems[i] : {}} disabled={busy}
-                onChange={(some) => edit(i, some)} onMove={(by) => move(i, by)} onRemove={() => change(stages.filter((_, n) => n !== i).map((x, n) => (n === 0 ? { ...x, limited: false, from: "" } : x)))} />
+              <StageCard key={s.id} stage={s} n={i + 1} first={i === 0} last={i === stages.length - 1} people={people} problems={tried ? problems[i] : s.people?.length === 0 && saved[i]?.people?.length === 0 && s.id === saved[i].id ? { people: "Nobody who was chosen can still approve. Choose someone else." } : {}} disabled={busy}
+                onChange={(some) => edit(i, some)} onMove={(by) => move(i, by)} onRemove={() => change(stages.filter((_, n) => n !== i))} />
             ))}
           </ol>
           <div><Button type="button" size="sm" variant="outline" disabled={busy || stages.length >= MAX_STAGES} onClick={add}><PlusIcon />Add a stage</Button>
@@ -82,16 +88,17 @@ export function FlowEditor({ flow, people }: { flow: { version: number; stages: 
         <div className="mt-6 @4xl:mt-0"><h2 className="font-semibold">Who gets it</h2></div>
         <ul className="text-muted-foreground max-w-2xl list-disc space-y-1.5 pl-4 text-sm">
           <li>The app asks one person in the stage: whoever has the fewest proposals waiting. Only they are told.</li>
-          <li>After a working day without an answer they get a reminder, and the next person is asked too. Anyone else in the stage can step in.</li>
+          <li>After a day without an answer they get a reminder on the next working morning, and one more person is asked. Anyone else in the stage can step in.</li>
           <li>Each stage needs a different person, and nobody approves their own proposal. If a later stage cannot do without someone, they are kept for it.</li>
           <li>If changes are asked for, the proposal starts again at the first stage.</li>
         </ul>
       </div>
       {dirty && (
         <div className="bg-background/95 sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">
-          <Button type="submit" disabled={busy}>{busy && <Spinner />}Save changes</Button>
+          {overtaken && <p role="alert" className="text-destructive w-full text-sm">Someone else changed the approval flow, so these changes cannot be saved. Discard them to see the stages as they are now.</p>}
+          <Button type="submit" disabled={busy || overtaken}>{busy && <Spinner />}Save changes</Button>
           <Confirm busy={false} danger title="Discard your changes?" action="Discard" description="The stages go back to what was last saved. This cannot be undone."
-            trigger={<Button type="button" variant="ghost" disabled={busy}>Discard</Button>} onConfirm={(close) => { change(saved); setTried(false); close() }} />
+            trigger={<Button type="button" variant="ghost" disabled={busy}>Discard</Button>} onConfirm={(close) => { clear(); setDraft({ version: flow.version, stages: saved }); setTried(false); close() }} />
         </div>
       )}
     </form>
@@ -105,8 +112,7 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
   const [refused, setRefused] = useState(false)
   const label = s.name.trim() || `stage ${n}`, id = (field: string) => `${s.id}-${field}`
   const note = (field: StageField) => <p id={`${id(field)}-note`} role={problems[field] ? "alert" : undefined} className="text-destructive text-xs empty:hidden">{problems[field]}</p>
-  // Someone who was chosen and can no longer approve is not in the list, so they are taken out when it is saved.
-  const chosen = s.people?.filter((p) => people.some((o) => o.id === p)) ?? null
+  const chosen = s.people
   return (
     <li className="rounded-lg border">
       <fieldset disabled={disabled} className="grid gap-5 p-4">
@@ -146,7 +152,7 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
               <SelectTrigger id={id("who")}>{s.people ? "People you choose" : "Anyone who can approve"}</SelectTrigger>
               <SelectContent><SelectItem value="anyone">Anyone who can approve</SelectItem><SelectItem value="some">People you choose</SelectItem></SelectContent>
             </Select>
-            {!chosen ? <p className="text-muted-foreground text-xs">{inWords(people.map((p) => p.name))}</p> : (
+            {!chosen ? <p className="text-muted-foreground text-xs">{people.length ? inWords(people.map((p) => p.name)) : "Nobody has a role that can approve."}</p> : (
               <div id={id("people")} tabIndex={-1} role="group" aria-label={`Who approves ${label}`} className="grid gap-2 rounded-md border p-3 outline-none">
                 {people.map((p) => (
                   <div key={p.id} className="flex items-center gap-2">
@@ -166,15 +172,15 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
 
 function TryPrice({ stages }: { stages: DraftStage[] }) {
   const [price, setPrice] = useState(""), [refused, setRefused] = useState(false)
-  const amount = amountOf(price), named = stages.map((s, i) => ({ name: s.name.trim() || `Stage ${i + 1}`, from: s.limited ? amountOf(s.from) ?? Infinity : null }))
-  const through = amount === null ? [] : stagesAt(named, amount)
+  const amount = amountOf(price), named = stages.map((s, i) => ({ name: s.name.trim() || `Stage ${i + 1}`, from: s.limited && i > 0 ? amountOf(s.from) ?? Infinity : null }))
+  const through = amount === null ? [] : stagesAt(named, amount), open = named.filter((s) => s.from === Infinity)
   return (
     <div className="grid max-w-md content-start gap-2">
       <Label htmlFor="try-price">Price in naira</Label>
       <AmountInput id="try-price" value={price} onAmount={(a) => { setRefused(false); setPrice(a) }} onOther={() => setRefused(true)} onBlur={() => setRefused(false)} />
       <p role="status" className="text-sm">{refused ? <span className="text-destructive text-xs">{ONLY_NUMBERS}</span>
         : amount === null ? <span className="text-muted-foreground">Type a price.</span>
-        : <>{naira(amount)} goes through <span className="font-medium">{inWords(through.map((s, i) => `${i + 1}. ${s.name}`))}</span>.</>}</p>
+        : <>{naira(amount)} goes through <span className="font-medium">{inWords(through.map((s, i) => `${i + 1}. ${s.name}`))}</span>.{open.length > 0 && ` ${inWords(open.map((s) => s.name))} ${open.length > 1 ? "have" : "has"} no amount yet.`}</>}</p>
     </div>
   )
 }

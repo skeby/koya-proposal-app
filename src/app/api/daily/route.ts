@@ -17,7 +17,9 @@ function allowed(request: Request): boolean {
 export async function GET(request: Request) {
   if (!allowed(request)) return Response.json({ error: "Not allowed" }, { status: 401 })
   try {
-    const { waiting, reminded, tell } = await rpc<{ waiting: { id: string; company: string }[]; reminded: boolean; tell: string[] }>("daily_check", {})
+    const check = () => rpc<{ waiting: { id: string; company: string }[]; reminded: boolean; tell: string[] }>("daily_check", {})
+    // It changes many rows at once, so it can lose against someone who decides at that moment. Nothing is saved then, and a second try is enough.
+    const { waiting, reminded, tell } = await check().catch(check)
     let emails = 0
     for (const id of tell) emails += await emailNotifications(id)
     return Response.json({ waiting: waiting.length, reminded, emails })

@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 423 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 366 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 440 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 374 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -442,7 +442,24 @@ Added on 30 December. Until then every proposal had one approval, and everyone w
 | "Palmgrove Dental" and "Palmgrove Dental Ltd" with one address were two clients | One client. The database and the pages have the same rule, and a test compares them |
 | "Copied from" said the same line twice when the AI quoted two parts of it (seen on the live app) | Each line is shown once |
 
-After it: 423 code tests and 366 browser checks, all passing. 38 of the code tests and 52 of the browser checks are new.
+A second person's view: a reviewer who had not seen the work being made got a copy and tried to break it. In four minutes of random calls on 14 connections, nobody approved their own proposal, decided two stages or skipped one. What it did find:
+
+| Found by the review | What changed |
+| --- | --- |
+| Some prices were read too low, so a large proposal could miss a stage: "₦6 000 000" from an old draft, and "₦4,900,000 plus ₦4,900,000 on delivery" | A price counts only if the whole line is in the form the app writes. Otherwise it goes through every stage. What comes on top in the terms is added |
+| Two admins at once: the second one saved over the first without noticing | The page remembers which version the changes were made on, and does not let them be saved over a newer one |
+| Someone could be told that a proposal waits for them after they had become needed for a later stage | The lists ask the database who can decide now, as the page did already |
+| When the next stage had nobody left, the salesperson heard it the next morning, and the admins never | Both hear it at once |
+| The Approval flow page did not say that a stage had lost its people | It says so, and at which stage |
+| Choosing the same people in another order left "Save changes" on the page for good | The order no longer matters |
+| A stage that was moved up and down again lost its amount | It keeps it |
+| Clients that were saved twice were merged without a word | Activity says which one was taken out |
+| GitHub did not run the new browser suite | It does |
+| 17 of 26 rules could be broken without a test noticing | The 11 that needed a database test have one now, and breaking them again was noticed each time. One is covered by a second rule. The five about the pages and the daily emails are in the new browser suite |
+
+One fix was wrong at first: every price with "plus" in the terms went through all stages. An older test failed on "₦1,600,000, plus ₦300,000 a year for hosting", which is a normal price. That is why the amount is added now.
+
+After it: 440 code tests and 374 browser checks, all passing.
 
 ## Known limits
 

@@ -49,6 +49,9 @@ export async function approvers(): Promise<Pick<Profile, "id" | "full_name">[]> 
 export const getApprovalFlow = cache(async (): Promise<{ version: number; stages: Stage[] }> =>
   must(await adminClient().from("approval_flow").select("version,stages").single()) as { version: number; stages: Stage[] })
 
+/** Whether there are enough people for the stages as they are now. Someone may have left since they were set. */
+export const flowHasPeople = () => rpc<boolean>("flow_has_people", {})
+
 /** The stages a draft would go through if it were sent now. Ask only about a proposal this person can see. */
 export const approvalPlan = (id: string) => rpc<Plan>("approval_plan", { p_id: id })
 
@@ -72,7 +75,6 @@ export const getProposal = cache(async (id: string): Promise<Proposal> => {
 })
 
 const ROW = "id,owner_id,status,company_name,client_name,client_email,revision,run_id,run_kind,run_started_at,last_error,submitted_at,returned_at,round,stages,stage,created_at,updated_at"
-type Ask = { proposal_id: string; round: number; stage: number; user_id: string }
 /** The most rows Supabase returns at once. */
 export const MOST_ROWS = 1000
 
@@ -84,10 +86,9 @@ export const listProposals = cache(async (): Promise<ProposalRow[]> => {
   const db = await userClient()
   const read = () => db.from("proposals").select(ROW).order("updated_at", { ascending: false }).limit(MOST_ROWS)
   const [open, sent] = await Promise.all([read().neq("status", "sent"), read().eq("status", "sent")])
-  const rows = [...must(open), ...must(sent)] as Omit<ProposalRow, "asked">[], waiting = rows.filter((p) => p.status === "in_review")
-  const asks = waiting.length ? must(await db.from("approval_asks").select("proposal_id,round,stage,user_id").in("proposal_id", waiting.map((p) => p.id)).order("asked_at", { ascending: true })) as Ask[] : []
-  const now = new Map(waiting.map((p) => [p.id, asks.filter((a) => a.proposal_id === p.id && a.round === p.round && a.stage === p.stage).map((a) => a.user_id)]))
-  return rows.map((p) => ({ ...p, asked: now.get(p.id) ?? [] })).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  const rows = [...must(open), ...must(sent)] as Omit<ProposalRow, "asked">[], waiting = rows.filter((p) => p.status === "in_review").map((p) => p.id)
+  const asked = waiting.length ? await rpc<Record<string, string[]>>("waiting_for", { p_ids: waiting }) : {}
+  return rows.map((p) => ({ ...p, asked: asked[p.id] ?? [] })).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 })
 
 /** The proposals this person can see, in short, to point out that a client has one already. */

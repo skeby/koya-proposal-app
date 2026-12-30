@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { NO_PRICE, priceFields, priceProblem, readPrice, splitPrice, tidyPrice, topOf, typeAmount, writePrice, type Price } from "@/lib/proposal/price"
+import { NO_PRICE, oddPrice, priceFields, priceProblem, readPrice, splitPrice, tidyPrice, topOf, typeAmount, writePrice, type Price } from "@/lib/proposal/price"
 
 const price = (some: Partial<Price>): Price => ({ ...NO_PRICE, ...some })
 
@@ -53,6 +53,11 @@ describe("what is wrong with a price", () => {
     expect(problem?.at ?? null).toBe(at)
     if (why) expect(problem!.why).toMatch(why)
   })
+  it.each<[string, RegExp | null]>([
+    ["₦1,000,000, plus ₦9,000,000", /more than the price/], ["₦1,000,000, $500 upfront", /not in the currency/],
+    ["₦500", /very small amount/], ["₦1,000,000 to ₦20,000,000", /more than ten times/], ["₦2,000,000, 150% upfront", /above 100/],
+    ["₦2,000,000 plus 7.5% VAT", null], ["₦2,000,000 plus VAT", null], ["₦2,000,000, ₦800,000 upfront", null], ["₦2,000,000, 100 days after signing", null],
+  ])("points out what looks unusual: %s", (line, why) => { const odd = oddPrice(priceFields(line)); if (why) expect(odd).toMatch(why); else expect(odd).toBeNull() })
   it("knows the highest amount, for rules that depend on it", () => {
     expect([topOf(price({ amount: "1,000,000", upTo: "20,000,000" })), topOf(price({ amount: "5" })), topOf(NO_PRICE)]).toEqual([20_000_000, 5, null])
   })

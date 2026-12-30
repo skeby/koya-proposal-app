@@ -14,7 +14,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { pageUser } from "@/lib/auth"
 import { addressesInNotes, approvalPlan, approvalState, contentOf, getApprovalFlow, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, knownProposals, listProposals, people } from "@/lib/data"
-import { isRecurring } from "@/lib/approval"
+import { isPerPart } from "@/lib/approval"
 import { otherAddresses, sameClient, savedClient } from "@/lib/clients"
 import { can, onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
@@ -99,7 +99,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
     return shell(
       <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} addresses={await addressesInNotes(proposal, materials)} me={me.id}
         names={Object.fromEntries(Object.values(names).filter((p) => writers.has(p.id)).map((p) => [p.id, p.full_name]))} others={others}
-        plan={{ version: plan.version, enough: plan.enough, stages: plan.stages.map((s) => ({ ...s, people: s.people.map(nameOf).sort() })), recurring: flow.stages.some((s) => s.from !== null) && isRecurring(proposal.intake.estimated_pricing) }}
+        plan={{ version: plan.version, enough: plan.enough, stages: plan.stages.map((s) => ({ ...s, people: s.people.map(nameOf).sort() })), recurring: flow.stages.some((s) => s.from !== null) && isPerPart(proposal.intake.estimated_pricing) }}
         feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by]?.full_name ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
     )
   }
@@ -118,7 +118,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
         <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} /></div>
         <ReviewPanel proposal={proposal} materials={materials} points={points} saved={saved} others={others} same={same}
           stages={shownStages} asks={state?.asked.length && !state.asked.includes(me.id) ? waits : null} last={!next} oldPrice={price && tidyPrice(price) !== tidyPrice(proposal.intake.estimated_pricing) ? price : null}
-          recurring={isRecurring(proposal.intake.estimated_pricing) && (await getApprovalFlow()).stages.some((s) => s.from !== null)}
+          recurring={isPerPart(proposal.intake.estimated_pricing) && (await getApprovalFlow()).stages.some((s) => s.from !== null)}
           asked={before?.decision === "changes_requested" ? { name: before.decided_by === me.id ? "You" : nameOf(before.decided_by), comment: before.comment ?? "", at: before.decided_at } : null} />
       </div>,
       // A new key for each version and stage: a tick for one address must not carry over to another. The last approver confirms the address.
@@ -136,7 +136,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
       <p className="text-muted-foreground mb-4 text-sm">
         {why}
         {proposal.status === "in_review" ? (waits ? (stages.length > 1 ? "The text is locked until the last stage is decided." : `Waiting for ${waits}. The text is locked until they decide.`)
-          : `Nobody can decide on this at the moment, because everyone who could has left or may no longer approve. ${mine ? "Withdraw it and send it again, or ask whoever runs the app." : "The salesperson can withdraw it and send it again."}`)
+          : `Nobody can decide on this at the moment, because everyone who could has left or may no longer approve. ${can(me, "set_approval_flow") ? "Choose someone else on the Approval flow page. " : mine ? "Ask whoever runs the app to choose someone else. " : ""}${mine ? "Then withdraw it and send it again." : can(me, "set_approval_flow") ? "Then the salesperson withdraws it and sends it again." : "The salesperson has been told."}`)
           : proposal.status === "draft" ? "The salesperson is still working on this."
           : `Approved by ${approver ?? "an approver"}. This is the version the client gets.`}
         {proposal.status === "draft" && missingFields(proposal.intake).length > 0 && " Some details are still to confirm."}

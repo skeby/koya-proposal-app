@@ -9,10 +9,15 @@ language sql immutable set search_path = '' as $$
       ' (ltd|limited|plc|inc|llc|nig|nigeria)( (ltd|limited|plc))?$', '')) n (bare)
 $$;
 
--- If a company was saved twice under one address, the first one stays.
-delete from public.clients c using public.clients older
-where c.email = older.email and private.company_key(c.company_name) = private.company_key(older.company_name)
-  and (older.saved_at, older.id) < (c.saved_at, c.id);
+-- If a company was saved twice under one address, the first one stays. Activity says what was taken out.
+with gone as (
+  delete from public.clients c using public.clients older
+  where c.email = older.email and private.company_key(c.company_name) = private.company_key(older.company_name)
+    and (older.saved_at, older.id) < (c.saved_at, c.id)
+  returning c.id, c.client_name, c.company_name, c.email
+)
+select private.log(null, null, 'client.removed', format('Removed %s at %s from the clients, because %s was saved twice for this company',
+  client_name, company_name, email)) from (select distinct on (id) * from gone) g;
 drop index public.clients_once;
 create unique index clients_once on public.clients (email, private.company_key(company_name));
 
