@@ -4,11 +4,13 @@ from playwright.sync_api import TimeoutError
 
 def wait_until_loaded(page):
     """Makes page.goto and page.reload wait for the content. Next.js shows a loading screen first and puts the page in
-    its place a moment later, so a test that counted something straight away could look too early on a slow machine."""
+    its place a moment later, so a test that counted something straight away could look too early on a slow machine.
+    It also waits until React answers clicks in the navbar: a click in the first quarter of a second is lost."""
     def after(open_page):
         def opened(*args, **kwargs):
             response = open_page(*args, **kwargs)
             page.wait_for_function("() => !document.querySelector('[role=status][aria-label=Loading]')")
+            page.wait_for_function("() => { const b = document.querySelector('#content header button'); return !b || Object.keys(b).some((key) => key.startsWith('__react')) }")
             return response
         return opened
     page.goto, page.reload = after(page.goto), after(page.reload)

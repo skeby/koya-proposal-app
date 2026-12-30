@@ -20,13 +20,13 @@ const both = (id: string) => person(id, "write_proposals", "see_all_proposals", 
 // Which proposals these are is decided in the database, so test/db.test.ts covers that.
 describe("what a person should do next, in words", () => {
   it("has one sentence and one page for each kind", () => {
-    expect(stepOf("fix", p({ last_error: error }))).toMatchObject({ kind: "fix", own: true, text: "The AI is busy.", href: "/proposals/p1" })
-    expect(stepOf("change", p({ returned_at: at(2), comment: "Shorter" }))).toMatchObject({ text: "The approver asked for changes: “Shorter”", at: at(2) })
+    expect(stepOf("fix", p({ last_error: error }))).toMatchObject({ kind: "fix", text: "The AI is busy.", href: "/proposals/p1" })
+    expect(stepOf("change", p({ returned_at: at(2), comment: "Shorter" }))).toMatchObject({ text: "Changes requested: “Shorter”", at: at(2) })
     expect(stepOf("send", p({ status: "approved", delivery: delivery() }))).toMatchObject({ kind: "send", href: "/proposals/p1/email" })
-    expect(stepOf("fix", p({ status: "approved", delivery: delivery({ pdf_path: null, pdf_error: "x" }) }))).toMatchObject({ action: "Create the PDF" })
+    expect(stepOf("fix", p({ status: "approved", delivery: delivery({ pdf_path: null, pdf_error: "x" }) }))).toMatchObject({ text: "The PDF could not be created.", href: "/proposals/p1/email" })
     expect(stepOf("fix", p({ status: "delivery_failed", delivery: delivery({ outcome: "bounced" }) }))).toMatchObject({ text: "The client did not get the email." })
-    expect(stepOf("decide", p({ status: "in_review", submitted_at: at(5) }))).toMatchObject({ kind: "decide", own: false, text: "From Tunde Bakare", at: at(5) })
-    expect(stepOf("other", p({ status: "delivery_failed", delivery: delivery({ outcome: "bounced" }) }))).toMatchObject({ kind: "fix", own: false, action: "Open", href: "/proposals/p1/email" })
+    expect(stepOf("decide", p({ status: "in_review", submitted_at: at(5) }))).toMatchObject({ kind: "decide", text: "From Tunde Bakare", at: at(5) })
+    expect(stepOf("other", p({ status: "delivery_failed", delivery: delivery({ outcome: "bounced" }) }))).toMatchObject({ kind: "fix", href: "/proposals/p1/email" })
   })
   it("names the stage if there is more than one", () => {
     expect(stepOf("decide", p({ status: "in_review", stage: 2, stages: [{ name: "Review", from: null, people: null }, { name: "Management", from: 5, people: null }] })).text).toBe("From Tunde Bakare, stage 2 of 2, Management")
@@ -37,7 +37,7 @@ describe("what a person should do next, in words", () => {
   it("counts a send as stuck only after it has gone quiet", () => {
     const sending = (seconds: number) => openFailure(p({ status: "sending", delivery: delivery({ outcome: "unknown", last_attempt_at: new Date(now - seconds * 1000).toISOString() }) }), now)
     expect(sending(20)).toBeNull()
-    expect(sending(60)?.action).toBe("Finish sending")
+    expect(sending(60)?.text).toBe("The app stopped before it could save how the send ended.")
   })
   it("never makes someone both the owner and the approver", () => {
     expect(onProposal(both("tunde"), p({}))).toEqual({ mine: true, decides: false })

@@ -1,9 +1,10 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { after } from "next/server"
-import { BadgeCheckIcon, CircleCheckIcon, ClockIcon, FileSignatureIcon, MessageSquareWarningIcon, OctagonXIcon, PlusIcon, type LucideIcon } from "lucide-react"
-import { Card, GRID, STEP } from "@/components/dashboard/card"
+import { BadgeCheckIcon, CircleCheckIcon, FileSignatureIcon, MessageSquareWarningIcon, OctagonXIcon, PlusIcon } from "lucide-react"
+import { CARD, Card, GRID, STEP } from "@/components/dashboard/card"
 import { DayChart } from "@/components/dashboard/day-chart"
+import { Work } from "@/components/dashboard/work"
 import { SiteHeader } from "@/components/layout/site-header"
 import { STATUS_ICON } from "@/components/status-badge"
 import { Ago } from "@/components/time"
@@ -17,22 +18,17 @@ import { checkRecentEmails } from "@/lib/email/reports"
 import { full, inFull, mainCurrency, short, worthOf, type Sum } from "@/lib/money"
 import { can } from "@/lib/permissions"
 import { listPath, type Show } from "@/lib/proposal/filters"
-import { amountLine } from "@/lib/proposal/price"
-import { anyOf, stageOf } from "@/lib/proposal/status"
 import type { Status } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Dashboard" }
 
-/** The button says it in one word, and the line beside it says why. */
 const ICON = {
-  decide: { Icon: ClockIcon, tone: "text-warning", label: "Waiting", action: "Review" }, send: { Icon: BadgeCheckIcon, tone: "text-success", label: "Approved", action: "Send" },
-  change: { Icon: MessageSquareWarningIcon, tone: "text-warning", label: "Changes requested", action: "Edit" }, fix: { Icon: OctagonXIcon, tone: "text-destructive", label: "Failed", action: "Fix" },
+  decide: { Icon: null, tone: "", label: "", late: true }, waiting: { Icon: null, tone: "", label: "", late: true }, send: { Icon: BadgeCheckIcon, tone: "text-success", label: "Approved", late: false },
+  change: { Icon: MessageSquareWarningIcon, tone: "text-warning", label: "Changes requested", late: false }, fix: { Icon: OctagonXIcon, tone: "text-destructive", label: "Failed", late: false },
 }
-const SHOWN = 8
 const LONG = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })
 const TICK = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
-type Found = { total: number; oldest: string | null; steps: Step[] }
 
 export default async function DashboardPage() {
   const me = await pageUser()
@@ -41,14 +37,11 @@ export default async function DashboardPage() {
   after(watchDailyCheck)
   // Someone can do both jobs, so the page is put together from what they may do.
   const writes = can(me, "write_proposals")
-  // The database counts, and gives back the first eight of each kind.
+  // The database counts, and gives back the first five of each kind.
   const { total, status, steps, sent, failed, reviewed, worth, days, took, latest } = await getDashboard()
-  const found = (kind: Exclude<Kind, "waiting">): Found => ({ total: steps[kind]?.total ?? 0, oldest: steps[kind]?.oldest ?? null, steps: (steps[kind]?.rows ?? []).map((p) => stepOf(kind, p)) })
-  const decide = found("decide"), failures = found("other"), fix = found("fix"), change = found("change"), send = found("send")
+  const found = (kind: Kind): { total: number; steps: Step[] } => ({ total: steps[kind]?.total ?? 0, steps: (steps[kind]?.rows ?? []).map((p) => stepOf(kind, p)) })
+  const decide = found("decide"), waiting = found("waiting"), failures = found("other"), fix = found("fix"), change = found("change"), send = found("send")
   const mine = { total: fix.total + change.total + send.total, steps: [...fix.steps, ...change.steps, ...send.steps] }
-  const waiting = { total: steps.waiting?.total ?? 0, oldest: steps.waiting?.oldest ?? null, rows: (steps.waiting?.rows ?? []).map((p) => ({
-    id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, price: amountLine(p.price ?? ""), who: `${p.asked.length ? `With ${anyOf(p.asked)}` : "Nobody can decide it now"}${stageOf(p, ", stage ")}`,
-  })) }
 
   const header = (
     <SiteHeader title="Dashboard">{writes && <Button asChild size="sm"><Link href="/proposals/new"><PlusIcon />New proposal</Link></Button>}</SiteHeader>
@@ -94,31 +87,19 @@ export default async function DashboardPage() {
         <h2 className="sr-only">Proposals by step</h2>
         {pipeline.map((s) => <StageCard key={s.label} stage={s} />)}
 
-        <Card title="Needs you" count={needs.total}>
-          {needs.total ? <Steps found={needs} /> : <p className={cn("text-muted-foreground flex items-center justify-center gap-2 px-4 py-6 text-sm", !failures.total && !waiting.total && "flex-1")}><CircleCheckIcon className="text-success size-4" />Nothing needs you right now.</p>}
-          {failures.total > 0 && <><Group title={writes ? "Failures of others" : "Failures"} count={failures.total} /><Steps found={failures} /></>}
-          {waiting.total > 0 && (
-            <>
-              <Group title="With an approver" count={waiting.total} />
-              <ul className="divide-y">
-                {waiting.rows.map((w) => <Row key={w.id} Icon={ClockIcon} tone="text-muted-foreground" label="In review" company={w.company} text={w.who} price={w.price} time={<Waits at={w.at} />} href={`/proposals/${w.id}`} action="Open" />)}
-              </ul>
-            </>
-          )}
-        </Card>
+        <section className={CARD}>
+          <h2 className="sr-only">Your work</h2>
+          <Work groups={[
+            { title: "Needs you", count: needs.total, link: <More href="/proposals">All proposals</More>, rows: <Steps steps={needs.steps} end={needs.total ? "Nothing else needs you." : "Nothing needs you right now."} /> },
+            ...(waiting.total ? [{ title: "With an approver", count: waiting.total, link: <More href={listPath("in_review")}>All in review</More>, rows: <Steps steps={waiting.steps} end="Nothing else is waiting." /> }] : []),
+            ...(failures.total ? [{ title: "Failures", count: failures.total, tone: "text-destructive", link: <More href={listPath("failed")}>All failures</More>, rows: <Steps steps={failures.steps} end="Nothing else failed." /> }] : []),
+          ]} />
+        </section>
 
         <Card title="Latest" link={{ href: "/activity", text: "All activity" }}>
-          {/* As many entries as fit beside the other card, at least five, and never half a one: what does not fit goes to a second column, which is cut off. */}
-          <ul className="flex min-h-[20.25rem] flex-1 basis-0 flex-col flex-wrap overflow-hidden">
-            {latest.map((e, i) => (
-              <li key={e.id} className={cn("relative flex w-full gap-4 px-4 py-3 text-sm", i ? "h-[4.0625rem] border-t" : "h-16")}>
-                <div className="min-w-0 flex-1">
-                  <p className={cn("truncate", e.level === "error" && "text-destructive")} title={e.summary}>{e.level === "error" && <OctagonXIcon className="mr-1.5 inline size-4 align-[-3px]" aria-label="Failure" />}
-                    {e.proposal_id ? <Link href={`/proposals/${e.proposal_id}/activity`} className="after:absolute after:inset-0 hover:underline focus-visible:outline-2">{e.summary}</Link> : e.summary}</p>
-                  <p className="text-muted-foreground truncate">{[e.company, whoDid(e, me.id)].filter(Boolean).join(", ")}</p>
-                </div>
-                <span className="text-muted-foreground whitespace-nowrap"><Ago at={e.created_at} /></span>
-              </li>
+          <ul className={LIST}>
+            {latest.map((e) => (
+              <Row key={e.id} href={e.proposal_id ? `/proposals/${e.proposal_id}/activity` : null} title={e.summary} text={[e.company, whoDid(e, me.id)].filter(Boolean).join(", ")} failed={e.level === "error"} time={<Ago at={e.created_at} />} />
             ))}
           </ul>
         </Card>
@@ -163,36 +144,37 @@ function StageCard({ stage: { label, status, href, n, main, big, others, note } 
   )
 }
 
-/** A second list inside a card. Its rows have the same columns as those above it. */
-const Group = ({ title, count }: { title: string; count: number }) => <h3 className="bg-muted/40 text-muted-foreground flex items-baseline gap-2 border-y px-4 py-1.5 text-sm">{title}<span>{count.toLocaleString("en")}</span></h3>
-
 /** Amber once it is more than a day. */
 const isLate = (at: string) => Date.now() - Date.parse(at) > 86_400_000
 const Waits = ({ at }: { at: string }) => <span className={isLate(at) ? "text-warning" : undefined}><Ago at={at} bare /></span>
 const whoDid = (e: Dashboard["latest"][number], me: string) => (e.actor_id === me ? "you" : e.actor_id ? e.actor ?? "someone" : e.type.startsWith("email.") ? "email service" : "the app")
 
-/** One proposal: what it is about, the price and the time, and a button. The button is as wide in every row, so the amounts stand under each other. */
-function Row({ Icon, tone, label, company, text, price, time, href, action }: { Icon: LucideIcon; tone: string; label: string; company: string; text: string; price: string; time: React.ReactNode; href: string; action: string }) {
+/** Both lists have room for five rows of the same height, so their lines run on from one card to the other. */
+const LIST = "flex flex-1 flex-col text-sm xl:min-h-[20.25rem]"
+const More = ({ href, children }: { href: string; children: string }) => <Link href={href} className="hover:text-foreground underline underline-offset-4">{children}</Link>
+
+/** Two lines, and the whole row is the link. */
+function Row({ href, title, text, icon, failed, price, time }: { href: string | null; title: string; text: string; icon?: React.ReactNode; failed?: boolean; price?: string; time: React.ReactNode }) {
   return (
-    <li className="grid min-h-16 grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 text-sm sm:grid-cols-[1rem_minmax(0,1fr)_auto_4.5rem]">
-      <Icon className={cn("size-4", tone)} aria-label={label} />
-      <div className="min-w-0"><p className="truncate font-medium" title={company}>{company}</p><p className="text-muted-foreground line-clamp-2 [overflow-wrap:anywhere]" title={text}>{text}</p></div>
-      <div className="text-right"><p className={cn("whitespace-nowrap tabular-nums", !price && "text-muted-foreground")}>{price || "No price"}</p><p className="text-muted-foreground">{time}</p></div>
-      <Button asChild size="sm" variant="outline" className="max-sm:col-span-3 max-sm:mt-3 sm:px-0"><Link href={href}>{action}<span className="sr-only">: {company}</span></Link></Button>
+    <li className={cn("relative flex h-[4.0625rem] gap-4 border-b px-4 py-3 nth-5:h-16 nth-5:border-b-0", href && "hover:bg-muted/40")}>
+      <div className="min-w-0 flex-1">
+        <p className={cn("truncate", failed && "text-destructive")} title={title}>{failed && <OctagonXIcon className="mr-1.5 inline size-4 align-[-3px]" aria-label="Failure" />}
+          {href ? <Link href={href} className="font-medium after:absolute after:inset-0 focus-visible:outline-2">{title}</Link> : title}</p>
+        <p className="text-muted-foreground truncate" title={text}>{icon}{text}</p>
+      </div>
+      <div className="shrink-0 text-right whitespace-nowrap">{price !== undefined && <p className={cn("tabular-nums", !price && "text-muted-foreground")}>{price || "No price"}</p>}<p className="text-muted-foreground">{time}</p></div>
     </li>
   )
 }
 
-function Steps({ found: { total, steps } }: { found: Pick<Found, "total" | "steps"> }) {
-  return (
-    <>
-      <ul className="divide-y">
-        {steps.slice(0, SHOWN).map((s) => {
-          const { Icon, tone, label, action } = ICON[s.kind]
-          return <Row key={s.id} Icon={Icon} tone={tone} label={label} company={s.company} text={s.text} price={s.price} time={s.kind === "decide" ? <Waits at={s.at} /> : <Ago at={s.at} />} href={s.href} action={s.own ? action : s.kind === "decide" ? action : "Open"} />
-        })}
-      </ul>
-      {total > SHOWN && <Link href="/proposals" className="text-muted-foreground hover:text-foreground border-t px-4 py-3 text-sm underline underline-offset-4">See all {total.toLocaleString("en")}</Link>}
-    </>
-  )
-}
+/** A short list says that it is complete, so the space below it does not look like something is missing. */
+const Steps = ({ steps, end }: { steps: Step[]; end: string }) => (
+  <div className={LIST}>
+    <ul>{steps.slice(0, 5).map((s) => {
+      const { Icon, tone, label, late } = ICON[s.kind]
+      return <Row key={s.id} href={s.href} title={s.company} text={s.text} price={s.price} time={late ? <Waits at={s.at} /> : <Ago at={s.at} />}
+        icon={Icon && <Icon className={cn("mr-1.5 inline size-4 align-[-3px]", tone)} aria-label={label} />} />
+    })}</ul>
+    {steps.length < 5 && <p className="text-muted-foreground flex flex-1 items-center justify-center gap-2 px-4 py-5"><CircleCheckIcon className="text-success size-4" />{end}</p>}
+  </div>
+)

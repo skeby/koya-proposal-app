@@ -154,7 +154,7 @@ with sync_playwright() as pw:
     ASKED = lambda answer: "window.shown = []; window.asked = 0; window.Notification = class { constructor(title) { window.shown.push(title) } close() {} static permission = sessionStorage.answer || 'default'; static requestPermission() { window.asked++; sessionStorage.answer = window.Notification.permission = '%s'; return Promise.resolve('%s') } }" % (answer, answer)
     offer = lambda p: p.get_by_text("Get desktop notifications?")
     def asked(answer):
-        p = s.context.new_page(); p.add_init_script(ASKED(answer)); p.goto(B + "/dashboard"); p.evaluate("localStorage.removeItem('koya_browser_notices_later')"); bell(p).click(); expect(offer(p)).to_be_visible(); return p
+        p = wait_until_loaded(s.context.new_page()); p.add_init_script(ASKED(answer)); p.goto(B + "/dashboard"); p.evaluate("localStorage.removeItem('koya_browser_notices_later')"); bell(p).click(); expect(offer(p)).to_be_visible(); return p
     q = asked("granted"); q.wait_for_timeout(300); q.screenshot(path=S + "f29-offer.png"); quiet = q.evaluate("window.asked"); btn(q, "Turn on").click(); expect(offer(q)).to_have_count(0); once = q.evaluate("[window.asked, window.shown]"); q.reload(); bell(q).click(); q.wait_for_timeout(300)
     ok("opening the bell offers notifications, and only 'Turn on' makes the browser ask", quiet == 0 and once == [1, ["Desktop notifications are on"]] and offer(q).count() == 0, str((quiet, once))); q.close()
     q = asked("denied"); btn(q, "Turn on").click(); toast(q, "Your browser blocks notifications now"); ok("after 'Block' the app says where to undo it", offer(q).count() == 0 and q.evaluate("window.shown") == []); q.close()

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
  */
 export const GRID = "grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
 export const STEP = "flex min-w-0 flex-col gap-1.5 rounded-lg border p-4"
-const CARD = "col-span-2 flex min-w-0 flex-col rounded-lg border"
+export const CARD = "col-span-2 flex min-w-0 flex-col rounded-lg border"
 export const HEAD = "flex h-12 shrink-0 items-center justify-between gap-4 border-b px-4"
 
 /** One card, with its title in a bar of the same height as every other. */

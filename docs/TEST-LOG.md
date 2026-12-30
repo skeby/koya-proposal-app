@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 465 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 412 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 465 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 413 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -499,13 +499,14 @@ The dashboard said things twice, left out the price and had numbers that led now
 | The first version of the search took up to 3.6 s in 505,000 log entries and 0.9 s in 50,000 proposals | The words were worked out again for every row. Now once: 0.8 s and 0.14 s. A salesperson's own log takes 0.01 s |
 | The list of proposals was too wide for a phone once the search box stood beside the filters | The filters scroll on their own again |
 | The dashboard was 23 px too wide on a phone | A table for screen readers took up space. It no longer does |
+| A check of the bell failed once | It clicked before the page answered to clicks, which takes up to a quarter of a second. The list never closed by itself in 120 tries. All browser tests wait for the page now |
 | A check for a page that does not exist failed once in four runs | It counted the rows before the page had moved on. It waits now |
 
 The amounts, the days in Lagos (also just before and after midnight), a proposal that is sent twice and the time of each step are covered by tests, and so is that nobody finds or counts what they may not see. The first look at a filled preview showed "Ready to send" on an approved proposal without a PDF, and a chart that was half empty with two proposals a day. Both are fixed.
 
-The layout was then measured at twice its size. The columns of the upper row did not stand above the ones below, prices moved with the width of the button beside them, one card began 4 px lower than its neighbour, and the counts in the tabs of the proposals page sat higher than their labels. Every part is now a card on one grid, and a check compares the edges of all eight cards, also with the grey shapes shown while the page loads. The search waits half a second after the last key instead of a quarter.
+The layout was then measured at twice its size. The columns of the upper row did not stand above the ones below, prices moved with the width of the button beside them, one card began 4 px lower than its neighbour, and the counts in the tabs of the proposals page sat higher than their labels. Every part is now a card on one grid, and a check compares the edges of all eight cards, also with the grey shapes shown while the page loads. The card with the work held three lists under each other, with a button in every row. They are tabs now, the whole row is the link, and a check compares its lines with those of the card beside it. The search waits half a second after the last key instead of a quarter.
 
-After it: 465 code tests and 412 browser checks, all passing.
+After it: 465 code tests and 413 browser checks, all passing.
 
 ## Known limits
 
