@@ -12,10 +12,10 @@ Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
 2. **Check.** Claude Haiku 5.5 looks for gaps, disagreements between the form and the files, and hidden instructions.
 3. **Draft.** Claude Sonnet 5.6 writes the six sections. The app itself prints names, dates, the timeline and the price from the form.
 4. **Edit.** Each section can be edited, regenerated on its own, or restored from its history. If a name changes in the form, the text follows. If the scope, the price or anything else changes, the sections about it say so. Numbers, dates and common promises that are not in the inputs are flagged for a person to check. The check compares words and numbers, so it does not replace reading the text.
-5. **Approve.** Someone else reads the proposal beside the notes it was written from, then approves it or asks for changes. The first time a client is approved, the approver confirms their address and the client is saved. Nobody can approve their own proposal, and any edit removes the approval.
+5. **Approve.** The app asks one person who can approve. They read the proposal beside the notes it was written from, then approve it or ask for changes. An admin can add stages on the Approval flow page, for example a second approval from a certain price; each stage needs a different person. The first time a client is approved, the last approver confirms their address and the client is saved. Nobody can approve their own proposal, and any edit removes the approval.
 6. **Send.** The email goes only to saved clients. Every step and failure is in the activity log.
 
-People hear about what concerns them under the bell in the app, from the browser while a tab is open, and by email at the address they sign in with. Settings has a switch for the browser and one for email.
+People hear about what concerns them under the bell in the app, from the browser while a tab is open, and by email at the address they sign in with. My settings has a switch for the browser and one for email.
 
 If Claude, the approval, the PDF, the email or the logging fails, the page says which step failed and what to do next, the reason is in Activity, and the person at `ALERT_EMAIL` gets an email. With `ALERT_WEBHOOK_URL` set, the same alert goes to a Slack or Discord channel, which also works when the email service is the thing that failed. Repeated failures of the same step on one proposal send one alert in ten minutes, because alerts and client emails share Resend's daily limit. An admin can make each step fail once with **Failure drill** on the Activity page, to show this.
 
@@ -27,7 +27,7 @@ If Claude, the approval, the PDF, the email or the logging fails, the page says 
 4. Use a Resend key with full access. The app asks Resend whether each email was delivered, and a sending-only key cannot do that. It asks on the Email page after a send, and about recent emails when someone opens the dashboard or the list.
 5. Optional: for faster reports, add a Resend webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`. The webhook stays off until that is set.
 6. Optional: to have alerts in a channel, create an incoming webhook in Slack or Discord and put its address in `ALERT_WEBHOOK_URL`. Anyone who has that address can post there, so treat it like a password. Any other address gets the parts of the alert as JSON.
-7. For the daily check, put a random text of at least 16 characters in `CRON_SECRET`. Vercel calls `/api/daily` once a day (`vercel.json`, between 08:00 and 09:00 in Lagos) and sends that text with it. It reminds approvers of proposals that have waited for more than a day. It also reads the database every day, which keeps Supabase's free plan from pausing the project. Without the secret the check stays off. It runs on its own and no page mentions it. If it has not run for two days, whoever runs the app gets an alert email.
+7. For the daily check, put a random text of at least 16 characters in `CRON_SECRET`. Vercel calls `/api/daily` once a day (`vercel.json`, between 08:00 and 09:00 in Lagos) and sends that text with it. It reminds whoever was asked of proposals that have waited for more than a day, and asks one more person. It also reads the database every day, which keeps Supabase's free plan from pausing the project. Without the secret the check stays off. It runs on its own and no page mentions it. If it has not run for two days, whoever runs the app gets an alert email.
 
 ### Accounts
 
@@ -40,7 +40,7 @@ update public.profiles set role = 'approver', full_name = 'Ngozi Eze' where emai
 
 The roles are `salesperson`, `approver`, `sales_manager` and `admin`. The Team page, which only admins see, shows what each one can do. To change that, or to add a role, change the `permissions` in the `roles` table. You need at least one person who writes and another who approves.
 
-Notifications are emailed to the address a person signs in with, so give each account an address that its person reads. Each person can switch the emails off under Settings. The app sends at most 40 of these a day.
+Notifications are emailed to the address a person signs in with, so give each account an address that its person reads. Each person can switch the emails off under My settings. The app sends at most 40 of these a day.
 
 ### When someone leaves
 

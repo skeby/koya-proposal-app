@@ -13,7 +13,7 @@ import { watchDailyCheck } from "@/lib/daily"
 import { checkRecentEmails } from "@/lib/email/reports"
 import { DAY_LIMIT } from "@/lib/limits"
 import { can } from "@/lib/permissions"
-import { STATUS } from "@/lib/proposal/status"
+import { anyOf, stageOf, STATUS } from "@/lib/proposal/status"
 import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Dashboard" }
@@ -40,7 +40,7 @@ export default async function DashboardPage() {
   const own = (kind: Step["kind"]) => steps.filter((s) => s.own && s.kind === kind)
   const decide = steps.filter((s) => s.kind === "decide"), failures = steps.filter((s) => !s.own && s.kind === "fix")
   const oldestFirst = (a: { at: string }, b: { at: string }) => a.at.localeCompare(b.at)
-  const waiting = proposals.filter((p) => writes && p.owner_id === me.id && p.status === "in_review").map((p) => ({ id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at })).sort(oldestFirst)
+  const waiting = proposals.filter((p) => writes && p.owner_id === me.id && p.status === "in_review").map((p) => ({ id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, who: `${anyOf(p.asked.map((a) => names[a]?.full_name ?? "someone who left")) || "the approver"}${stageOf(p, ", stage ")}` })).sort(oldestFirst)
   const sent = sentLately(deliveries)
 
   const header = (
@@ -97,18 +97,18 @@ export default async function DashboardPage() {
             {writes && <Steps title={approves ? "Your own proposals" : "What to do next"} steps={mine} empty="Nothing needs you right now." />}
             {failures.length > 0 && <Steps title={writes ? "Other people's failures" : "Open failures"} steps={failures} />}
             {waiting.length > 0 && (
-              <section className="grid gap-3"><h2 className="font-semibold">With the approver</h2>
+              <section className="grid gap-3"><h2 className="font-semibold">Waiting for approval</h2>
                 <ul className="divide-y rounded-lg border">
                   {waiting.slice(0, SHOWN).map((w) => (
                     <li key={w.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-3 text-sm">
-                      <Link href={`/proposals/${w.id}`} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline">{w.company}</Link><span className="text-muted-foreground">Sent for approval <Ago at={w.at} /></span>
+                      <Link href={`/proposals/${w.id}`} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline">{w.company}</Link><span className="text-muted-foreground min-w-0 [overflow-wrap:anywhere]">With {w.who}. Sent <Ago at={w.at} /></span>
                     </li>
                   ))}
                 </ul>
               </section>
             )}
           </div>
-          <section className="grid gap-4"><h2 className="font-semibold">{proposals.length >= MOST_ROWS ? `The latest ${proposals.length} proposals` : proposals.length === 1 ? "1 proposal" : `All ${proposals.length} proposals`} by stage</h2>
+          <section className="grid gap-4"><h2 className="font-semibold">{proposals.length >= MOST_ROWS ? `The latest ${proposals.length} proposals` : proposals.length === 1 ? "1 proposal" : `All ${proposals.length} proposals`} by status</h2>
             <ul className="grid gap-3 text-sm">
               {stages.map((s) => (
                 <li key={s.status} className="grid grid-cols-[7.5rem_minmax(0,1fr)_1.5rem] items-center gap-3">

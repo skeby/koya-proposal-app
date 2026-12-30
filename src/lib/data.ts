@@ -1,12 +1,13 @@
 import "server-only"
 import { cache } from "react"
 import { notFound } from "next/navigation"
+import type { Plan, Stage } from "@/lib/approval"
 import { getMe, pageUser } from "@/lib/auth"
 import { sameCompany, type Known } from "@/lib/clients"
 import { clientEmails } from "@/lib/notes/copy"
 import { PAGE_SIZE } from "@/lib/pages"
 import { can } from "@/lib/permissions"
-import { adminClient } from "@/lib/supabase/admin"
+import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
 import { sectionText, type CurrentSections } from "@/lib/proposal/review"
 import { wording, type Notice } from "@/lib/notifications"
@@ -34,20 +35,26 @@ export const people = cache(async (): Promise<Record<string, Pick<Profile, "id" 
 export const ownerEmail = cache(async (owner: string): Promise<string> =>
   (must(await adminClient().from("profiles").select("email").eq("id", owner).maybeSingle()) as { email: string } | null)?.email ?? "")
 
-/**
- * The names of the people who can approve what this person writes: everyone whose role allows it, except the
- * person themselves. A salesperson cannot open the Team page, and has to know who to ask.
- */
-export const approversFor = cache(async (owner: string): Promise<string[]> => {
-  if (!(await getMe())) return []
+/** Everyone whose role allows approving, by name, for choosing who decides a stage. Ask only for someone who may set the flow. */
+export async function approvers(): Promise<Pick<Profile, "id" | "full_name">[]> {
   const db = adminClient()
   const [everyone, roles] = await Promise.all([
     db.from("profiles").select("id,full_name,role").order("full_name", { ascending: true }), db.from("roles").select("key,permissions"),
   ])
   const allowed = (must(roles) as Pick<Role, "key" | "permissions">[]).filter((r) => can(r, "approve_proposals")).map((r) => r.key)
-  return (must(everyone) as Pick<Profile, "id" | "full_name" | "role">[])
-    .filter((p) => p.id !== owner && p.role && allowed.includes(p.role)).map((p) => p.full_name)
-})
+  return (must(everyone) as Pick<Profile, "id" | "full_name" | "role">[]).filter((p) => p.role && allowed.includes(p.role)).map(({ id, full_name }) => ({ id, full_name }))
+}
+
+/** The stages an admin has set. Only the server can read them. */
+export const getApprovalFlow = cache(async (): Promise<{ version: number; stages: Stage[] }> =>
+  must(await adminClient().from("approval_flow").select("version,stages").single()) as { version: number; stages: Stage[] })
+
+/** The stages a draft would go through if it were sent now. Ask only about a proposal this person can see. */
+export const approvalPlan = (id: string) => rpc<Plan>("approval_plan", { p_id: id })
+
+/** Who can decide the stage a proposal is in, and who of them was asked. Null unless it is in review. */
+export const approvalState = cache(async (id: string): Promise<{ can: string[]; asked: string[] } | null> =>
+  (await getProposal(id)).status === "in_review" ? rpc<{ can: string[]; asked: string[] }>("approval_state", { p_id: id }) : null)
 
 /** Everyone, with their email and role. Without the permission, the database returns only your own account. */
 export async function getTeam(): Promise<Profile[]> {
@@ -64,7 +71,8 @@ export const getProposal = cache(async (id: string): Promise<Proposal> => {
   return row as Proposal
 })
 
-const ROW = "id,owner_id,status,company_name,client_name,client_email,revision,run_id,run_kind,run_started_at,last_error,submitted_at,returned_at,created_at,updated_at"
+const ROW = "id,owner_id,status,company_name,client_name,client_email,revision,run_id,run_kind,run_started_at,last_error,submitted_at,returned_at,round,stages,stage,created_at,updated_at"
+type Ask = { proposal_id: string; round: number; stage: number; user_id: string }
 /** The most rows Supabase returns at once. */
 export const MOST_ROWS = 1000
 
@@ -76,7 +84,10 @@ export const listProposals = cache(async (): Promise<ProposalRow[]> => {
   const db = await userClient()
   const read = () => db.from("proposals").select(ROW).order("updated_at", { ascending: false }).limit(MOST_ROWS)
   const [open, sent] = await Promise.all([read().neq("status", "sent"), read().eq("status", "sent")])
-  return ([...must(open), ...must(sent)] as ProposalRow[]).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  const rows = [...must(open), ...must(sent)] as Omit<ProposalRow, "asked">[], waiting = rows.filter((p) => p.status === "in_review")
+  const asks = waiting.length ? must(await db.from("approval_asks").select("proposal_id,round,stage,user_id").in("proposal_id", waiting.map((p) => p.id)).order("asked_at", { ascending: true })) as Ask[] : []
+  const now = new Map(waiting.map((p) => [p.id, asks.filter((a) => a.proposal_id === p.id && a.round === p.round && a.stage === p.stage).map((a) => a.user_id)]))
+  return rows.map((p) => ({ ...p, asked: now.get(p.id) ?? [] })).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 })
 
 /** The proposals this person can see, in short, to point out that a client has one already. */

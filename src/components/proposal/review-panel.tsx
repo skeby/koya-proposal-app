@@ -1,5 +1,6 @@
 import { CircleCheckIcon, TriangleAlertIcon } from "lucide-react"
 import Link from "next/link"
+import { StageList, type ShownStage } from "@/components/proposal/stage-list"
 import { Ago } from "@/components/time"
 import { FIELD_LABEL, isBlank, type FieldKey } from "@/lib/proposal/fields"
 import { currentCheck } from "@/lib/proposal/review"
@@ -20,7 +21,7 @@ function Note({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
 }
 
 /** What the approver needs beside the proposal to decide. Everything else is in the Inputs and Email tabs. */
-export function ReviewPanel({ proposal, materials, points, saved, others, same, asked }: {
+export function ReviewPanel({ proposal, materials, points, saved, others, same, asked, stages, asks, last, oldPrice, recurring }: {
   proposal: Proposal; materials: Material[]; points: string[]
   /** Whether this is a saved client, and which other addresses their company is saved with. */
   saved: boolean; others: string[]
@@ -28,18 +29,28 @@ export function ReviewPanel({ proposal, materials, points, saved, others, same, 
   same: { id: string; company: string; status: Status; owner: string }[]
   /** The changes asked for the last time it was sent back. */
   asked: { name: string; comment: string; at: string } | null
+  /** Where it is in the approval, if there is more than one stage, and whether this is the last one. */
+  stages: ShownStage[]; last: boolean
+  /** Who the app asked, if that is someone else than the person who looks. */
+  asks: string | null
+  /** The price when it was last decided on, if it was another one, and whether the price is for a month or a year. */
+  oldPrice: string | null; recurring: boolean
 }) {
   const check = currentCheck(proposal)
   return (
     <aside aria-label="For your decision" tabIndex={0} className="min-w-0 gap-5 text-sm max-lg:contents lg:sticky lg:grid lg:top-28 lg:max-h-[calc(100svh-8.75rem)] lg:overflow-y-auto lg:pr-2">
+      {stages.length > 0 && <Part title="Approval" early><StageList stages={stages} /></Part>}
       <Part title="Before you approve" early>
+        {asks && <Note><p>The app asked {asks} to decide this. You can decide it too.</p></Note>}
+        {oldPrice && <Note><p>The price changed since someone last decided on this. It was {oldPrice}.</p></Note>}
+        {recurring && <Note><p>This price is for one month or year, and the approval stages went by that amount.</p></Note>}
         {!check && <Note><p>The input check has not run on these inputs. Compare the proposal with the material yourself.</p></Note>}
         {points.length > 0
           ? <Note><p>The salesperson ticked these as checked. Look at them again yourself.</p><ul className="list-disc space-y-1 pl-4">{points.map((p, i) => <li key={i}>{p}</li>)}</ul></Note>
           : check && <Note ok><p>No points to check. Every figure in the text comes from the form or the notes.</p></Note>}
         {saved
           ? <Note ok><p>{proposal.client_email} belongs to a saved client.</p></Note>
-          : <Note><p>{others.length ? `${proposal.client_email} is new. ${proposal.company_name} is saved with ${others.join(", ")}.` : `${proposal.company_name} is a new client.`} Check that {others.length ? "this address" : proposal.client_email} is right. You confirm it when you approve.</p></Note>}
+          : <Note><p>{others.length ? `${proposal.client_email} is new. ${proposal.company_name} is saved with ${others.join(", ")}.` : `${proposal.company_name} is a new client.`} Check that {others.length ? "this address" : proposal.client_email} is right. {last ? "You confirm it when you approve." : "Whoever decides the last stage confirms it."}</p></Note>}
         {same.length > 0 && (
           <Note><p>There {same.length > 1 ? `are ${same.length} other proposals` : "is another proposal"} for this client. Check that the two do not contradict each other.</p>
             <ul className="list-disc space-y-1 pl-4">{same.slice(0, 5).map((p) => <li key={p.id}><Link href={`/proposals/${p.id}`} className="underline underline-offset-4">{p.company}</Link>, {STATUS[p.status].label.toLowerCase()}, by {p.owner}</li>)}</ul></Note>

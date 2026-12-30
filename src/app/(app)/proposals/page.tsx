@@ -10,7 +10,7 @@ import { checkRecentEmails } from "@/lib/email/reports"
 import { newestDeliveries, openFailure } from "@/lib/dashboard"
 import { getAllDeliveries, listProposals, people } from "@/lib/data"
 import { can } from "@/lib/permissions"
-import { waitingFor } from "@/lib/proposal/status"
+import { anyOf, waitingFor } from "@/lib/proposal/status"
 
 export const metadata: Metadata = { title: "Proposals" }
 
@@ -23,7 +23,7 @@ export default async function ProposalsPage() {
   const rows: Row[] = proposals.map((p) => ({
     id: p.id, company: p.company_name, client: p.client_name, status: p.status, owner: names[p.owner_id]?.full_name ?? "",
     updated: p.updated_at, submitted: p.submitted_at, waiting: waitingFor(p, me), failure: openFailure(p, newest.get(p.id))?.text ?? null,
-    returned: Boolean(p.returned_at),
+    returned: Boolean(p.returned_at), with: anyOf(p.asked.map((a) => names[a]?.full_name ?? "someone who left")),
   }))
   // Whatever needs this person comes first; for approvers, the longest wait on top.
   rows.sort((a, b) => Number(b.waiting) - Number(a.waiting) ||

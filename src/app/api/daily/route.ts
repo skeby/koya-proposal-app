@@ -17,9 +17,9 @@ function allowed(request: Request): boolean {
 export async function GET(request: Request) {
   if (!allowed(request)) return Response.json({ error: "Not allowed" }, { status: 401 })
   try {
-    const { waiting, reminded } = await rpc<{ waiting: { id: string; company: string }[]; reminded: boolean }>("daily_check", {})
+    const { waiting, reminded, tell } = await rpc<{ waiting: { id: string; company: string }[]; reminded: boolean; tell: string[] }>("daily_check", {})
     let emails = 0
-    if (reminded) for (const p of waiting) emails += await emailNotifications(p.id)
+    for (const id of tell) emails += await emailNotifications(id)
     return Response.json({ waiting: waiting.length, reminded, emails })
   } catch (error) {
     alertFailure({ id: null, company_name: "all proposals" }, null, "Daily check", "The daily check did not finish. Proposals that are waiting were not followed up today.", String(error))

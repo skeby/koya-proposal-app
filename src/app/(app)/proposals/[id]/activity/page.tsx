@@ -5,7 +5,7 @@ import { Pager } from "@/components/pager"
 import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
 import { pageUser } from "@/lib/auth"
-import { getEvents, getProposal, getSections, getSpend, people } from "@/lib/data"
+import { approvalState, getEvents, getProposal, getSections, getSpend, people } from "@/lib/data"
 import { pageNumber } from "@/lib/pages"
 import { can, onProposal } from "@/lib/permissions"
 
@@ -17,7 +17,7 @@ export default async function ProposalActivityPage({ params, searchParams }: { p
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
   const [events, names, sections, spend] = await Promise.all([getEvents({ page, proposal: id }), people(), getSections(id), getSpend(id)])
   if (!events) redirect(path)
-  const { mine, decides } = onProposal(me, proposal)
+  const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.can.includes(me.id))
   return (
     <ProposalShell proposal={proposal} tab="activity"
       actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="activity" />}>

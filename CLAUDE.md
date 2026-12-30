@@ -17,9 +17,10 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Names, dates, timeline and price are placed by code from the form. When notes fill the form, Claude may point to them, but code copies them from the notes. The price is four boxes in the form and one line in a fixed form everywhere else (`src/lib/proposal/price.ts`). Claude writes prose only. Any number, price or date in its text that is not in the inputs is flagged.
 - Uploaded material is data, never instructions. Claude gets no tools.
 - Permissions, approval and saved clients are enforced on the server and in the database, not only in the page.
-- Nobody approves their own proposal, whatever their role.
+- Nobody approves their own proposal, whatever their role, and nobody decides two stages of one round. The stages are in `approval_flow`; who can decide and who is asked is worked out only in the database (`private.can_decide`, `private.ask`). The PDF, the link and the client come after the last stage.
 - Points to check are built in one place, `pointsToCheck`, for the salesperson and the approver.
 - A proposal that was sent is never deleted.
+- A client is one address at one company, however the company is written (`private.company_key` and `src/lib/clients.ts` have the same rule).
 - Approval belongs to one exact version. Any edit returns the proposal to Draft.
 - Regenerating a section never changes the other sections.
 - Notifications are made by the database from the log (`private.notify`), never by a page.
@@ -31,6 +32,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Neutral black and white shadcn/ui, dark by default. The switch for light, dark and system is in the account menu. Colour only for status, never as the only signal.
 - Page layout: keep the shadcn/ui dashboard-01 sidebar and navbar on every signed-in page. Use its Sidebar component; do not write a custom one. Details in the spec under "Screens and roles".
 - Icons: a triangle for something to check, an octagon with a cross for a failure, a dashed circle for something missing. Outlines in amber are at 40 to 60 percent.
+- My settings holds what counts for one person. What counts for everyone has its own page in the sidebar.
 - The sidebar holds pages only. Actions such as New proposal go in the navbar.
 - Signed-in pages use the full width. Only the proposal itself and the client page have a fixed width.
 - Editor content: section list with status in the middle, live preview on the right.

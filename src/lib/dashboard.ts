@@ -1,5 +1,5 @@
 import { can, onProposal } from "@/lib/permissions"
-import { runProblem, STATUS } from "@/lib/proposal/status"
+import { runProblem, stageOf, STATUS } from "@/lib/proposal/status"
 import type { Delivery, Me, ProposalRow, Status } from "@/lib/types"
 
 /** One thing a person can act on, with the page that solves it. */
@@ -25,7 +25,7 @@ export function stepFor(p: ProposalRow, me: Me, d: Delivery | undefined, about: 
   const base = { id: p.id, company: p.company_name, own: mine }
   const failure = openFailure(p, d, now)
   if (!mine) {
-    if (decides && p.status === "in_review") return { ...base, kind: "decide", text: `From ${about.owner ?? "a salesperson"}.`, at: p.submitted_at ?? p.updated_at, action: "Review", href: `/proposals/${p.id}` }
+    if (decides && p.status === "in_review" && p.asked.includes(me.id)) return { ...base, kind: "decide", text: `From ${about.owner ?? "a salesperson"}.${stageOf(p, " Stage ", ".")}`, at: p.submitted_at ?? p.updated_at, action: "Review", href: `/proposals/${p.id}` }
     // Someone else has to fix it, but whoever oversees the work should know.
     return failure && can(me, "see_all_proposals") ? { ...base, kind: "fix", text: failure.text, at: p.updated_at, action: "Open", href: `/proposals/${p.id}${failure.page}` } : null
   }

@@ -41,7 +41,7 @@ with sync_playwright() as pw:
 
     # the brief: "If ... approval ... fails, the system should make the failure clear enough to debug"
     i = new(company_name="Approval Ltd"); generate()
-    sql("alter function submit_proposal(uuid, uuid, integer, integer) rename to submit_proposal_off"); submit(); expect(s.get_by_text("could not be sent for approval").first).to_be_visible(); sql("alter function submit_proposal_off(uuid, uuid, integer, integer) rename to submit_proposal")
+    sql("alter function submit_proposal(uuid, uuid, integer, integer, integer) rename to submit_proposal_off"); submit(); expect(s.get_by_text("could not be sent for approval").first).to_be_visible(); sql("alter function submit_proposal_off(uuid, uuid, integer, integer, integer) rename to submit_proposal")
     ok("a database error while sending for approval is explained and logged with its reason", status(i) == "draft" and "approval.error" in log(i) and "submit_proposal" in log(i), log(i))
     s.goto(f"{B}/proposals/{i}"); submit(); toast(s, "Sent for approval"); ok("sending for approval again works", status(i) == "in_review")
     drill("approval"); m.screenshot(path=S + "80-drill-approval.png")
@@ -107,7 +107,7 @@ with sync_playwright() as pw:
     s.goto(f"{B}/proposals/{i}"); ok("its page is gone", s.get_by_text("Nothing to show here").count() == 1)
     s.goto(B + "/activity"); s.wait_for_timeout(300); s.screenshot(path=S + "92-delete-log.png"); ok("Activity keeps its history, with the name", s.get_by_text("Deleted the proposal for Mistake Ltd. It was a draft and had never been sent").count() == 1 and s.get_by_text("Mistake Ltd (deleted)").count() >= 3)
     i = new(company_name="Waiting Ltd"); generate(); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); expect(btn(a, "Approve")).to_be_visible(); ok("an approver cannot delete it", trash(a).count() == 0)
-    m.goto(f"{B}/proposals/{i}"); expect(btn(m, "Approve")).to_be_visible(); trash(m).click(); m.wait_for_timeout(300); m.screenshot(path=S + "93-delete-other.png"); whose = dialog(m).get_by_text("This is Tunde Bakare's proposal").count(); dialog(m).get_by_role("button", name="Delete").click(); toast(m, "Deleted the proposal for Waiting Ltd")
+    m.goto(f"{B}/proposals/{i}"); expect(trash(m)).to_be_visible(); trash(m).click(); m.wait_for_timeout(300); m.screenshot(path=S + "93-delete-other.png"); whose = dialog(m).get_by_text("This is Tunde Bakare's proposal").count(); dialog(m).get_by_role("button", name="Delete").click(); toast(m, "Deleted the proposal for Waiting Ltd")
     btn(a, "Approve").click(); dialog(a).get_by_role("checkbox").click(); dialog(a).get_by_role("button", name="Approve").click(); toast(a, "does not exist any more. It may have been deleted"); expect(a.get_by_text("Nothing to show here")).to_be_visible(); ok("an admin can delete someone else's, and the approver who had it open is told", whose == 1 and status(i) == "")
     s.goto(B + "/activity"); ok("the salesperson sees who deleted it", s.locator("li").filter(has_text="Deleted the proposal for Waiting Ltd").get_by_text("Kemi Ojo").count() >= 1)
     sent = sql("select id from proposals where status='sent' limit 1"); s.goto(f"{B}/proposals/{sent}"); s.wait_for_timeout(300); ok("a proposal that was sent has no delete button", trash(s).count() == 0)

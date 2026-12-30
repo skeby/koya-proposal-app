@@ -5,7 +5,7 @@ import { oldNamesIn } from "./names"
 import { tidyPrice } from "./price"
 import { odd } from "./terms"
 import { cannotPrint } from "@/lib/pdf/letters"
-import type { Intake, Material, OldName, Proposal, Sections, SectionVersion } from "@/lib/types"
+import type { Approval, Intake, Material, OldName, Proposal, Sections, SectionVersion } from "@/lib/types"
 
 export type SectionCheck = {
   key: SectionKey
@@ -81,6 +81,9 @@ export function changesInWords(checks: Pick<SectionCheck, "key" | "changed">[]):
   for (const c of checks) for (const what of c.changed) groups.set(what, [...(groups.get(what) ?? []), c.key])
   return [...groups].map(([what, sections]) => ({ what, sections }))
 }
+/** Everyone who approved the version that this approval belongs to, in the order of the stages. */
+export const approvedIn = (approvals: Approval[], last: Approval): Approval[] =>
+  last.round === null ? [last] : approvals.filter((a) => a.round === last.round && a.decision === "approved").sort((a, b) => (a.stage ?? 0) - (b.stage ?? 0))
 export const inWords = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`)
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const changeLine = ({ what, sections }: { what: string; sections: SectionKey[] }) =>

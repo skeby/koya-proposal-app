@@ -9,7 +9,7 @@ import { regenerateSection, restoreSection, saveSection } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
 import { CheckButton, GenerateButton } from "@/components/proposal/actions"
 import { Paper, TextBlocks } from "@/components/proposal/paper"
-import { SubmitDialog } from "@/components/proposal/submit-dialog"
+import { SubmitDialog, type ShownPlan } from "@/components/proposal/submit-dialog"
 import { Ago } from "@/components/time"
 import { getKept, keep, sectionsKey } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
@@ -39,7 +39,7 @@ type Props = {
   /** Only of the people who wrote a version that is shown here. */
   names: Record<string, string>; me: string; feedback: { name: string; comment: string; at: string } | null
   /** Who can approve it. */
-  approvers: string[]
+  plan: ShownPlan
   /** Other addresses this company is saved with, if the one in the form is new. */
   others: string[]
 }
@@ -49,7 +49,7 @@ type Edit = { text: string; base: number }
 
 const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored", rename: "Name updated" }
 
-export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback, approvers, others }: Props) {
+export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback, plan, others }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)
   const memory = sectionsKey(proposal.id)
   const [edits, setEdits] = useState<Partial<Record<SectionKey, Edit>>>(() => getKept(memory) ?? {})
@@ -94,7 +94,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
   useEffect(() => { setNavbar(document.getElementById("page-action")); void loadSectionText().catch(() => {}) }, [])
   const current = currentCheck(proposal)
   // A new key when the text or the check changes: "I checked these points" must not carry over to other points.
-  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} approvers={approvers} others={others} />
+  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} plan={plan} others={others} />
 
   return (
     <Tabs value={view} onValueChange={setView}>

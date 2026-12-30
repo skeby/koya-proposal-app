@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 385 database, text, notes, price, alert, dashboard, PDF and file tests, 314 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 423 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 366 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -424,6 +424,26 @@ Added on 30 December. The price was one free text field, so a range, a price per
 
 This round added 124 code tests, most of them one line of a table of prices in `test/price.test.ts`, and 11 browser checks. The prices of the 16 proposals on the live app were also run through the new rules: all are read correctly, and none is refused or marked.
 
+### The approval flow, and one client once
+
+Added on 30 December. Until then every proposal had one approval, and everyone who could approve got an email.
+
+| What came up | What changed |
+| --- | --- |
+| A large proposal should not leave on one person's word, and each company draws that line elsewhere | An admin sets the stages, from which price each one applies, and who decides it |
+| "Everyone is told, the first one decides" does not work with twenty approvers | The app asks one person, and one more each working day without an answer |
+| If the only person for stage 2 also approved stage 1, nobody would be left (thought of while planning) | Whoever a later stage cannot do without is kept for it. Sixty random flows are played to the end in a test, with random people stepping in, and each one has to finish |
+| The first plan made the PDF after each approval. That would have replaced the PDF a client already has (found by the review of the plan) | Only the last approval gives a PDF, a link and a saved client |
+| Withdrawing and sending again keeps the version number, so an old page could have approved the new round | Each time it is sent has its own number, and the page sends it along |
+| Looking up who can decide took 150 ms instead of 1 (a new test ran out of time) | Postgres expected 1,000 people from each function and compiled the query first. The functions now say to expect 5 |
+| The new test for two approvals at the same moment failed | The app was right. The test named version 1, and the proposal was at 2 |
+| When the stages changed while the send box was open, the box closed just as it said why (found by the browser test) | It stays open, with the new stages in it |
+| 5 older database tests and some checks in three browser suites failed | They expected everyone to be asked, or an admin who can decide on everything. They now expect one person, and only the people in the stage |
+| "Palmgrove Dental" and "Palmgrove Dental Ltd" with one address were two clients | One client. The database and the pages have the same rule, and a test compares them |
+| "Copied from" said the same line twice when the AI quoted two parts of it (seen on the live app) | Each line is shown once |
+
+After it: 423 code tests and 366 browser checks, all passing. 38 of the code tests and 52 of the browser checks are new.
+
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.
@@ -431,6 +451,7 @@ This round added 124 code tests, most of them one line of a table of prices in `
 - Someone who has a shared password could change it through Supabase's own address. Accounts should belong to one person.
 - Notifications in the browser need an open tab. With every tab closed, only the email arrives.
 - An open page notices someone else's change within 20 seconds, not at once. Decisions and sends are checked on the server, so an old page can show an old state but not act on it.
+- A deal can be split into two proposals to stay below the price of a stage. The approver sees the client's other proposals.
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
 - Scans are refused. Reading them would need a separate text recognition step.
 - Some combined Yoruba tone marks, such as ọ̀, sit slightly off in the PDF, and Arabic vowel signs are left out of it. Hebrew, Korean, Hindi, Amharic and other scripts do not print there. The app says so before approval, and the web page shows them.

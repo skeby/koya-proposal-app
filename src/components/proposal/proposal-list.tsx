@@ -17,6 +17,8 @@ import type { Status } from "@/lib/types"
 export type Row = {
   id: string; company: string; client: string; status: Status; owner: string
   updated: string; submitted: string | null; waiting: boolean; failure: string | null; returned: boolean
+  /** Who was asked to decide, if it is in review. */
+  with: string
 }
 
 const FILTERS: { key: string; label: string; match: (r: Row) => boolean }[] = [
@@ -32,7 +34,7 @@ function Note({ row }: { row: Row }) {
   if (row.failure) return <span className="text-destructive">{row.failure}</span>
   if (row.returned) return <span className="text-warning">Changes requested</span>
   if (row.status === "sending") return <span className="text-warning">Being sent now</span>
-  if (row.status === "in_review" && row.submitted) return <span>Waiting since <Ago at={row.submitted} /></span>
+  if (row.status === "in_review" && row.submitted) return <span>{row.with ? `With ${row.with}, sent` : "Waiting since"} <Ago at={row.submitted} /></span>
   if (row.status === "approved") return <span>Ready to send</span>
   return null
 }

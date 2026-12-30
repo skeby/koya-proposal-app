@@ -7,8 +7,9 @@ export type Notice = { id: number; title: string; body: string; href: string; at
 export function wording(n: { kind: NotificationKind; company: string; actor: string | null; note: string | null; proposal_id: string }): Pick<Notice, "title" | "body" | "href"> {
   const who = n.actor ?? "Someone", page = `/proposals/${n.proposal_id}`
   switch (n.kind) {
-    case "submitted": return { title: `${n.company} is waiting for your decision`, body: `${who} sent this proposal for approval.`, href: page }
-    case "reminder": return { title: `${n.company} is still waiting for your decision`, body: "It was sent for approval more than a day ago.", href: page }
+    case "submitted": return { title: `${n.company} is waiting for your decision`, body: `${who} sent this proposal for approval.${n.note ? ` You decide stage ${n.note}.` : ""}`, href: page }
+    case "reminder": return { title: `${n.company} is still waiting for your decision`, body: `It has waited for you for more than a day.${n.note ? ` You decide stage ${n.note}.` : ""}`, href: page }
+    case "stuck": return { title: `Nobody can decide on ${n.company} now`, body: "Everyone who could has left or may no longer approve. Withdraw it and send it again, or ask whoever runs the app.", href: page }
     case "approved": return { title: `${n.company} was approved`, body: `${who} approved it. You can send it to the client now.`, href: `${page}/email` }
     case "changes_requested": return { title: `Changes needed for ${n.company}`, body: n.note ? `${who}: “${n.note}”` : `${who} asked for changes.`, href: page }
     case "not_delivered": return { title: `${n.company} did not get the email`, body: "Check the client's address, then send it again.", href: `${page}/email` }

@@ -6,7 +6,7 @@ import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { pageUser } from "@/lib/auth"
-import { colleagueHasOne, getClients, getMaterials, getProposal, getSections, knownProposals } from "@/lib/data"
+import { approvalState, colleagueHasOne, getClients, getMaterials, getProposal, getSections, knownProposals } from "@/lib/data"
 import { onProposal } from "@/lib/permissions"
 import { runIsLive, runProblem } from "@/lib/proposal/status"
 import { today } from "@/lib/today"
@@ -17,7 +17,7 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
   const [materials, clients, sections, known, shared] = await Promise.all([getMaterials(id), getClients(), getSections(id), knownProposals(id), colleagueHasOne(proposal)])
-  const { mine, decides } = onProposal(me, proposal)
+  const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.can.includes(me.id))
   const problem = runProblem(proposal)
   const readOnly = !mine || proposal.status !== "draft" || runIsLive(proposal)
   return (

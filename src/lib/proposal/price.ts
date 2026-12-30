@@ -15,7 +15,7 @@ export type Currency = (typeof CURRENCIES)[number]["code"]
 export type Price = { currency: Currency; amount: string; upTo: string; terms: string }
 export type PricePart = "amount" | "upTo" | "terms"
 export const NO_PRICE: Price = { currency: "NGN", amount: "", upTo: "", terms: "" }
-const LARGEST = 100_000_000_000
+export const MAX_AMOUNT = 100_000_000_000
 export const MAX_TERMS = 500
 
 const infoOf = (code: Currency) => CURRENCIES.find((c) => c.code === code)!
@@ -124,6 +124,9 @@ export function tidyPrice(text: string): string {
 /** The form's fields for any saved value. One that cannot be read goes to the terms, so nobody loses it. */
 export const priceFields = (text: string): Price => splitPrice(text) ?? readPrice(text) ?? { ...NO_PRICE, terms: text }
 
+/** An amount from a box as a number, or null if there is none. */
+export const amountOf = (box: string) => (Number.isNaN(digits(box)) ? null : digits(box))
+
 /** The highest amount of the price as a number, or null without one. */
 export const topOf = (p: Price) => (p.amount ? Math.max(digits(p.amount), p.upTo ? digits(p.upTo) : 0) : null)
 
@@ -132,9 +135,9 @@ export function priceProblem(p: Price): { at: PricePart; why: string } | null {
   const low = digits(p.amount), high = digits(p.upTo)
   if (!p.amount) return p.upTo ? { at: "amount", why: "Enter the lower amount too." } : p.terms.trim() ? { at: "amount", why: "Enter the amount, or clear the payment terms." } : null
   if (Number.isNaN(low)) return { at: "amount", why: "Enter the amount in numbers, such as 1,600,000." }
-  if (low > LARGEST) return { at: "amount", why: "This amount is too large. Check the zeros." }
+  if (low > MAX_AMOUNT) return { at: "amount", why: "This amount is too large. Check the zeros." }
   if (p.upTo && !(high > low)) return { at: "upTo", why: "“Up to” has to be higher than the price. Leave it empty for a fixed price." }
-  if (high > LARGEST) return { at: "upTo", why: "This amount is too large. Check the zeros." }
+  if (high > MAX_AMOUNT) return { at: "upTo", why: "This amount is too large. Check the zeros." }
   if (p.terms.length > MAX_TERMS) return { at: "terms", why: `The payment terms can be up to ${MAX_TERMS} characters.` }
   if (p.terms.trim() && !/[\p{L}\p{N}]/u.test(p.terms)) return { at: "terms", why: "Write the payment terms in words, or leave them empty." }
   return null

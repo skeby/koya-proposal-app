@@ -87,7 +87,7 @@ export function buildFill(r: Reading, sources: Source[], ctx: { today: string; s
   const time = quoted(r.timeline), price = quoted(r.price)
   const taken = [...time, ...price].flatMap((q) => q?.text ?? [])
   const from = (found: (Found | null)[]) => ({
-    line: found.flatMap((q) => q?.line ?? []).filter((l, i, all) => all.indexOf(l) === i).join(" … "),
+    line: found.flatMap((q) => q ?? []).filter((q, i, all) => all.findIndex((o) => o.at === q.at) === i).map((q) => q.line).join(" … "),
     cut: found.some((q) => q && leavesOut(q, taken)),
   })
   if (!time.length) leave("proposed_timeline", NOT_THERE)

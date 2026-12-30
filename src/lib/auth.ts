@@ -35,7 +35,7 @@ export async function pageUser(): Promise<Me> {
 const REFUSED: Record<Permission, string> = {
   write_proposals: "Your role cannot write or send proposals.", see_all_proposals: "Your role cannot see other people's proposals.",
   approve_proposals: "Your role cannot approve proposals.", manage_clients: "Your role cannot add or remove clients.", run_drills: "Your role cannot run failure drills.",
-  delete_proposals: "Your role cannot delete other people's proposals.", see_team: "Your role cannot see the team.",
+  delete_proposals: "Your role cannot delete other people's proposals.", see_team: "Your role cannot see the team.", set_approval_flow: "Your role cannot change the approval flow.",
 }
 
 /** For actions: refuses instead of redirecting. The database checks the permission again. */

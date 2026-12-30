@@ -1,4 +1,5 @@
 import type { Permission } from "@/lib/permissions"
+import type { Stage } from "@/lib/approval"
 import type { FieldKey, SectionKey } from "@/lib/proposal/fields"
 
 export type Status = "draft" | "in_review" | "approved" | "sending" | "sent" | "delivery_failed"
@@ -10,7 +11,7 @@ export type Content = { intake: Intake; sections: Sections }
 /** A named set of permissions. The app never checks the name, only what the role allows. */
 export type Role = { key: string; name: string; position: number; permissions: Permission[] }
 export type Profile = { id: string; email: string; full_name: string; role: string | null }
-export type NotificationKind = "submitted" | "approved" | "changes_requested" | "not_delivered" | "pdf_failed" | "reminder"
+export type NotificationKind = "submitted" | "approved" | "changes_requested" | "not_delivered" | "pdf_failed" | "reminder" | "stuck"
 /** Someone else did something that this person should know. */
 export type Notification = { id: number; proposal_id: string; kind: NotificationKind; actor_id: string | null; note: string | null; created_at: string; read_at: string | null }
 /** The person who is signed in, with what their role allows. */
@@ -50,12 +51,19 @@ export type Proposal = {
   last_error: RunError | null
   submitted_at: string | null
   returned_at: string | null
+  /** How often it was sent for approval, the stages it was sent with, and the one it is in, counted from 1. */
+  round: number
+  stages: Stage[] | null
+  stage: number | null
   created_at: string
   updated_at: string
 }
 
 /** A proposal in a list, without the long texts. The sidebar reads this on every page. */
-export type ProposalRow = Omit<Proposal, "intake" | "input_check" | "inputs_hash">
+export type ProposalRow = Omit<Proposal, "intake" | "input_check" | "inputs_hash"> & {
+  /** Who was asked to decide the stage it is in. Empty unless it is in review. */
+  asked: string[]
+}
 
 export type Material = {
   id: string
@@ -87,6 +95,10 @@ export type Approval = {
   revision: number
   decision: "approved" | "changes_requested"
   comment: string | null
+  /** Null for decisions from before there were stages. */
+  round: number | null
+  stage: number | null
+  stage_name: string | null
   content: Content
   decided_by: string
   decided_at: string

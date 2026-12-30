@@ -1,6 +1,6 @@
 "use client"
 
-import { ActivityIcon, ChevronsUpDownIcon, ContactRoundIcon, FileCheckIcon, FileSignatureIcon, LogOutIcon, PanelsTopLeftIcon, SettingsIcon, UsersIcon } from "lucide-react"
+import { ActivityIcon, ChevronsUpDownIcon, ContactRoundIcon, FileCheckIcon, FileSignatureIcon, LogOutIcon, PanelsTopLeftIcon, SettingsIcon, UsersIcon, WorkflowIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
@@ -29,6 +29,7 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
     { title: "Proposals", href: "/proposals", icon: FileSignatureIcon, active: path.startsWith("/proposals"), badge: waiting },
     { title: "Clients", href: "/clients", icon: ContactRoundIcon, active: path === "/clients" },
     ...(can(me, "see_team") ? [{ title: "Team", href: "/team", icon: UsersIcon, active: path === "/team" }] : []),
+    ...(can(me, "set_approval_flow") ? [{ title: "Approval flow", href: "/approval-flow", icon: WorkflowIcon, active: path === "/approval-flow" }] : []),
     { title: "Activity", href: "/activity", icon: ActivityIcon, active: path === "/activity" },
   ] as { title: string; href: string; icon: typeof ActivityIcon; active: boolean; badge?: number }[]
 
@@ -85,7 +86,7 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
                 <DropdownMenuSeparator />
                 <ThemeSwitch />
                 <DropdownMenuSeparator />
-                <DropdownMenuItem asChild><Link href="/settings"><SettingsIcon />Settings</Link></DropdownMenuItem>
+                <DropdownMenuItem asChild><Link href="/settings"><SettingsIcon />My settings</Link></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => { forgetAll(); (document.getElementById("sign-out") as HTMLFormElement).submit() }}><LogOutIcon />Sign out</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

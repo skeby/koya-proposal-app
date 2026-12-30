@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { z } from "zod"
+import { MAX_STAGES, type Stage } from "@/lib/approval"
 import { AIError, drillError } from "@/lib/ai/client"
 import { readNotes } from "@/lib/ai/notes"
 import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
@@ -330,7 +331,8 @@ export async function restoreSection(id: string, section: string, base: number, 
 
 // ---------- approval ----------
 
-export async function submitForApproval(id: string, revision: number, checked: number): Promise<Result> {
+/** `flow` is the version of the approval stages that the salesperson was shown. */
+export async function submitForApproval(id: string, revision: number, checked: number, flow: number): Promise<Result> {
   return attempt(async () => {
     const me = await actionUser("write_proposals")
     const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
@@ -342,7 +344,7 @@ export async function submitForApproval(id: string, revision: number, checked: n
     const toCheck = pointsToCheck(proposal, sections, checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names), await addressesInNotes(proposal, materials)).length
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
     await guarded(proposal, me.id, "Approval", "The proposal could not be sent for approval. Nothing was changed. Try again.", () =>
-      rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck }))
+      rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck, p_flow: z.number().int().parse(flow) }))
     notifyLater(id)
     refresh()
   })
@@ -356,22 +358,40 @@ export async function withdrawProposal(id: string): Promise<Result> {
   })
 }
 
-export async function decideProposal(id: string, revision: number, decision: "approved" | "changes_requested", comment: string, saveClient = false): Promise<Result<string | null>> {
+/** What the page showed when the person decided, so a decision on something older is refused. */
+const seenSchema = z.object({ revision: z.number().int(), round: z.number().int(), stage: z.number().int() })
+
+/** Decides one stage. `done` is true after the last one. `problem` says why the PDF could not be made then. */
+export async function decideProposal(id: string, seen: z.infer<typeof seenSchema>, decision: "approved" | "changes_requested", comment: string, saveClient = false): Promise<Result<{ done: boolean; problem: string | null }>> {
   return attempt(async () => {
     const me = await actionUser("approve_proposals")
     const kind = z.enum(["approved", "changes_requested"]).parse(decision)
     if (kind === "changes_requested" && !/\p{L}/u.test(comment)) throw new AppError("Say what needs to change, in a few words.")
-    await guarded(await getProposal(id), me.id, "Approval", "Your decision could not be saved. The page shows where the proposal stands now. If it is still in review, try again.", async () => {
+    const { revision, round, stage } = seenSchema.parse(seen)
+    const delivery = await guarded(await getProposal(id), me.id, "Approval", "Your decision could not be saved. The page shows where the proposal stands now. If it is still in review, try again.", async () => {
       if (await rpc<boolean>("take_drill", { p_step: "approval" })) throw new Error("failure drill")
-      await rpc("decide_proposal", {
-        p_actor: me.id, p_id: id, p_revision: revision, p_decision: kind, p_comment: cleanText(comment).slice(0, 2000), p_save_client: saveClient === true,
+      return rpc<string | null>("decide_proposal", {
+        p_actor: me.id, p_id: id, p_revision: revision, p_decision: kind, p_comment: cleanText(comment).slice(0, 2000), p_save_client: saveClient === true, p_round: round, p_stage: stage,
       })
     })
     notifyLater(id)
-    let problem: string | null = null
-    if (kind === "approved") problem = await makePdf(id, me.id)
+    // Only the last stage gives a delivery. Making the PDF earlier would replace the one a client already has.
+    const problem = delivery ? await makePdf(id, me.id) : null
     refresh()
-    return problem
+    return { done: delivery !== null, problem }
+  })
+}
+
+const flowSchema = z.array(z.object({ name: z.string().max(200), from: z.number().nullable(), people: z.array(z.string().uuid()).max(200).nullable() })).min(1, "The flow needs at least one stage.").max(MAX_STAGES, `The flow can have up to ${MAX_STAGES} stages.`)
+
+/** Saves the stages for every proposal that is sent from now on. The database checks names, amounts and people, and that it can work. */
+export async function saveApprovalFlow(stages: Stage[], version: number): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("set_approval_flow")
+    const parsed = flowSchema.safeParse(stages)
+    if (!parsed.success) throw new AppError(parsed.error.issues[0].message)
+    await rpc("set_approval_flow", { p_actor: me.id, p_version: z.number().int().parse(version), p_stages: parsed.data.map((s) => ({ ...s, name: cleanText(s.name).replace(/\s+/g, " ") })) })
+    refresh()
   })
 }
 

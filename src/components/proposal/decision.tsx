@@ -11,8 +11,9 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import type { Proposal } from "@/lib/types"
 
-/** `others`: addresses already saved for the same company, which make a new one worth a second look. */
-export function Decision({ proposal, warnings, isNew, others }: { proposal: Proposal; warnings: number; isNew: boolean; others: string[] }) {
+/** `others`: addresses already saved for the same company, which make a new one worth a second look. `next`: the stage after this one, if there is one. */
+export function Decision({ proposal, warnings, isNew, others, next }: { proposal: Proposal; warnings: number; isNew: boolean; others: string[]; next: string | null }) {
+  const seen = { revision: proposal.revision, round: proposal.round, stage: proposal.stage ?? 1 }
   const { busy, error, run } = useAction()
   const [comment, setComment] = useState("")
   const [confirmed, setConfirmed] = useState(false)
@@ -33,14 +34,14 @@ export function Decision({ proposal, warnings, isNew, others }: { proposal: Prop
     <>
       <Confirm busy={busy} error={error} title="Ask for changes?" action="Send back" disabled={!comment.trim()} description="It goes back to the salesperson as a draft, with your comment."
         trigger={<Button size="sm" variant="outline">Request changes</Button>}
-        onConfirm={(close) => run(() => decideProposal(proposal.id, proposal.revision, "changes_requested", comment), { success: "Sent back with your comment", then: () => { setComment(""); close() } })}>
+        onConfirm={(close) => run(() => decideProposal(proposal.id, seen, "changes_requested", comment), { success: "Sent back with your comment", then: () => { setComment(""); close() } })}>
         <div className="grid gap-2"><Label htmlFor="comment">What needs to change?</Label><Textarea id="comment" value={comment} maxLength={2000} rows={4} onChange={(e) => setComment(e.target.value)} /></div>
       </Confirm>
       <Confirm busy={busy} error={error} title={`Approve the proposal for ${proposal.company_name}?`} action="Approve" disabled={isNew && !confirmed}
-        description={`${warnings ? `There ${warnings === 1 ? "is 1 point" : `are ${warnings} points`} to check, listed on this page. ` : ""}This approves the version you are reading. Any later edit removes the approval. The salesperson sends it to ${proposal.client_email}.`}
+        description={`${warnings ? `There ${warnings === 1 ? "is 1 point" : `are ${warnings} points`} to check, listed on this page. ` : ""}This approves the version you are reading. Any later edit removes the approval. ${next ? `Next comes ${next}, which someone else decides.` : `The salesperson sends it to ${proposal.client_email}.`}`}
         trigger={<Button size="sm">Approve</Button>}
-        onConfirm={(close) => run(() => decideProposal(proposal.id, proposal.revision, "approved", "", isNew && confirmed), {
-          then: (problem) => { if (problem) toast.error(problem, { duration: 10_000 }); else toast.success("Approved. The salesperson can send it now."); close() },
+        onConfirm={(close) => run(() => decideProposal(proposal.id, seen, "approved", "", isNew && confirmed), {
+          then: ({ done, problem }) => { if (problem) toast.error(problem, { duration: 10_000 }); else toast.success(done ? "Approved. The salesperson can send it now." : `Approved. It goes to ${next ?? "the next stage"} now.`); close() },
         })}>
         {isNew && (
           <div className="grid gap-3 rounded-lg border p-3 text-sm">

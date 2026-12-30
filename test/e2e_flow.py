@@ -1,0 +1,134 @@
+"""Browser checks for the approval flow: the page where an admin sets the stages, who is asked, every stage with its own
+page, and one client saved once. On the local stand-ins. Run after a fresh start."""
+import json, re, subprocess, sys, urllib.request
+from playwright.sync_api import sync_playwright, expect
+from ready import wait_until_loaded
+B = "http://localhost:3000"; S = "/tmp/shots/"
+def state(**kw):
+    r = urllib.request.Request("http://localhost:54402/state", data=json.dumps(kw).encode() if kw else None, method="POST" if kw else "GET")
+    return json.load(urllib.request.urlopen(r))
+sql = lambda q: subprocess.run(["psql", "-h", "localhost", "-p", "54329", "-U", "postgres", "-d", "koya", "-Atqc", q], capture_output=True, text=True, check=True).stdout.strip()
+results, errors = [], []
+def ok(name, cond=True, note=""):
+    results.append((name, bool(cond))); print(("PASS " if cond else "FAIL ") + name + (f"  [{note}]" if note and not cond else ""), flush=True)
+with sync_playwright() as pw:
+    br = pw.chromium.launch()
+    # The flow the app starts with, which the other suites replace.
+    sql("""update approval_flow set version = 1, stages = '[{"name": "Review", "from": null, "people": null}]'""")
+    def person(email, pw_, **size):
+        c = br.new_context(viewport=size or {"width": 1440, "height": 900}); p = wait_until_loaded(c.new_page()); p.set_default_timeout(15000)
+        p.on("pageerror", lambda e: errors.append("UNCAUGHT " + str(e)[:300])); p.on("console", lambda m: errors.append(m.text[:300]) if m.type == "error" else None)
+        p.goto(B + "/sign-in"); p.fill("#email", email); p.fill("#password", pw_); p.click("button[type=submit]"); p.wait_for_url(lambda u: "/sign-in" not in u); return p
+    s = person("sales@koya.test", "sales-local"); people = {n: person(f"{k}@koya.test", f"{k}-local") for n, k in (("Ngozi Eze", "approver"), ("Femi Cole", "manager"), ("Kemi Ojo", "admin"))}; m = people["Kemi Ojo"]
+    toast = lambda p, t: expect(p.locator("[data-sonner-toast]").filter(has_text=re.compile(t)).first).to_be_visible(timeout=30000)
+    btn = lambda p, n: p.get_by_role("button", name=n, exact=True)
+    dialog = lambda p: p.get_by_role("alertdialog")
+    page = lambda p: p.inner_text("#content")
+    bell = lambda p: p.get_by_role("button", name=re.compile("^Notifications")).get_attribute("aria-label")
+    def new(price="", **over):
+        s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click()
+        if price: s.fill("#estimated_pricing-terms", ""); s.fill("#estimated_pricing", price)
+        for k, v in over.items(): s.fill("#" + k, v)
+        btn(s, "Save and continue").click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); i = s.url.split("/")[-2]
+        btn(s, "Generate proposal").first.click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"), timeout=30000); expect(btn(s, "Send for approval")).to_be_visible(timeout=30000); return i
+    def ask(): btn(s, "Send for approval").click(); expect(dialog(s)).to_be_visible(); return dialog(s)
+    def cancel(p=None): btn(p or s, "Cancel").click(); expect(dialog(p or s)).to_have_count(0)
+    def submit():
+        d = ask()
+        if d.get_by_role("checkbox").count(): d.get_by_role("checkbox").click()
+        d.get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval"); expect(btn(s, "Withdraw")).to_be_visible()
+    def withdraw(): btn(s, "Withdraw").click(); dialog(s).get_by_role("button", name="Withdraw").click(); expect(btn(s, "Send for approval")).to_be_visible(timeout=30000)
+    asked = lambda i: sql(f"select p.full_name from approval_asks a join profiles p on p.id = a.user_id join proposals o on o.id = a.proposal_id and o.round = a.round and o.stage = a.stage where o.id = '{i}' order by a.asked_at").split("\n")
+    status = lambda i: sql(f"select status from proposals where id='{i}'")
+    def approve(p, says="Approved"):
+        btn(p, "Approve").click()
+        if dialog(p).get_by_role("checkbox").count(): dialog(p).get_by_role("checkbox").click()
+        dialog(p).get_by_role("button", name="Approve").click(); toast(p, says)
+    stage = lambda n: m.locator("form ol > li").nth(n - 1)
+
+    # ---------- the page where an admin sets the stages ----------
+    ok("only admins see the page in the sidebar", [p.get_by_role("link", name="Approval flow").count() for p in (s, *people.values())] == [0, 0, 0, 1])
+    for p in (s, people["Ngozi Eze"], people["Femi Cole"]): p.goto(B + "/approval-flow"); p.wait_for_url("**/dashboard")
+    ok("and nobody else can open it")
+    m.get_by_role("link", name="Approval flow").click(); m.wait_for_url("**/approval-flow"); m.wait_for_timeout(300); m.screenshot(path=S + "a01-first-flow.png")
+    ok("it starts with one stage for every proposal, decided by anyone who can approve", m.locator("form ol > li").count() == 1 and stage(1).get_by_label("Name").input_value() == "Review" and "Every proposal" in stage(1).inner_text() and "Femi Cole, Kemi Ojo and Ngozi Eze" in stage(1).inner_text() and btn(m, "Save changes").count() == 0)
+    btn(m, "Add a stage").click(); m.wait_for_timeout(200); ok("a new stage starts at its name", stage(2).get_by_label("Name").evaluate("e => e === document.activeElement"))
+    btn(m, "Save changes").click(); m.wait_for_timeout(200); ok("what is missing is said where it is missing", "Give this stage a name." in stage(2).inner_text() and "Enter the amount this stage starts from." in stage(2).inner_text())
+    stage(2).get_by_label("Name").fill("review"); amount = stage(2).get_by_label("Lowest price"); amount.fill("abc"); ok("the amount takes only numbers, and says so", "Only numbers here" in stage(2).inner_text() and amount.input_value() == "" and "Stage 1 has this name too." in stage(2).inner_text())
+    stage(2).get_by_label("Name").fill("Management"); amount.fill("5m"); ok("5m is written out", amount.input_value() == "5,000,000")
+    stage(2).get_by_label("Who approves").click(); m.get_by_role("option", name="People you choose").click(); btn(m, "Save changes").click(); m.wait_for_timeout(200); ok("choosing people needs at least one", "Choose at least one person." in stage(2).inner_text()); m.screenshot(path=S + "a02-missing.png")
+    stage(2).get_by_label("Kemi Ojo").click()
+    m.get_by_role("link", name="Team").click(); m.wait_for_url("**/team"); m.get_by_role("link", name="Approval flow").click(); m.wait_for_url("**/approval-flow"); ok("changes that are not saved survive a visit to another page", stage(2).get_by_label("Name").input_value() == "Management" and btn(m, "Save changes").count() == 1)
+    tries = lambda v: (m.fill("#try-price", v), m.wait_for_timeout(100), m.get_by_role("status").inner_text())[2]
+    ok("a price can be tried before saving", tries("4999999") == "₦4,999,999 goes through 1. Review." and tries("5000000") == "₦5,000,000 goes through 1. Review and 2. Management.", tries("5000000"))
+    m.get_by_role("button", name="Move Management up").click(); m.wait_for_timeout(100); first = stage(1).inner_text(); ok("a stage that becomes the first covers every proposal", stage(1).get_by_label("Name").input_value() == "Management" and "Every proposal" in first and "Prices from" not in first)
+    btn(m, "Discard").click(); dialog(m).get_by_role("button", name="Discard").click(); expect(dialog(m)).to_have_count(0); ok("Discard goes back to what was saved", m.locator("form ol > li").count() == 1 and stage(1).get_by_label("Name").input_value() == "Review")
+    def add(name, price=None, who=()):
+        btn(m, "Add a stage").click(); n = m.locator("form ol > li").count(); stage(n).get_by_label("Name").fill(name)
+        if price: stage(n).get_by_label("Lowest price").fill(price)
+        else: stage(n).get_by_label("Applies to").click(); m.get_by_role("option", name="Every proposal").click()
+        if who:
+            stage(n).get_by_label("Who approves").click(); m.get_by_role("option", name="People you choose").click()
+            for w in who: stage(n).get_by_label(w).click()
+    for n in ("Two", "Three", "Four"): add(n)
+    btn(m, "Save changes").click(); expect(m.get_by_role("alert").filter(has_text="there are not enough people for these stages")).to_be_visible(); ok("a flow that no proposal could finish is refused, and what was typed stays", m.locator("form ol > li").count() == 4 and sql("select version from approval_flow") == "1")
+    btn(m, "Discard").click(); dialog(m).get_by_role("button", name="Discard").click(); expect(dialog(m)).to_have_count(0)
+    add("Management", "5,000,000", ["Kemi Ojo"]); m.screenshot(path=S + "a03-two-stages.png"); btn(m, "Save changes").click(); toast(m, "Approval flow saved"); m.wait_for_timeout(600); m.reload(); m.wait_for_timeout(300)
+    ok("it is saved and opens again the same", stage(2).get_by_label("Name").input_value() == "Management" and stage(2).get_by_label("Lowest price").input_value() == "5,000,000" and stage(2).get_by_label("Kemi Ojo").is_checked() and not stage(2).get_by_label("Ngozi Eze").is_checked() and btn(m, "Save changes").count() == 0)
+    m.goto(B + "/activity"); ok("Activity says in words what it is now", "Changed the approval flow to 1. Review (every proposal, anyone who can approve); 2. Management (from ₦5,000,000, Kemi Ojo)" in page(m))
+
+    # ---------- a small proposal: one stage, one person ----------
+    small = new("3200000", company_name="Small Ltd"); text = ask().inner_text(); ok("below the amount there is one stage", "The app asks one person to approve this exact version: Femi Cole, Kemi Ojo or Ngozi Eze." in text, text); cancel()
+    mails = len(state()["emails"]); submit(); who = asked(small); s.wait_for_timeout(1500); told = [e["to"] if isinstance(e["to"], str) else e["to"][0] for e in state()["emails"][mails:]]
+    ok("one person is asked, and only they get an email", len(who) == 1 and told == [sql(f"select email from profiles where full_name='{who[0]}'")], str((who, told)))
+    ok("the salesperson sees who has it", f"Waiting for {who[0]}." in page(s)); s.goto(B + "/proposals"); ok("the list says so too", f"With {who[0]}, sent" in page(s))
+    for p in people.values(): p.goto(B + "/dashboard"); p.wait_for_timeout(300)
+    ok("it is in the to-do list and under the bell of that person only", {n: ("Small Ltd" in p.locator("section").first.inner_text(), "unread" in bell(p)) for n, p in people.items()} == {n: (n == who[0], n == who[0]) for n in people}, str({n: bell(p) for n, p in people.items()}))
+    helper = next(p for n, p in people.items() if n != who[0]); helper.goto(f"{B}/proposals/{small}"); ok("someone else in the stage can step in, and is told who was asked", f"The app asked {who[0]} to decide this. You can decide it too." in page(helper) and btn(helper, "Approve").count() == 1); helper.screenshot(path=S + "a04-step-in.png")
+    approve(helper, "The salesperson can send it now"); ok("with one stage, one approval is enough", status(small) == "approved")
+
+    # ---------- a large one: two stages ----------
+    big = new("6000000", company_name="Big Ltd"); d = ask(); text = d.inner_text(); ok("from the amount on there are two stages, with who decides each", "It goes through 2 stages" in text and re.search(r"1\. Review\s+Femi Cole or Ngozi Eze\s+2\. Management from ₦5,000,000\s+Kemi Ojo", text), text); s.wait_for_timeout(300); s.screenshot(path=S + "a05-send-box.png"); cancel(); submit()
+    one = asked(big)[0]; a = people[one]; ok("whoever is needed for the second stage is not asked for the first", one in ("Femi Cole", "Ngozi Eze"), one); s.screenshot(path=S + "a06-stage-1.png"); ok("the salesperson sees the stages", f"1. Review\nWaiting for {one}" in page(s) and "2. Management\nNot started" in page(s))
+    m.goto(f"{B}/proposals/{big}"); ok("and that person cannot decide it early, and reads why", btn(m, "Approve").count() == 0 and "You are needed for a later stage, so someone else decides this one." in page(m))
+    a.goto(f"{B}/proposals/{big}"); ok("the first approver sees that it is their turn, and what comes next", "1. Review\nWaiting for you" in page(a) and "Whoever decides the last stage confirms it." in page(a)); mails = len(state()["emails"]); btn(a, "Approve").click(); text = dialog(a).inner_text(); a.wait_for_timeout(300); a.screenshot(path=S + "a07-first-approval.png")
+    ok("the first approval says that someone else decides next, and does not ask to confirm the address", "Next comes 2. Management, which someone else decides." in text and dialog(a).get_by_role("checkbox").count() == 0); cancel(a); approve(a, "It goes to 2. Management now")
+    ok("after one of two approvals nothing is approved, and there is no PDF or link", [status(big), sql(f"select count(*) from deliveries where proposal_id='{big}'")] == ["in_review", "0"] and asked(big) == ["Kemi Ojo"]); a.wait_for_timeout(1500)
+    ok("the next person gets an email that names the stage", [(e["to"], "You decide stage 2 of 2, Management." in e["text"]) for e in state()["emails"][mails:]] in ([("admin@koya.test", True)], [(["admin@koya.test"], True)]), str(state()["emails"][mails:])[:300])
+    a.reload(); a.wait_for_timeout(300); ok("the first approver sees their approval, and no buttons", "You approved 1. Review." in page(a) and f"Approved by {one}" in page(a) and btn(a, "Approve").count() == 0); a.screenshot(path=S + "a08-after-first.png")
+    s.goto(f"{B}/proposals/{big}/email"); ok("the salesperson cannot send it yet", "Waiting for approval" in page(s) and btn(s, "Send to client").count() == 0 or btn(s, "Send to client").first.is_disabled()); s.goto(B + "/dashboard"); ok("their dashboard says who has it, and at which stage", "With Kemi Ojo, stage 2 of 2, Management." in page(s)); s.screenshot(path=S + "a09-dashboard.png")
+    m.goto(B + "/dashboard"); ok("the admin finds it in their to-do list", "From Tunde Bakare. Stage 2 of 2, Management." in page(m)); old = m.context.new_page(); wait_until_loaded(old).goto(f"{B}/proposals/{big}"); m.goto(f"{B}/proposals/{big}"); m.wait_for_timeout(300); m.screenshot(path=S + "a10-stage-2.png")
+
+    # ---------- changes, a new round and old pages ----------
+    btn(m, "Request changes").click(); m.fill("#comment", "The price is too low for three clinics."); btn(m, "Send back").click(); toast(m, "Sent back"); ok("changes at the last stage send it back to the salesperson", status(big) == "draft")
+    s.goto(f"{B}/proposals/{big}/inputs"); s.fill("#estimated_pricing", "7000000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{big}"); expect(btn(s, "Send for approval")).to_be_visible(); submit()
+    ok("it starts again at the first stage, with the person who knows it", asked(big) == [one] and sql(f"select round || '/' || stage from proposals where id='{big}'") == "2/1", str(asked(big)))
+    a.goto(f"{B}/proposals/{big}"); ok("the approver sees the old price and what was asked for", "It was ₦6,000,000." in page(a) and "The price is too low for three clinics." in page(a)); a.wait_for_timeout(200); a.screenshot(path=S + "a11-second-round.png"); approve(a, "It goes to 2. Management now")
+    btn(old, "Approve").click(); dialog(old).get_by_role("checkbox").click(); dialog(old).get_by_role("button", name="Approve").click(); expect(dialog(old).get_by_text("This proposal changed since you opened it.")).to_be_visible(timeout=30000); ok("an approval from a page of the round before is refused", status(big) == "in_review"); old.close()
+    m.goto(f"{B}/proposals/{big}"); btn(m, "Approve").click(); d = dialog(m); text = d.inner_text(); d.get_by_role("checkbox").click(); m.wait_for_timeout(200); m.screenshot(path=S + "a12-last-approval.png"); d.get_by_role("button", name="Approve").dblclick(); toast(m, "The salesperson can send it now")
+    ok("the last approver confirms the new client, and a double click counts once", "delivered@resend.dev" in text and [status(big), sql(f"select count(*) from deliveries where proposal_id='{big}'"), sql(f"select count(*) from approvals where proposal_id='{big}' and round=2")] == ["approved", "1", "2"])
+    s.goto(f"{B}/proposals/{big}/email"); ok("the Email page names everyone who approved it, and the PDF is ready", f"Approved by {one} and Kemi Ojo" in page(s) and "PDF ready" in page(s), page(s)[:400]); s.screenshot(path=S + "a13-approved-by-two.png"); btn(s, "Send to client").first.click(); dialog(s).get_by_role("button", name="Send to client").click(); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000); ok("and it can be sent", status(big) == "sent")
+
+    # ---------- the flow changes, or people do ----------
+    late = new("6500000", company_name="Late Ltd"); d = ask(); m.goto(B + "/approval-flow"); add("Director", "20,000,000", ["Ngozi Eze"]); btn(m, "Save changes").click(); toast(m, "Approval flow saved")
+    d.get_by_role("button", name="Send for approval").click(); expect(d.get_by_text("The approval stages changed while this page was open.")).to_be_visible(timeout=30000); s.wait_for_timeout(1000); s.screenshot(path=S + "a13b-changed.png")
+    ok("sending with an old view of the stages is refused, and the box stays open with the reason", status(late) == "draft" and "The approval stages changed while this page was open." in d.inner_text()); d.get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval"); ok("a second click then sends it", status(late) == "in_review")
+    dollars = new(company_name="Dollar Ltd"); s.goto(f"{B}/proposals/{dollars}/inputs"); s.locator("#estimated_pricing-currency").click(); s.get_by_role("option", name="US dollar").click(); s.fill("#estimated_pricing", "2000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{dollars}"); text = ask().inner_text(); ok("a price in another currency goes through every stage", "It goes through 3 stages" in text and "3. Director" in text, text); cancel()
+    monthly = new("300000", company_name="Monthly Ltd", **{"estimated_pricing-terms": "a month"}); text = ask().inner_text(); ok("a monthly price is pointed out", "This price is for one month or year, and the stages go by that amount." in text, text); cancel()
+    had = sql("select string_agg(id::text || '=' || role, ',') from profiles where role in ('approver', 'sales_manager')"); s.goto(f"{B}/proposals/{late}")
+    sql("update profiles set role = 'salesperson' where role in ('approver', 'sales_manager')"); s.reload(); s.wait_for_timeout(300); text = page(s); s.screenshot(path=S + "a14-nobody-left.png"); ok("when nobody is left for a stage, the page says so and what to do", "Nobody can decide on this at the moment" in text and "Withdraw it and send it again" in text and btn(s, "Withdraw").count() == 1, text[:300])
+    for pair in had.split(","): sql("update profiles set role = '%s' where id = '%s'" % tuple(pair.split("=")[::-1]))
+    daily = lambda: json.load(urllib.request.urlopen(urllib.request.Request(B + "/api/daily", headers={"authorization": "Bearer local-daily-check-secret"})))
+    if sql("select extract(isodow from now() at time zone 'Africa/Lagos') < 6") == "t":
+        before = asked(late); sql(f"update proposals set stage_since = now() - interval '30 hours' where id = '{late}'"); mails = len(state()["emails"]); answer = daily(); after = asked(late); s.reload(); s.wait_for_timeout(300)
+        ok("after a day without an answer the next person is asked too, and both hear about it", len(before) == 1 and len(after) == 2 and answer["emails"] == 2 and sorted("still waiting" in e["subject"] for e in state()["emails"][mails:]) == [False, True] and f"Waiting for {after[0]} or {after[1]}" in page(s), str((before, after, answer)))
+
+    # ---------- one client, once ----------
+    again = new("1000000", company_name="BIG  LTD."); submit(); p = people[asked(again)[0]]; p.goto(f"{B}/proposals/{again}"); ok("the same client written in another way is not a new client", "belongs to a saved client" in page(p)); approve(p); m.goto(B + "/clients"); ok("and is not saved a second time", sql("select count(*) from clients where email = 'delivered@resend.dev' and company_name ilike 'big%'") == "1")
+    btn(m, "Add client").click(); m.fill("#add-company_name", "Big Limited"); m.fill("#add-client_name", "Amara"); m.fill("#add-client_email", "Delivered@resend.dev"); dialog_ = m.get_by_role("dialog"); dialog_.get_by_role("button", name="Add client").click(); expect(dialog_.get_by_text("delivered@resend.dev is already saved for Big Ltd.")).to_be_visible(); ok("adding it by hand is refused, with the name it is saved under"); m.keyboard.press("Escape")
+
+    # ---------- on a phone ----------
+    m.set_viewport_size({"width": 390, "height": 844}); m.goto(B + "/approval-flow"); m.wait_for_timeout(400); m.screenshot(path=S + "a15-phone.png", full_page=True); ok("the page fits on a phone", m.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    unexpected = [e for e in errors if "Failed to load resource" not in e]; print("console errors:", unexpected); ok("no errors in the browser", not unexpected, str(unexpected))
+passed = sum(r for _, r in results); print(f"\n{passed} of {len(results)} passed")
+if passed < len(results): print("FAILED:", [n for n, r in results if not r]); sys.exit(1)

@@ -72,7 +72,7 @@ export async function sendNotification(input: { id: number; to: string; title: s
   try {
     const { error } = await within(10_000, "Resend", new Resend(env("RESEND_API_KEY")).emails.send({
       from: env("EMAIL_FROM"), to: input.to, subject: input.title.replace(/[\r\n]+/g, " ").slice(0, 200),
-      text: `${input.title}\n\n${input.body}\n\nOpen it: ${input.link}\n\nYou get this because you use Koya Proposals. You can switch these emails off under Settings in the app.`,
+      text: `${input.title}\n\n${input.body}\n\nOpen it: ${input.link}\n\nYou get this because you use Koya Proposals. You can switch these emails off under My settings in the app.`,
     }, { idempotencyKey: `notification-${input.id}` }))
     return error ? `${error.name}: ${error.message}` : null
   } catch (error) {

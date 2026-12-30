@@ -9,11 +9,13 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Stack | Next.js, TypeScript, Tailwind and shadcn/ui on Vercel, with Supabase for sign-in, database and file storage | Keeps the Claude and email keys on the server in one codebase |
-| Approval | One approval, by someone who may approve and did not write the proposal. Nobody approves their own, whatever their role | The brief asks for internal approval; one person approving their own work is not a check |
+| Approval | Always by someone who may approve and did not write the proposal. Nobody approves their own, whatever their role | The brief asks for internal approval; one person approving their own work is not a check |
 | Delivery | The app sends the email with Resend from checkmeout.me, with a private proposal link and a PDF | Tests 6 and 7 cover email and logging failures, which need a live send |
 | Roles | Each person has one role. A role is a named set of permissions, kept in the database, and every check asks for the permission, not the role's name | People hold one job title but do several things. Someone with two jobs gets a role that covers both, and a new role is a new row, not new code |
-| Clients | Email goes only to saved clients. A client is saved when an approver approves the first proposal for them and confirms the address, and can then be chosen for the next proposal. The server checks again at each send | Keeps emails away from strangers without a separate list to look after, and a checked address is never typed again |
-| Steps of approval | One. A second approval for large amounts is later work | Proposals can be corrected after they are sent, and every extra step needs an answer for when that person is away |
+| Clients | Email goes only to saved clients. A client is saved when the last approver approves the first proposal for them and confirms the address, and can then be chosen for the next proposal. The server checks again at each send | Keeps emails away from strangers without a separate list to look after, and a checked address is never typed again |
+| Steps of approval | An admin sets the stages: a name, from which price it applies, and who decides it. It starts with one stage for every proposal, decided by anyone who can approve. Each stage needs a different person, and any change starts again at the first one | Companies want a second look at large amounts, and each one draws the line somewhere else. A small company never has to open the page |
+| Who gets a proposal to approve | The app asks one person in the stage: whoever decided it before, then whoever has the fewest waiting, then whoever was asked longest ago. Each working day without an answer it also asks the next one. Others in the stage can step in | Telling everyone means many emails and nobody who feels it is theirs. Letting the salesperson choose means they can choose the easiest approver |
+| Settings for one person or for everyone | My settings, in the menu under a person's name, holds only what counts for them. What counts for the whole company, the approval flow, has its own page in the sidebar for admins | Nobody should change something for everyone while they think it is for themselves |
 | Supporting material | Paste text, or upload PDF, DOCX or TXT up to 4 MB each | Salespeople have files; 4 MB stays under Vercel’s default 4.5 MB request limit |
 | Editor content | Layout of [AI Proposal & Quote Generator](https://dribbble.com/shots/27375341-AI-Proposal-Quote-Generator): section list with status in the middle, live preview on the right. Neutral black and white shadcn/ui, dark by default, colour only for status | Shows progress by section and the result side by side |
 | Filling the form from notes | A button on New proposal opens a panel beside the form. The salesperson pastes anything or adds files, and Claude sorts it into the form. Nothing is saved until they save the form | Typing eleven fields after a call is slow. Keeping the notes beside the form makes checking quick |
@@ -21,7 +23,7 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Naming the model | The app says "AI" to everyone: on its pages, in the log, in messages and in the data it sends to the browser. Text the AI wrote is still marked, so people can tell it from a person's. The models are named in one file, `src/lib/ai/models.ts`, and which one answered is kept in `ai_calls`, for whoever runs the app | Another model can take over without changing what people read, and staff do not need to know which one it is |
 | Text that follows the form | When a name changes, code swaps it in the text in the same step. When anything else changes, each section says what changed since it was written, and only the sections that are about it. The person rewrites the section or confirms that it still fits | A name can be swapped safely. A changed scope cannot: the sentences around it were written for the old one. Tags in the text were tried and dropped: they hit other names such as "Kora Pay", and a private name would still be in the notes |
 | Keeping pages quick | A page someone just left is remembered for 30 seconds, tabs and filters answer at once with a skeleton, and every open page asks every 20 seconds whether anything changed | A second cache in the browser (TanStack Query) would need its own copy of every read and of who may see it. The one in Next.js already has the pages |
-| Notifications | Made by the database from the log, in the same step as the decision. Shown under the bell, by the browser while a tab is open, and by email to the address the person signs in with. Browser and email can be switched off under Settings | Nothing can be decided without its notification, and no page has to remember to send one. Every account has an address its person reads, the demo accounts too |
+| Notifications | Made by the database from the log, in the same step as the decision. Shown under the bell, by the browser while a tab is open, and by email to the address the person signs in with. Browser and email can be switched off under My settings | Nothing can be decided without its notification, and no page has to remember to send one. Every account has an address its person reads, the demo accounts too |
 | Asking for browser notifications | Offered inside the bell with Turn on and Not now. The browser's own question comes only after Turn on | A browser asks once. People who open the bell to read would press Block, and the app could never ask again |
 | Editing a section | A small editor with bold, subheading, list, undo and redo (Tiptap). The text is still saved with the three marks `### `, `- ` and `**`, and `src/lib/proposal/rich.ts` turns one into the other | Salespeople should not need to know the symbols. The AI, the checks, the history, the approval and the PDF did not have to change. There is no button for anything the proposal cannot show |
 | No push notifications to a closed app | The open page asks every 20 seconds and shows a desktop notification. Email covers a closed app | Real push needs a service worker, signing keys and a list of browsers to look after. A future improvement |
@@ -51,6 +53,7 @@ The client never signs in and sees only the final proposal page. Everyone else h
 | Add and remove clients | | | Yes | Yes |
 | Delete other people's proposals | | | | Yes |
 | See the team | | | | Yes |
+| Set the stages that approval goes through | | | | Yes |
 | Run failure drills | | | | Yes |
 
 Only a proposal that was never sent can be deleted. Whoever writes proposals can delete their own.
@@ -59,7 +62,7 @@ Everyone can see the clients. Below, "writes", "approves" and so on mean anyone 
 
 Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashboard-01): sidebar on the left, navbar across the top.
 
-- **Sidebar:** Dashboard, Proposals, Clients and Activity for everyone, and Team for admins. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device), Settings and sign out.
+- **Sidebar:** Dashboard, Proposals, Clients and Activity for everyone, and Team and Approval flow for admins. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device), My settings and sign out.
 - **Navbar:** sidebar toggle, page title or client name, status, the page's main action and the bell with notifications. Inside a proposal, the tabs stay under it while the page scrolls.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
@@ -70,13 +73,14 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Dashboard | Everyone | The page people land on, put together from what the person may do. Who writes: what needs them now, what is waiting for approval. Who approves: decisions waiting. Who sees everything: open failures, and Claude cost in the last 24 hours against the limit. Everyone: what was sent in the last 30 days, and proposals by stage |
 | Proposals | Everyone | List with client, status, owner, last change and any failure, 20 to a page; what is waiting for this person comes first |
 | New proposal | Who writes | The 11 intake fields, with a date picker. Saved clients fills in the name, email and company. Fill from notes opens a panel for pasted notes, files and call transcripts, which fill the empty fields for the person to check, so a saved client is never replaced by a name misheard in a transcript |
-| Editor | The owner | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview. Send for approval names the people who can approve, and so does the page while it waits, because only admins can look that up on the Team page |
-| Review | Who approves | Read-only proposal beside what is needed to decide: points to check, whether this is a saved client, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required). For a new client, Approve needs one tick that names the address |
+| Editor | The owner | Six sections, each with edit, regenerate with an instruction, and version history; open gaps listed at the side; live preview. Send for approval shows the stages this price goes through and who can decide each one. While it waits, the page names the person who has it |
+| Review | Who approves | Read-only proposal beside what is needed to decide: the stages if there is more than one,  points to check, whether this is a saved client, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required). For a new client, Approve needs one tick that names the address |
 | Send | The owner | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
 | Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. Who writes can start a proposal from a client. Who manages clients can add or remove one |
 | Team | Who sees the team (admins) | Who has which role, and what each role allows, read from the table the database checks. Everyone else is sent to the Dashboard, and the database gives them only their own account and role. Names still show on proposals and in Activity. Roles are changed in Supabase |
 | Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address. Admins have a Failure drill button: it makes the next Claude, approval, PDF, email or logging step fail once, to show how failures are handled |
-| Settings | Everyone | Where this person's notifications go: in-app (always on), desktop (from the browser, while the app is open) and email, each of the last two with a switch. Opened from the account menu and from the bell |
+| My settings | Everyone | Where this person's notifications go: in-app (always on), desktop (from the browser, while the app is open) and email, each of the last two with a switch. Opened from the account menu and from the bell |
+| Approval flow | Who may set it (admins) | The stages in order, each with a name, the price it starts from and who decides. Try a price shows which stages a proposal would go through. The page says who gets a proposal and what happens after a day |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
 **Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.
@@ -96,8 +100,10 @@ Claude writes the prose. Names, dates, timeline and price come from the form and
 | proposals | Intake fields, status, owner, current version |
 | materials | Pasted text or file, extracted text, extraction status |
 | section\_versions | One row per section per change: text, author (AI or person), instruction used, and the form it was written from |
-| approvals | Version approved or returned, by whom, when, comment |
-| clients | Name, company, email in lowercase, who saved them and when. One address can belong to several companies |
+| approvals | Version approved or returned, by whom, when, comment, and at which stage of which round |
+| approval_flow | The stages an admin has set, in one row with a version number |
+| approval_asks | Who was asked to decide which stage, and when |
+| clients | Name, company, email in lowercase, who saved them and when. A client is there once, however the company is written. One address can belong to several companies |
 | deliveries | Frozen version, PDF, private link, email ID, status, attempts |
 | events | Activity log, including every error |
 | notifications | Who should hear about what, made from the log. Each person reads only their own |
@@ -200,14 +206,29 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | --- | --- | --- |
 | Someone approves their own proposal | Refused by the server for every role, admins too, not only hidden in the page | Must |
 | Someone's role changes or is taken away | Every read and every change asks the database what the role allows now | Must |
-| The proposal is large and one approval feels thin | A second approval above a set amount | Later |
+| The proposal is large and one approval is not enough | An admin adds a stage from a set price. For a range, the higher amount counts. Exactly the amount counts too | Must |
+| The price is in another currency, or cannot be read | It goes through every stage, because nothing is converted | Must |
+| The price is for a month or a year | The stages go by that one amount. The salesperson and the approver are told | Must |
+| A flow that no proposal could finish, because a stage has nobody or two stages have only one person between them | Refused when it is saved, and again when a proposal is sent | Must |
+| No stage for a price | Cannot happen: the first stage always covers every proposal | Must |
+| Someone is the only one for a later stage | They are kept for it, and the page tells them why they cannot decide the earlier one | Must |
+| The same person approves two stages | Refused. It then waits for someone else | Must |
+| The flow changes while a proposal waits | It keeps the stages it was sent with | Must |
+| The flow changes between opening Send for approval and pressing it | Refused once, and the box shows the new stages | Must |
+| Two admins change the flow at the same time | The second one is told to look again | Must |
+| Changes requested, withdrawn or edited after the first stage | It starts again at the first stage, with the person who knows it | Must |
+| An approval from an old page, after it was withdrawn and sent again | Refused. Each time it is sent has its own number | Must |
+| A new version of a sent proposal gets its first approval | The PDF and the link the client has do not change. Both are made after the last approval | Must |
+| The person who was asked leaves or loses the role | The next one is asked the next working morning, and others in the stage can decide at once | Must |
+| Nobody is left for a stage | The page says so, and the salesperson hears it. They can withdraw it and send it again under the flow as it is then | Must |
+| A deal split into two smaller proposals to stay below the amount | Not prevented. The approver sees the client's other proposals | Known limit |
 | Text changes after approval | Approval is tied to a version, so any edit returns it to Draft | Must |
 | Text changes while the approver is reading | Proposal is locked in review; the salesperson withdraws it to edit | Must |
 | Two approvers act at once | First decision counts; the second sees what happened | Must |
 | The decision cannot be saved, for example because the database is down | The dialog says so and stays open with the comment and tick. The proposal stays in review, the reason is in Activity, an alert goes out, and the same button tries again | Must |
-| Approver never responds | The list shows how long it has waited, and the proposal names who can approve it | Must |
-| Nobody else can approve | The app says so, before and after sending for approval, instead of naming nobody | Must |
-| Reminder to the approver | A check runs every working morning. What has waited for more than a day is under the bell of everyone who can approve, and in one email | Must |
+| Approver never responds | They get a reminder each working day, and one more person is asked each time. The list and the page say who has it and for how long | Must |
+| Nobody else can approve | The app says so, and does not let it be sent for approval into nothing | Must |
+| Reminder to the approver | A check runs every working morning. What has waited for more than a day is under the bell of whoever was asked, and in one email | Must |
 | The daily check does not run for two days | Whoever runs the app gets an alert email, once a day. No page mentions the check, because nobody who works on proposals can do anything about it | Must |
 | Someone approves or asks for changes while the salesperson has the page open | The page says so, with the reason, and unlocks by itself | Must |
 
@@ -234,8 +255,9 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Case | What the app does | When |
 | --- | --- | --- |
 | The address in the notes is not the one in the form | Both are shown to the salesperson before approval and to the approver, and have to be ticked | Must |
-| First proposal for a client | Approve stays off until the approver ticks that this address may be emailed. That saves the client | Must |
+| First proposal for a client | The last approver cannot approve until they tick that this address may be emailed. That saves the client | Must |
 | A new address for a company that is already saved | The saved address is shown beside it in the form, before approval and to the approver, in case this one is a typing mistake | Must |
+| The same client typed in another way, such as "Palmgrove Dental" and "PALMGROVE DENTAL LTD." | One client, if the address is the same. Capitals, spaces, dots, apostrophes and Ltd, Limited or PLC make no difference | Must |
 | The same address for two companies | Two clients. Removing one leaves the other | Must |
 | Capital letters or spaces in an address or company | Ignored when comparing | Must |
 | Client removed after approval | Send is refused, because the clients are read at the moment of sending | Must |

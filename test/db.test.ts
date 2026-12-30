@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs"
 import pg from "pg"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { companyKey } from "@/lib/clients"
+import { priceFields, tidyPrice, topOf } from "@/lib/proposal/price"
 
 /** The rules in the migration, on a real Postgres. Needs one on port 54329. */
 const base = process.env.TEST_PG ?? "postgres://postgres@localhost:54329"
@@ -61,7 +63,13 @@ beforeAll(async () => {
   await db.query("update profiles set role='salesperson' where id in ($1,$2)", [sales, other])
 })
 afterAll(() => db.end())
-beforeEach(() => db.query("truncate proposals, clients, ai_calls, events, failure_drills cascade"))
+const ONE_STAGE = [{ name: "Review", from: null, people: null }]
+beforeEach(async () => {
+  await db.query("truncate proposals, clients, ai_calls, events, failure_drills cascade")
+  await db.query("update approval_flow set stages=$1, version=1", [JSON.stringify(ONE_STAGE)])
+})
+/** Who was asked to decide the stage a proposal is in, in the order they were asked. */
+const asked = async (id: string) => (await db.query("select a.user_id from approval_asks a join proposals p on p.id=a.proposal_id and p.round=a.round and p.stage=a.stage where p.id=$1 order by a.asked_at", [id])).rows.map((r) => r.user_id as string)
 
 const as = async (who: string | null, sql: string) => {
   await db.query("begin")
@@ -704,6 +712,21 @@ describe("clients and roles", () => {
     await decide(id)
     expect((await clients()).map((c) => c.company_name)).toEqual(["Lantern Books", "Palmgrove"])
   })
+  it("knows a client again when the company is written in another way, and saves them once", async () => {
+    await call("add_client", admin, "Tolu Adebayo", "Tee's Kitchen Ltd", "tolu@tees.example")
+    for (const name of ["TEE’S KITCHEN", "Tees Kitchen Limited", " Tee's  Kitchen. "]) await refuses(call("add_client", admin, "T", name, "Tolu@Tees.example"), /already saved for Tee's Kitchen Ltd\./)
+    const id = await draft({ ...intake, client_email: "tolu@tees.example", company_name: "Tees kitchen" }); await submit(id)
+    // Not a new client, so the approver has nothing to confirm.
+    await call("decide_proposal", boss, id, await rev(id), "approved", "", false)
+    expect(await clients()).toHaveLength(1)
+    // Another person there, and the same address somewhere else, are clients of their own.
+    await call("add_client", admin, "Bola", "Tee's Kitchen", "bola@tees.example"); await call("add_client", admin, "Tolu", "Tee's Farm", "tolu@tees.example")
+    expect(await clients()).toHaveLength(3)
+  })
+  it("compares company names in the database the way the pages do", async () => {
+    for (const name of ["Palmgrove Dental", "PALMGROVE  DENTAL LTD.", "Tee’s Kitchen", "A&B Co.", "Müller GmbH", "Dangote Nig. Ltd", "Koya Nigeria Limited", "Ltd", "...", "网站公司", "7-Eleven", "Ọlá Foods PLC", "Limited Edition"])
+      expect([name, (await db.query("select private.company_key($1) k", [name])).rows[0].k]).toEqual([name, companyKey(name)])
+  })
   it("does not save a client when changes are asked for", async () => {
     const id = await draft()
     await submit(id)
@@ -714,7 +737,7 @@ describe("clients and roles", () => {
     await refuses(call("add_client", admin, "A", "B", "not an email"), /full email address/)
     await refuses(call("add_client", admin, " ", "B", "a@b.co"), /name and company/)
     await allow()
-    await refuses(call("add_client", manager, "Amara", "palmgrove", " AMARA@example.com"), /already saved for palmgrove/)
+    await refuses(call("add_client", manager, "Amara", "palmgrove", " AMARA@example.com"), /already saved for Palmgrove/)
     await refuses(call("remove_client", admin, crypto.randomUUID()), /already removed/)
   })
   it("lets each role do exactly what it allows", async () => {
@@ -932,15 +955,16 @@ describe("text that follows the form", () => {
 describe("notifications", () => {
   const mine = async (who: string) => (await as(who, "select kind, note, read_at is null as unread from notifications order by id")) as { kind: string; note: string | null; unread: boolean }[]
   const kinds = async (who: string) => (await mine(who)).map((n) => n.kind)
-  it("tells everyone who can approve, except the person who wrote it, and shows each person only their own", async () => {
-    await submit(await draft())
+  it("tells the one person who is asked, never the author, and shows each person only their own", async () => {
+    const ids: string[] = []
+    for (const company_name of ["A", "B", "C", "D"]) { const id = await draft({ ...intake, company_name }); await submit(id); ids.push(id) }
     for (const who of [boss, boss2, manager, admin]) expect(await kinds(who)).toEqual(["submitted"])
     for (const who of [sales, other, stranger]) expect(await kinds(who)).toEqual([])
+    for (const id of ids) expect(await asked(id)).toHaveLength(1)
     const own = await call("create_proposal", admin, { ...intake, company_name: "Own" })
     await call("save_run", admin, own, await call("begin_run", admin, own, "draft"), SIX, null)
     await call("submit_proposal", admin, own, await rev(own), 0)
     expect(await kinds(admin)).toEqual(["submitted"])
-    expect(await kinds(boss)).toEqual(["submitted", "submitted"])
   })
   it("gives the author the decision with the reason, and clears what the approvers no longer have to do", async () => {
     const id = await draft()
@@ -979,11 +1003,11 @@ describe("notifications", () => {
   })
   it("marks only a person's own as read", async () => {
     await submit(await draft())
-    const { id } = await row("select id from notifications where user_id=$1", boss)
-    await db.query("select read_notifications($1, $2)", [boss2, [id]])
-    expect((await mine(boss))[0].unread).toBe(true)
-    await db.query("select read_notifications($1, $2)", [boss, [id]])
-    expect((await mine(boss))[0].unread).toBe(false)
+    const { id, user_id } = await row("select id, user_id from notifications")
+    await db.query("select read_notifications($1, $2)", [user_id === boss2 ? boss : boss2, [id]])
+    expect((await mine(user_id))[0].unread).toBe(true)
+    await db.query("select read_notifications($1, $2)", [user_id, [id]])
+    expect((await mine(user_id))[0].unread).toBe(false)
   })
   it("cannot be read, written or switched from a browser", async () => {
     await submit(await draft())
@@ -993,18 +1017,20 @@ describe("notifications", () => {
     await refuses(as(boss, "select take_notification_emails(gen_random_uuid())"), /permission denied/)
   })
   it("emails the address someone signs in with, once, unless they switched it off, and stops at 40 a day", async () => {
+    const only = (who: string) => call("set_approval_flow", admin, [{ name: "Review", from: null, people: [who] }], 1).then(() => db.query("update approval_flow set version=1"))
     const id = await draft()
     await call("set_notify_by_email", boss2, false)
-    await submit(id)
+    await only(boss2); await submit(id)
+    expect([await kinds(boss2), await call("take_notification_emails", id)]).toEqual([["submitted"], []])
+    await call("withdraw_proposal", sales, id); await only(boss); await submit(id)
     const { email } = await row("select email from auth.users where id=$1", boss), due = await call("take_notification_emails", id)
-    expect(due.map((d: { to: string }) => d.to)).toContain(email)
-    expect(due.every((d: { to: string }) => d.to !== "boss2@koya.test")).toBe(true)
+    expect(due.map((d: { to: string }) => d.to)).toEqual([email])
     expect(due[0]).toMatchObject({ kind: "submitted", actor: "sales", company: "Palmgrove", proposal_id: id })
     expect(await call("take_notification_emails", id)).toEqual([])
     await call("set_notify_by_email", boss2, true)
     // The limit counts emails, also for notifications that were taken back since.
     await db.query("truncate private.notification_emails"); let sent = 0
-    for (let n = 0; n < 24; n++) { await call("withdraw_proposal", sales, id); await submit(id); sent += (await call("take_notification_emails", id)).length }
+    for (let n = 0; n < 45; n++) { await call("withdraw_proposal", sales, id); await submit(id); sent += (await call("take_notification_emails", id)).length }
     expect(sent).toBe(40)
   })
   it("follows a change of the sign-in address, and nobody else's changes", async () => {
@@ -1014,14 +1040,19 @@ describe("notifications", () => {
     expect((await row("select email from profiles where id=$1", boss)).email).toBe("new+boss@example.com")
     expect((await row(others, boss)).s).toBe(before)
     await db.query("truncate private.notification_emails")
+    await call("set_approval_flow", admin, [{ name: "Review", from: null, people: [boss] }], 1)
     const id = await draft(); await submit(id)
-    expect((await call("take_notification_emails", id)).map((d: { to: string }) => d.to)).toContain("new+boss@example.com")
+    expect((await call("take_notification_emails", id)).map((d: { to: string }) => d.to)).toEqual(["new+boss@example.com"])
     await db.query("update auth.users set email = $2 where id = $1", [boss, email])
   })
 })
 
 describe("the daily check", () => {
-  const late = (id: string) => db.query("update proposals set submitted_at = now() - interval '30 hours' where id=$1", [id])
+  const late = (id: string) => db.query("update proposals set submitted_at = now() - interval '30 hours', stage_since = now() - interval '30 hours' where id=$1", [id])
+  // The office is closed at the weekend, and the test runs on any day.
+  const isWorkday = async () => (await row("select extract(isodow from now() at time zone 'Africa/Lagos') < 6 as w")).w as boolean
+  /** As if a day passed, and it is a working day. */
+  const nextDay = async (id: string) => { await late(id); await db.query("truncate private.daily_runs"); return call("daily_check") }
   beforeEach(() => db.query("truncate private.daily_runs; update private.daily_watch set since = now(), told_at = null"))
   it("says once a day that it stopped, also if it never started, and nothing while it runs", async () => {
     expect(await call("daily_check_missed")).toBeNull()
@@ -1033,19 +1064,257 @@ describe("the daily check", () => {
     await db.query("update private.daily_runs set at = now() - interval '3 days'")
     expect(await call("daily_check_missed")).not.toBeNull()
   })
-  it("reminds approvers of what has waited for more than a day, once a day", async () => {
+  it("reminds whoever was asked of what has waited for more than a day, once a day", async () => {
     const [old, fresh] = [await draft(), await draft({ ...intake, company_name: "New one" })]
     await submit(old); await submit(fresh); await late(old)
     const first = await call("daily_check"), again = await call("daily_check")
     expect(first.waiting.map((w: { company: string }) => w.company)).toEqual(["Palmgrove"])
-    // The office is closed at the weekend, and the test runs on any day.
-    const workday = (await row("select extract(isodow from now() at time zone 'Africa/Lagos') < 6 as w")).w
+    const workday = await isWorkday(), [first1] = await asked(old)
     expect([first.reminded, again.reminded]).toEqual([workday, false])
-    expect((await row("select count(*)::int n from notifications where kind='reminder' and user_id=$1", boss)).n).toBe(workday ? 1 : 0)
+    expect((await row("select count(*)::int n from notifications where kind='reminder' and user_id=$1", first1)).n).toBe(workday ? 1 : 0)
     expect((await row("select count(*)::int n from notifications where kind='reminder' and user_id=$1", sales)).n).toBe(0)
-// It is the app's own business, so nothing shows in Activity.
+    // It is the app's own business, so nothing shows in Activity.
     expect((await row("select (select count(*) from events where type like 'daily%')::int log, (select count(*) from private.daily_runs)::int runs"))).toEqual({ log: 0, runs: 2 })
     await decide(old)
     expect((await row("select count(*)::int n from notifications where kind='reminder' and read_at is null")).n).toBe(0)
+  })
+  it("asks one more person each working day, until everyone in the stage was asked", async () => {
+    if (!(await isWorkday())) return
+    const id = await draft(); await submit(id)
+    const told = async () => (await db.query("select user_id, kind from notifications where proposal_id=$1 order by id", [id])).rows
+    const [first] = await asked(id)
+    expect((await nextDay(id)).tell).toEqual([id])
+    const [, second] = await asked(id)
+    expect(second).not.toBe(first)
+    expect(await told()).toEqual([{ user_id: first, kind: "submitted" }, { user_id: first, kind: "reminder" }, { user_id: second, kind: "submitted" }])
+    for (const n of [3, 4, 4, 4]) { await nextDay(id); expect(await asked(id)).toHaveLength(n) }
+    expect(new Set(await asked(id))).toEqual(new Set([boss, boss2, manager, admin]))
+    // Never more than one reminder for each person, however long it takes.
+    expect((await told()).filter((t) => t.kind === "reminder")).toHaveLength(4)
+  })
+  it("asks someone else at once when whoever was asked can no longer approve, and tells the author when nobody can", async () => {
+    if (!(await isWorkday())) return
+    await call("set_approval_flow", admin, [{ name: "Review", from: null, people: [boss, boss2] }], 1)
+    const id = await draft(); await submit(id)
+    const [first] = await asked(id), second = first === boss ? boss2 : boss
+    const role = (who: string, to: string | null) => db.query("update profiles set role=$2 where id=$1", [who, to])
+    try {
+      await role(first, "salesperson"); await db.query("truncate private.daily_runs")
+      expect((await call("daily_check")).tell).toEqual([id])
+      expect(await asked(id)).toEqual([first, second])
+      expect(await call("approval_state", id)).toEqual({ can: [second], asked: [second] })
+      await role(second, null); await db.query("truncate private.daily_runs"); await call("daily_check")
+      expect(await call("approval_state", id)).toEqual({ can: [], asked: [] })
+      expect((await db.query("select user_id from notifications where kind='stuck'")).rows).toEqual([{ user_id: sales }])
+      await refuses(decide(id, "approved", "", second), /no role yet/)
+      // The way out: take it back, change the flow, and send it again.
+      await call("withdraw_proposal", sales, id)
+      expect((await row("select count(*)::int n from notifications where kind='stuck'")).n).toBe(0)
+      await refuses(submit(id), /Nobody else can approve this proposal at the moment/)
+      await call("set_approval_flow", admin, ONE_STAGE, 2); await submit(id); await decide(id, "approved", "", manager)
+    } finally { await role(boss, "approver"); await role(boss2, "approver") }
+  })
+})
+
+describe("the approval flow", () => {
+  type Stage = { name: string; from: number | null; people: string[] | null }
+  const stage = (name: string, from: number | null = null, people: string[] | null = null): Stage => ({ name, from, people })
+  const setFlow = async (...stages: Stage[]) => call("set_approval_flow", admin, stages, (await row("select version from approval_flow")).version)
+  const priced = async (estimated_pricing: string) => draft({ ...intake, estimated_pricing })
+  const at = (id: string) => row("select status, round, stage, stages from proposals where id=$1", id)
+  /** A decision from a page that shows where the proposal is now. */
+  const say = async (who: string, id: string, decision = "approved", { round, stage: n }: { round?: number; stage?: number } = {}, save = true) => {
+    const v = await at(id)
+    return call("decide_proposal", who, id, await rev(id), decision, decision === "approved" ? "" : "Shorter", save, round ?? v.round, n ?? v.stage)
+  }
+  const deliveries = async (id: string) => (await row("select count(*)::int n from deliveries where proposal_id=$1", id)).n
+
+  it("asks whoever has the least waiting, and on a tie whoever was asked longest ago", async () => {
+    const ids: string[] = []
+    for (let n = 0; n < 5; n++) { const id = await draft(); await submit(id); ids.push(id) }
+    const who = (await Promise.all(ids.map(asked))).map((a) => a[0])
+    expect(new Set(who.slice(0, 4)).size).toBe(4)
+    expect(who[4]).toBe(who[0])
+    // The third person decides theirs, so they have the least waiting now.
+    await decide(ids[2], "approved", "", who[2])
+    const next = await draft(); await submit(next)
+    expect(await asked(next)).toEqual([who[2]])
+  })
+  it("lets others in the stage step in, and gives it back to the same person after changes", async () => {
+    const id = await draft(); await submit(id)
+    const [first] = await asked(id), helper = [boss, boss2, manager, admin].find((w) => w !== first)!
+    await say(helper, id, "changes_requested"); await submit(id)
+    expect(await asked(id)).toEqual([helper])
+  })
+  it("sends a proposal through the stages its price calls for", async () => {
+    await setFlow(stage("Review"), stage("Management", 5_000_000, [admin]), stage("Director", 20_000_000, [boss2]))
+    const all = ["Review", "Management", "Director"]
+    for (const [price, names] of [
+      ["₦4,999,999.99", all.slice(0, 1)], ["₦5,000,000", all.slice(0, 2)], ["₦4,000,000 to ₦5,000,000, half upfront", all.slice(0, 2)], ["₦25,000,000 before VAT", all],
+      ["₦0", all.slice(0, 1)], ["NGN 6,000,000, half upfront", all.slice(0, 2)], ["N6,000,000: half to start", all.slice(0, 2)],
+      // Nothing is converted, and what cannot be read is not waved through.
+      ["$500", all], ["GHS 5,000 to GHS 6,000", all], ["₦1.6m", all], ["To be agreed", all],
+    ] as const) {
+      const id = await priced(price), plan = await call("approval_plan", id)
+      expect([price, plan.stages.map((s: Stage) => s.name), plan.enough]).toEqual([price, names, true])
+    }
+  })
+  it("reads the same amount from a saved price as the form does", async () => {
+    for (const typed of ["₦1.6m, half upfront", "N1.6 million", "₦2-3m", "₦500k-₦700k, half now", "₦200k a month", "₦1,650,000: half to start", "₦12,500.5", "₦0", "₦900,000 to 3 branches", "$5,000", "KES 40,000", "£1,200 to £1,500, monthly"]) {
+      const line = tidyPrice(typed), price = priceFields(line)
+      expect([line, Number((await db.query("select private.naira($1) n", [line])).rows[0].n ?? NaN)]).toEqual([line, price.currency === "NGN" ? topOf(price) : NaN])
+    }
+  })
+  it("makes the PDF, saves the client and tells the author only after the last stage", async () => {
+    await setFlow(stage("Review"), stage("Management", 5_000_000, [admin]))
+    const id = await priced("₦6,000,000"); await submit(id)
+    const [first] = await asked(id)
+    expect(first).not.toBe(admin)
+    expect(await say(first, id, "approved", {}, false)).toBeNull()
+    expect([await at(id), await deliveries(id), await clients()]).toMatchObject([{ status: "in_review", stage: 2 }, 0, []])
+    expect(await asked(id)).toEqual([admin])
+    expect((await db.query("select user_id, kind, note from notifications")).rows).toEqual([{ user_id: admin, kind: "submitted", note: "2 of 2, Management" }])
+    await refuses(say(admin, id, "approved", {}, false), /is a new client/)
+    expect(await say(admin, id)).not.toBeNull()
+    expect([await status(id), await deliveries(id), (await clients()).length]).toEqual(["approved", 1, 1])
+    expect((await db.query("select stage, stage_name, decided_by from approvals order by stage")).rows).toEqual([{ stage: 1, stage_name: "Review", decided_by: first }, { stage: 2, stage_name: "Management", decided_by: admin }])
+    expect((await db.query("select summary from events where type like 'approval.%' order by id")).rows.map((r) => r.summary)).toEqual(["Sent for approval", "Approved stage 1 of 2, Review", "Approved the proposal"])
+  })
+  it("keeps someone for a later stage that cannot do without them", async () => {
+    await setFlow(stage("Review"), stage("Management", null, [admin]))
+    const id = await draft(), plan = await call("approval_plan", id)
+    expect(new Set(plan.stages[0].people)).toEqual(new Set([boss, boss2, manager]))
+    expect(plan.stages[1].people).toEqual([admin])
+    await submit(id)
+    await refuses(say(admin, id), /You are needed for a later stage, so someone else has to decide 1\. Review/)
+    // Two people for two later stages are both kept.
+    await call("withdraw_proposal", sales, id)
+    await setFlow(stage("Review"), stage("Management", null, [admin, manager]), stage("Director", null, [admin, manager]))
+    expect(new Set((await call("approval_plan", id)).stages[0].people)).toEqual(new Set([boss, boss2]))
+  })
+  it("never counts one person twice, and refuses people from outside the stage", async () => {
+    await setFlow(stage("Review", null, [boss, boss2]), stage("Management"))
+    const id = await draft(); await submit(id)
+    await refuses(say(manager, id), /You are not one of the people who decide 1\. Review/)
+    await say(boss, id)
+    await refuses(say(boss, id), /You already approved this proposal\. It now waits for someone else at 2\. Management/)
+    expect((await call("approval_state", id)).can).not.toContain(boss)
+    await say(boss2, id)
+    expect(await status(id)).toBe("approved")
+  })
+  it("refuses a decision from a page that is out of date", async () => {
+    await setFlow(stage("Review"), stage("Management", null, [admin, manager]))
+    const id = await draft(); await submit(id)
+    await say(boss, id)
+    await refuses(say(manager, id, "approved", { stage: 1 }), /changed since you opened it/)
+    await call("withdraw_proposal", sales, id); await submit(id)
+    // The version is the same, but this is a new round, so the first approval is needed again.
+    await refuses(say(boss, id, "approved", { round: 1 }), /changed since you opened it/)
+    // The version of the app before this one does not say which stage it means.
+    await refuses(decide(id), /changed since you opened it/)
+    expect(await at(id)).toMatchObject({ round: 2, stage: 1, status: "in_review" })
+  })
+  it("starts again at the first stage after changes, a withdrawal or an edit", async () => {
+    await setFlow(stage("Review", null, [boss]), stage("Management", null, [admin]))
+    const id = await draft(); await submit(id)
+    await say(boss, id); await say(admin, id, "changes_requested")
+    expect(await status(id)).toBe("draft")
+    await submit(id); expect([await at(id), await asked(id)]).toMatchObject([{ round: 2, stage: 1 }, [boss]])
+    await say(boss, id); await call("withdraw_proposal", sales, id); await submit(id)
+    expect([await at(id), await asked(id)]).toMatchObject([{ round: 3, stage: 1 }, [boss]])
+    await say(boss, id); await say(admin, id); await call("reopen_proposal", sales, id); await submit(id)
+    expect(await at(id)).toMatchObject({ round: 4, stage: 1, status: "in_review" })
+  })
+  it("does not touch what the client has when a new version gets its first approval", async () => {
+    const a = await approved(); await allow().catch(() => {})
+    await call("begin_send", sales, a.id, a.delivery); await call("finish_send", sales, a.delivery, "sent", "re_1", null, null)
+    await setFlow(stage("Review"), stage("Management", null, [admin]))
+    await call("reopen_proposal", sales, a.id); await submit(a.id)
+    expect(await say(boss, a.id)).toBeNull()
+    expect((await db.query("select id, pdf_path from deliveries where proposal_id=$1", [a.id])).rows).toEqual([{ id: a.delivery, pdf_path: "x.pdf" }])
+  })
+  it("leaves what is waiting as it was sent when the flow changes, and refuses to send with an old view of it", async () => {
+    const id = await draft(); await submit(id)
+    const later = await draft(), { version } = await call("approval_plan", later)
+    await setFlow(stage("Review"), stage("Management", null, [admin]))
+    expect(await say(boss, id)).not.toBeNull()
+    await refuses(call("submit_proposal", sales, later, await rev(later), 0, version), /approval stages changed while this page was open/)
+    await call("submit_proposal", sales, later, await rev(later), 0, version + 1)
+    expect((await at(later)).stages).toHaveLength(2)
+  })
+  it("counts two decisions at the same moment one after the other", async () => {
+    await setFlow(stage("Review"), stage("Management", null, [admin, manager]))
+    const id = await draft(); await submit(id)
+    const second = new pg.Client(`${base}/koya_test`), revision = await rev(id); await second.connect()
+    try {
+      const ask = (c: pg.Client, who: string) => c.query("select decide_proposal($1,$2,$3,'approved','',true,1,1)", [who, id, revision]).then(() => "ok", (e: Error) => e.message)
+      const both = await Promise.all([ask(db, boss), ask(second, boss2)])
+      expect(both.sort()).toEqual(["This proposal changed since you opened it. Reload the page and read it again.", "ok"])
+      expect(await at(id)).toMatchObject({ stage: 2, status: "in_review" })
+    } finally { await second.end() }
+  })
+  it("refuses to send what could never be approved", async () => {
+    await setFlow(stage("Review"), stage("Management", 5_000_000, [admin]))
+    const own = await call("create_proposal", admin, { ...intake, estimated_pricing: "₦6,000,000" })
+    await call("save_run", admin, own, await call("begin_run", admin, own, "draft"), SIX, null)
+    expect((await call("approval_plan", own)).enough).toBe(false)
+    await refuses(call("submit_proposal", admin, own, await rev(own), 0), /goes through 2 stages, each with a different person, and there are not enough/)
+    expect(await at(own)).toMatchObject({ status: "draft", round: 0 })
+  })
+  it("saves only a flow that makes sense, for admins only, and logs it in words", async () => {
+    const no = (why: RegExp, ...stages: unknown[]) => refuses(call("set_approval_flow", admin, stages, 1), why)
+    await no(/1 to 8 stages/)
+    await no(/1 to 8 stages/, ...Array.from({ length: 9 }, (_, n) => stage(`S${n}`)))
+    await no(/Give stage 2 a name/, stage("Review"), stage("  "))
+    await no(/Give stage 1 a name/, stage("x".repeat(41)))
+    await no(/Two stages are called “review”/, stage("Review"), stage("review"))
+    await no(/first stage has to cover every proposal/, stage("Review", 5))
+    for (const from of [0, -5, 1e12]) await no(/amount above zero for “Two”/, stage("Review"), stage("Two", from))
+    await no(/Choose at least one person for “Two”/, stage("Review"), stage("Two", 5, []))
+    // A salesperson cannot approve, so they do not count.
+    await no(/Choose at least one person for “Two”/, stage("Review"), stage("Two", 5, [sales, crypto.randomUUID()]))
+    await no(/not enough people/, stage("One", null, [boss]), stage("Two", null, [boss]))
+    await no(/not enough people/, ...["1", "2", "3", "4", "5"].map((n) => stage(n)))
+    for (const who of [sales, boss, manager]) await refuses(call("set_approval_flow", who, ONE_STAGE, 1), /does not allow this/)
+    await call("set_approval_flow", admin, [stage(" Review "), stage("Management", 5_000_000, [admin, admin])], 1)
+    await refuses(call("set_approval_flow", admin, ONE_STAGE, 1), /Someone else changed the approval flow/)
+    expect(await row("select version, stages from approval_flow")).toEqual({ version: 2, stages: [stage("Review"), stage("Management", 5_000_000, [admin])] })
+    await setFlow(stage("Review"), stage("Management", 5_000_000, [admin]))
+    expect((await db.query("select summary from events where type='settings.approval_flow'")).rows).toEqual([{ summary: "Changed the approval flow to 1. Review (every proposal, anyone who can approve); 2. Management (from ₦5,000,000, admin)" }])
+  })
+  it("is not open to browsers, and shows who was asked only with the proposal", async () => {
+    const id = await draft(); await submit(id)
+    for (const who of [sales, boss, admin]) await refuses(as(who, "select * from approval_flow"), /permission denied/)
+    expect([(await as(sales, "select 1 from approval_asks")).length, (await as(other, "select 1 from approval_asks")).length]).toEqual([1, 0])
+    await refuses(as(boss, `insert into approval_asks (proposal_id, round, stage, user_id) values ('${id}', 1, 1, '${boss2}')`), /permission denied/)
+    for (const f of [`approval_plan('${id}')`, `approval_state('${id}')`, `set_approval_flow('${admin}','[]',1)`]) await refuses(as(admin, `select ${f}`), /permission denied/)
+  })
+  it("always reaches the end, whatever the flow and whoever steps in", async () => {
+    // The same numbers every time, so a failure can be repeated.
+    let seed = 7
+    const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n }
+    const everyone = [boss, boss2, manager, admin]
+    /** Whether the stages can each get a person of their own, found by trying everything. */
+    const works = (stages: Stage[], used: string[] = []): boolean =>
+      !stages.length || everyone.some((w) => !used.includes(w) && (!stages[0].people || stages[0].people.includes(w)) && works(stages.slice(1), [...used, w]))
+    let ended = 0
+    for (let n = 0; n < 60; n++) {
+      await db.query("truncate proposals cascade")
+      const stages = Array.from({ length: 1 + random(4) }, (_, i) => stage(`S${i + 1}`, null, random(3) ? everyone.filter(() => random(2)) : null)).filter((s) => !s.people || s.people.length)
+      if (!stages.length) continue
+      const saved = await setFlow(...stages).then(() => true, (e: Error) => { expect(e.message).toMatch(/not enough people/); return false })
+      expect([stages, saved]).toEqual([stages, works(stages)])
+      if (!saved) continue
+      const id = await draft({ ...intake, company_name: `Flow ${n}` }); await submit(id)
+      const did: string[] = []
+      while ((await status(id)) === "in_review") {
+        const { can, asked: who } = await call("approval_state", id)
+        expect(who).toHaveLength(1); expect(can).toContain(who[0])
+        const next = can[random(can.length)]
+        await say(next, id); did.push(next)
+      }
+      expect([new Set(did).size, await status(id)]).toEqual([stages.length, "approved"]); ended++
+    }
+    expect(ended).toBeGreaterThan(20)
   })
 })

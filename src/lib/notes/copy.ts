@@ -26,7 +26,8 @@ function fold(source: string) {
 const SCALE_AFTER = /^(?:[.,]\d|\s?%|\s?(?:k|m|mn|bn|thousand|million|billion|percent|naira|dollars?|pounds?|euros?)\b)/
 const MONEY_BEFORE = /(?:\d[.,]|[₦$€£₵#]\s?|\b(?:n|ngn|usd|gbp|eur)\s)$/
 
-export type Found = { text: string; line: string; sentence: string }
+/** `line` is shown, cut to the words around the match if it is long. `at` is where that line starts, so two finds in one line are shown once. */
+export type Found = { text: string; line: string; at: number; sentence: string }
 
 /** The piece of the notes that Claude quoted, with the line and sentence it stands in. Null if it is not there as whole words and whole amounts. */
 export function findInNotes(quote: string, notes: string): Found | null {
@@ -48,7 +49,7 @@ export function findInNotes(quote: string, notes: string): Found | null {
     const line = source.slice(from, to < 0 ? undefined : to).replace(/\s+/g, " ").trim()
     const text = source.slice(start, end).replace(/\s+/g, " ")
     const sentence = sentenceStart(source.slice(from, start)) + text + sentenceEnd(source.slice(end, to < 0 ? undefined : to))
-    return { text, line: line.length > 200 ? around(line, source.slice(start, end)) : line, sentence: sentence.replace(/\s+/g, " ").trim() }
+    return { text, at: from, line: line.length > 200 ? around(line, source.slice(start, end)) : line, sentence: sentence.replace(/\s+/g, " ").trim() }
   }
   return null
 }
