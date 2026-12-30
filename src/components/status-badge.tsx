@@ -1,10 +1,10 @@
-import { BadgeCheckIcon, HourglassIcon, LoaderCircleIcon, OctagonXIcon, PencilLineIcon, SendIcon } from "lucide-react"
+import { BadgeCheckIcon, ClockIcon, LoaderCircleIcon, OctagonXIcon, PencilLineIcon, SendIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { STATUS } from "@/lib/proposal/status"
 import type { Status } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-const ICON = { draft: PencilLineIcon, in_review: HourglassIcon, approved: BadgeCheckIcon, sending: LoaderCircleIcon, sent: SendIcon, delivery_failed: OctagonXIcon }
+const ICON = { draft: PencilLineIcon, in_review: ClockIcon, approved: BadgeCheckIcon, sending: LoaderCircleIcon, sent: SendIcon, delivery_failed: OctagonXIcon }
 const TONE = { neutral: "text-muted-foreground", warning: "text-warning", success: "text-success", error: "text-destructive" }
 
 export function StatusBadge({ status }: { status: Status }) {

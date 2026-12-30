@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { after } from "next/server"
-import { BadgeCheckIcon, FileSignatureIcon, HourglassIcon, MessageSquareWarningIcon, OctagonXIcon, PlusIcon } from "lucide-react"
+import { BadgeCheckIcon, ClockIcon, FileSignatureIcon, MessageSquareWarningIcon, OctagonXIcon, PlusIcon } from "lucide-react"
 import { SiteHeader } from "@/components/layout/site-header"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils"
 export const metadata: Metadata = { title: "Dashboard" }
 
 const ICON = {
-  decide: { Icon: HourglassIcon, tone: "text-warning", label: "Waiting" }, send: { Icon: BadgeCheckIcon, tone: "text-success", label: "Approved" },
+  decide: { Icon: ClockIcon, tone: "text-warning", label: "Waiting" }, send: { Icon: BadgeCheckIcon, tone: "text-success", label: "Approved" },
   change: { Icon: MessageSquareWarningIcon, tone: "text-warning", label: "Changes requested" }, fix: { Icon: OctagonXIcon, tone: "text-destructive", label: "Failed" },
 }
 const SHOWN = 8

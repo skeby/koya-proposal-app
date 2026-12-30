@@ -1,6 +1,6 @@
 "use client"
 
-import { ActivityIcon, ChevronsUpDownIcon, ContactRoundIcon, FileCheckIcon, FileSignatureIcon, GaugeIcon, LogOutIcon, SettingsIcon, UsersIcon } from "lucide-react"
+import { ActivityIcon, ChevronsUpDownIcon, ContactRoundIcon, FileCheckIcon, FileSignatureIcon, LogOutIcon, PanelsTopLeftIcon, SettingsIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
@@ -25,7 +25,7 @@ export function AppSidebar({ me, waiting }: { me: Me; waiting: number }) {
   useEffect(watchTheme, [])
 
   const items = [
-    { title: "Dashboard", href: "/dashboard", icon: GaugeIcon, active: path === "/dashboard" },
+    { title: "Dashboard", href: "/dashboard", icon: PanelsTopLeftIcon, active: path === "/dashboard" },
     { title: "Proposals", href: "/proposals", icon: FileSignatureIcon, active: path.startsWith("/proposals"), badge: waiting },
     { title: "Clients", href: "/clients", icon: ContactRoundIcon, active: path === "/clients" },
     ...(can(me, "see_team") ? [{ title: "Team", href: "/team", icon: UsersIcon, active: path === "/team" }] : []),
