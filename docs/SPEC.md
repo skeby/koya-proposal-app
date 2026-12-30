@@ -74,7 +74,7 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. Who writes can start a proposal from a client. Who manages clients can add or remove one |
 | Team | Who sees the team (admins) | Who has which role, and what each role allows, read from the table the database checks. Everyone else is sent to the Dashboard, and the database gives them only their own account and role. Names still show on proposals and in Activity. Roles are changed in Supabase |
 | Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures. The page is in the address. Admins have a Failure drill button: it makes the next Claude, approval, PDF, email or logging step fail once, to show how failures are handled |
-| Settings | Everyone | Where this person's notifications go: under the bell (always), from the browser and by email, each of the last two with a switch. Opened from the account menu and from the bell |
+| Settings | Everyone | Where this person's notifications go: in-app (always on), desktop (from the browser, while the app is open) and email, each of the last two with a switch. Opened from the account menu and from the bell |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
 **Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.

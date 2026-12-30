@@ -24,7 +24,7 @@ function Row({ title, id, note, control, children }: { title: string; id?: strin
 export function NotificationSettings(props: { email: string; on: boolean }) {
   return (
     <ul className="divide-y rounded-lg border">
-      <Row title="In the app" note="Everything is listed under the bell at the top of the page." control={<span className="text-muted-foreground text-sm">Always on</span>} />
+      <Row title="In-app notifications" note="Listed under the bell at the top of every page." control={<span className="text-muted-foreground text-sm">Always on</span>} />
       <BrowserRow />
       <EmailRow {...props} />
     </ul>
@@ -42,9 +42,9 @@ function BrowserRow() {
   }
   const note = state?.permission === "missing" ? "This browser cannot show notifications."
     : state?.permission === "denied" ? "This browser blocks notifications from the app. Allow them in the site settings, beside the address bar, then reload the page."
-    : "Shown while the app is open in a tab that you are not looking at. Each browser has its own switch."
+    : "Pop up on this computer while the app is open and you are doing something else. Set separately in each browser."
   return (
-    <Row title="On this computer" id="browser-title" note={note}
+    <Row title="Desktop notifications" id="browser-title" note={note}
       control={<Switch aria-labelledby="browser-title" checked={state?.on ?? false} disabled={!state || state.permission === "missing" || state.permission === "denied"} onCheckedChange={(on) => void flip(on)} />} />
   )
 }
@@ -54,7 +54,7 @@ function EmailRow({ email, on: saved }: { email: string; on: boolean }) {
   const [on, setOn] = useState(saved)
   const flip = (next: boolean) => { setOn(next); run(() => setNotifyByEmail(next), { failed: () => setOn(!next) }) }
   return (
-    <Row title="By email" id="email-title" note={<>Sent to <span className="text-foreground">{email}</span>, the address you sign in with.</>}
+    <Row title="Email notifications" id="email-title" note={<>Sent to <span className="text-foreground">{email}</span>, the address you sign in with.</>}
       control={<Switch aria-labelledby="email-title" checked={on} disabled={busy} onCheckedChange={flip} />}>
       {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
     </Row>

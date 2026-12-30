@@ -96,11 +96,11 @@ function Offer() {
   const accept = async () => {
     await turnOnBrowserNotices()
     setShown(false)
-    if (browserPermission() === "denied") toast.info("Your browser blocks these now", { description: "You can allow them in its site settings, beside the address bar." })
+    if (browserPermission() === "denied") toast.info("Your browser blocks notifications now", { description: "You can allow them in its site settings, beside the address bar." })
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2 pr-2 pl-4 text-sm">
-      <p>Get these on your computer?</p>
+      <p>Get desktop notifications?</p>
       <div className="flex max-sm:-ml-3"><Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => { notNow(); setShown(false) }}>Not now</Button><Button size="sm" variant="secondary" onClick={() => void accept()}>Turn on</Button></div>
     </div>
   )

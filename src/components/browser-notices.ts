@@ -22,7 +22,7 @@ export function notNow() { try { localStorage.setItem(LATER, "1") } catch {} }
 export async function turnOnBrowserNotices(): Promise<boolean> {
   if (browserPermission() === "default") await Notification.requestPermission()
   setBrowserNotices(true)
-  return browserNoticesOn() && showNotice("Notifications are on", "You will see new ones here while the app is open.", "koya-on")
+  return browserNoticesOn() && showNotice("Desktop notifications are on", "You will see new ones here while the app is open.", "koya-on")
 }
 
 /** The same tag in several tabs shows one notification. On some phones a page may not show any, and throws. */
