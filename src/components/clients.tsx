@@ -47,12 +47,12 @@ export function AddClient() {
   )
 }
 
-export function ClientList({ rows, manages, writes }: { rows: ClientRow[]; manages: boolean; writes: boolean }) {
+export function ClientList({ rows, searched, manages, writes }: { rows: ClientRow[]; searched: boolean; manages: boolean; writes: boolean }) {
   const { busy, run } = useAction()
   if (!rows.length) {
     return (
-      <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><ContactRoundIcon /></EmptyMedia><EmptyTitle>No clients yet</EmptyTitle>
-        <EmptyDescription>A client is saved here when their first proposal is approved.</EmptyDescription></EmptyHeader></Empty>
+      <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><ContactRoundIcon /></EmptyMedia><EmptyTitle>{searched ? "No client matches" : "No clients yet"}</EmptyTitle>
+        <EmptyDescription>{searched ? "Try part of the company, the person's name or the address." : "A client is saved here when their first proposal is approved."}</EmptyDescription></EmptyHeader></Empty>
     )
   }
   const actions = (c: ClientRow) => (

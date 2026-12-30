@@ -243,7 +243,7 @@ async function aiRun(
     await rpc("fail_run", {
       p_actor: me.id, p_id: id, p_run: run, p_step: error instanceof AIError ? "ai" : "saving", p_error: message, p_raw: raw,
     }).catch((e) => console.error("[fail_run]", e))
-    alertFailure(await getProposal(id), me.id, error instanceof AIError ? "AI writing" : "Saving the text", message, raw)
+    alertFailure(await getProposal(id), me.id, error instanceof AIError ? "Writing" : "Saving the text", message, raw)
     throw new AppError(message)
   } finally {
     refresh()
@@ -341,7 +341,7 @@ export async function submitForApproval(id: string, revision: number, checked: n
       const wrong = refuse(f.key, proposal.intake[f.key] ?? "")
       if (wrong) throw new AppError(`${f.label}: ${wrong} Correct it in Inputs first.`)
     }
-    const toCheck = pointsToCheck(proposal, sections, checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names), await addressesInNotes(proposal, materials)).length
+    const toCheck = pointsToCheck(proposal, sections, checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names), await addressesInNotes(proposal, materials), materials).length
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
     await guarded(proposal, me.id, "Approval", "The proposal could not be sent for approval. Nothing was changed. Try again.", () =>
       rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck, p_flow: z.number().int().parse(flow) }))

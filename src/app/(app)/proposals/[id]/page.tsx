@@ -13,9 +13,8 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pageUser } from "@/lib/auth"
-import { addressesInNotes, approvalPlan, approvalState, contentOf, getApprovalFlow, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, knownProposals, listProposals, people } from "@/lib/data"
+import { addressesInNotes, approvalPlan, approvalState, clientCheck, contentOf, getApprovalFlow, getApprovals, getMaterials, getProposal, getSections, getVersions, namesOf } from "@/lib/data"
 import { isPerPart } from "@/lib/approval"
-import { otherAddresses, sameClient, savedClient } from "@/lib/clients"
 import { can, onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
@@ -30,8 +29,11 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ProposalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [sections, materials, versions, approvals, names, state] = await Promise.all([getSections(id), getMaterials(id), getVersions(id), getApprovals(id), people(), approvalState(id)])
-  const { mine } = onProposal(me, proposal), nameOf = (who: string) => names[who]?.full_name ?? "someone who left"
+  const [sections, materials, versions, approvals, state] = await Promise.all([getSections(id), getMaterials(id), getVersions(id), getApprovals(id), approvalState(id)])
+  // Only the people this page can show.
+  const writers = [...Object.values(sections), ...versions].map((v) => v.author_id)
+  const names = await namesOf([...writers, ...approvals.map((a) => a.decided_by), ...(state?.can ?? []), ...(state?.asked ?? [])])
+  const { mine } = onProposal(me, proposal), nameOf = (who: string) => names[who] ?? "someone who left"
   const written = Object.keys(sections).length === 6
   const live = runIsLive(proposal)
   const problem = runProblem(proposal)
@@ -75,7 +77,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
       return shell(
         <section className="mx-auto grid max-w-2xl gap-4 py-6">
           <h2 className="text-lg font-semibold">These notes are too thin to write from</h2>
-          <p className="text-muted-foreground text-sm">The AI would have to make things up. Answer what you can, or ask the client:</p>
+          <p className="text-muted-foreground text-sm">The rest would have to be made up. Answer what you can, or ask the client:</p>
           <ul className="list-disc space-y-2 rounded-lg border py-4 pr-4 pl-8 text-sm">{check.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ul>
           <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`${base}/inputs`}>Add the answers</Link></Button><GenerateButton proposal={proposal} anyway label="Write it anyway" variant="outline" /></div>
         </section>
@@ -85,7 +87,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
       <Empty className="border">
         <EmptyHeader><EmptyMedia variant="icon"><WandSparklesIcon /></EmptyMedia><EmptyTitle>No draft yet</EmptyTitle>
           <EmptyDescription>{!mine ? "The salesperson has not generated this proposal yet."
-            : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "The AI writes six sections from your inputs. You can edit every one of them."}</EmptyDescription></EmptyHeader>
+            : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "Your inputs become six sections. You can edit every one of them."}</EmptyDescription></EmptyHeader>
         {mine && <EmptyContent>{needed.length ? <Button asChild size="sm"><Link href={`${base}/inputs`}>Go to Inputs</Link></Button> : <GenerateButton proposal={proposal} />}</EmptyContent>}
       </Empty>
     )
@@ -93,30 +95,27 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
 
   if (mine && proposal.status === "draft") {
     // The page reaches the browser with everything passed to the editor, so it gets the names it shows and no others.
-    const clients = await getClients(), others = savedClient(clients, proposal) ? [] : otherAddresses(clients, proposal)
-    const [plan, flow] = await Promise.all([approvalPlan(id), getApprovalFlow()])
-    const writers = new Set([...Object.values(sections), ...versions].map((v) => v.author_id))
+    const { others } = await clientCheck(proposal.client_email, proposal.company_name)
+    const [plan, flow] = await Promise.all([approvalPlan(id), getApprovalFlow()]), who = await namesOf(plan.stages.flatMap((s) => s.people))
     return shell(
       <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} addresses={await addressesInNotes(proposal, materials)} me={me.id}
-        names={Object.fromEntries(Object.values(names).filter((p) => writers.has(p.id)).map((p) => [p.id, p.full_name]))} others={others}
-        plan={{ version: plan.version, enough: plan.enough, stages: plan.stages.map((s) => ({ ...s, people: s.people.map(nameOf).sort() })), recurring: flow.stages.some((s) => s.from !== null) && isPerPart(proposal.intake.estimated_pricing) }}
-        feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by]?.full_name ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
+        names={Object.fromEntries(writers.map((w) => [w, names[w]]))} others={others}
+        plan={{ version: plan.version, enough: plan.enough, stages: plan.stages.map((s) => ({ ...s, people: s.people.map((p) => who[p] ?? "someone who left").sort() })), recurring: flow.stages.some((s) => s.from !== null) && isPerPart(proposal.intake.estimated_pricing) }}
+        feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by] ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
     )
   }
 
   const content = contentOf(proposal, sections)
   const doc = buildDocument(content)
   if (deciding) {
-    const points = pointsToCheck(proposal, sections, checks, await addressesInNotes(proposal, materials)), clients = await getClients(), saved = Boolean(savedClient(clients, proposal)), others = otherAddresses(clients, proposal)
-    const owners = Object.fromEntries((await listProposals()).map((p) => [p.id, names[p.owner_id]?.full_name ?? "someone else"]))
-    const same = sameClient(await knownProposals(id), proposal).map((k) => ({ id: k.id, company: k.company, status: k.status, owner: owners[k.id] }))
+    const points = pointsToCheck(proposal, sections, checks, await addressesInNotes(proposal, materials), materials), { saved, others, same, known } = await clientCheck(proposal.client_email, proposal.company_name, id)
     // What was decided before this round: what an approver asked for then, and the price they saw.
     const before = approvals.find((a) => a.round !== proposal.round), price = before?.content.intake.estimated_pricing ?? ""
     const next = stages[proposal.stage ?? stages.length]
     return shell(
       <div className="grid items-start gap-6 text-sm lg:gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} /></div>
-        <ReviewPanel proposal={proposal} materials={materials} points={points} saved={saved} others={others} same={same}
+        <ReviewPanel proposal={proposal} materials={materials} points={points} saved={saved} others={others} same={same} known={known}
           stages={shownStages} asks={state?.asked.length && !state.asked.includes(me.id) ? waits : null} last={!next} oldPrice={price && tidyPrice(price) !== tidyPrice(proposal.intake.estimated_pricing) ? price : null}
           recurring={isPerPart(proposal.intake.estimated_pricing) && (await getApprovalFlow()).stages.some((s) => s.from !== null)}
           asked={before?.decision === "changes_requested" ? { name: before.decided_by === me.id ? "You" : nameOf(before.decided_by), comment: before.comment ?? "", at: before.decided_at } : null} />

@@ -12,6 +12,7 @@ import { Ago } from "@/components/time"
 import { inputsKey } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { PriceField, priceBox } from "@/components/proposal/price-field"
+import { useClientCheck, type FirstCheck } from "@/components/proposal/use-client-check"
 import { useIntake } from "@/components/proposal/use-intake"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -23,17 +24,17 @@ import type { Result } from "@/lib/errors"
 import { EMAIL, FIELDS, intakeSchema, isBlank, type FieldKey } from "@/lib/proposal/fields"
 import { priceFields } from "@/lib/proposal/price"
 import { inWords } from "@/lib/proposal/review"
-import { otherAddresses, sameClient, savedClient, type Known } from "@/lib/clients"
+import type { ClientCheck } from "@/lib/clients"
 import { STATUS } from "@/lib/proposal/status"
 import { odd } from "@/lib/proposal/terms"
-import type { Client, Intake } from "@/lib/types"
+import type { Intake } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 const GROUPS: { title: string; note: string; fields: FieldKey[] }[] = [
   { title: "Client", note: "Needed to start.", fields: ["client_name", "client_email", "company_name"] },
   { title: "Call", note: "", fields: ["date_of_call", "salesperson_name", "client_needs_summary"] },
   { title: "Project", note: "Leave a field empty if you do not know yet. The draft will mark it as To confirm.", fields: ["project_scope", "goals_and_objectives", "recommended_services"] },
-  { title: "Terms", note: "The AI never writes these. They are printed as they stand here.", fields: ["proposed_timeline", "estimated_pricing"] },
+  { title: "Terms", note: "These are never rewritten. They are printed as they stand here.", fields: ["proposed_timeline", "estimated_pricing"] },
 ]
 const SHORT = new Set<FieldKey>(["client_name", "client_email", "company_name", "date_of_call", "salesperson_name"])
 export const REQUIRED = new Set<FieldKey>(["client_name", "client_email", "company_name"])
@@ -53,16 +54,16 @@ const SPAN: Partial<Record<FieldKey, string>> = {
 /** What to say under a field after a fill, and whether it needs a look. */
 export type Hint = { needsLook: boolean; body: React.ReactNode }
 
-type Saved = Pick<Client, "email" | "company_name">[]
-
-export function IntakeForm({ intake, today, clients, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside, picker, saidAfter, known = [], extra, extraSaved }: {
-  intake: ReturnType<typeof useIntake>; today: string; clients: Saved
+export function IntakeForm({ intake, today, check = null, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside, picker, saidAfter, extra, extraSaved, id = null }: {
+  intake: ReturnType<typeof useIntake>; today: string
+  /** Whether the client is saved, as the page knows it. */
+  check?: FirstCheck | null
   save: (values: Intake) => Promise<Result<unknown>>
   /** What to say once it is saved. */
   saidAfter?: (answer: unknown) => string
   isNew?: boolean; readOnly?: boolean
-  /** Other proposals, to point out that this client has one already. */
-  known?: Known[]
+  /** The proposal this form belongs to. It is not pointed out as another one for the same client. */
+  id?: string | null
   /** Something else that is cleared with the form, such as "the notes", and whether it is saved with it. */
   extra?: string; extraSaved?: boolean
   /** Why saving has to wait, if it does. */
@@ -100,10 +101,8 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
 
   const [focused, setFocused] = useState<string | null>(null)
   const complete = EMAIL.test(values.client_email.trim()) && !isBlank(values.company_name)
-  const saved = complete && Boolean(savedClient(clients, values))
-  const others = complete && !saved ? otherAddresses(clients, values) : []
-  const already = isBlank(values.company_name) ? [] : sameClient(known, values)
-  const open = already[0] && already[0].status !== "sent"
+  const client = useClientCheck(values.client_email, values.company_name, id, check), others = (complete && client?.others) || []
+  const already = client?.same ?? [], open = already[0] && already[0].status !== "sent"
   /** What looks unusual, once the person has left the field. */
   const unusual = (key: FieldKey) => (readOnly || focused === key ? null : odd(key, values[key]))
 
@@ -146,7 +145,7 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                           (strange ? <span className="text-warning flex gap-1.5"><TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{strange}</span></span>
                             : hint ? <div className={cn("flex gap-1.5", hint.needsLook && "text-warning")}>{hint.needsLook && <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />}<div className="min-w-0 [overflow-wrap:anywhere]">{hint.body}</div></div>
                             : readOnly && isBlank(values[key]) ? "Not filled in." : readOnly ? ""
-                            : key === "client_email" && complete ? (saved ? "A saved client." : "A new client. The approver confirms this address.")
+                            : key === "client_email" && complete && client ? (client.saved ? "A saved client." : "A new client. The approver confirms this address.")
                             : isPrice && priceFields(values[key]).amount ? <>Printed as “{values[key].trim()}”</>
                             : field.hint)}
                     </div>
@@ -158,7 +157,7 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                   {open ? <TriangleAlertIcon className="text-warning mt-0.5 size-4 shrink-0" aria-hidden /> : <InfoIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />}
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {open ? "There is already a proposal for this client" : "The last proposal for this client was sent"}: <Link href={`/proposals/${already[0].id}`} className="underline underline-offset-4">{already[0].company}</Link>
-                    <span className="text-muted-foreground"> ({open && `${STATUS[already[0].status].label}, `}{open && "changed "}<Ago at={already[0].updated} />{already.length > 1 && `, and ${already.length - 1} more`})</span>. {open ? "Open it instead, or go on if this is a new project." : ""}
+                    <span className="text-muted-foreground"> ({open && `${STATUS[already[0].status].label}, `}{open && "changed "}<Ago at={already[0].updated} />{client!.known > 1 && `, and ${client!.known - 1} more`})</span>. {open ? "Open it instead, or go on if this is a new project." : ""}
                   </span>
                 </p>
               )}
@@ -186,10 +185,10 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
 }
 
 /** The inputs of a saved proposal. */
-export function SavedInputs({ proposal, today, clients, readOnly, known }: {
-  proposal: { id: string; revision: number; intake: Intake }; today: string; clients: Saved; readOnly: boolean; known: Known[]
+export function SavedInputs({ proposal, today, check, readOnly }: {
+  proposal: { id: string; revision: number; intake: Intake }; today: string; check: ClientCheck; readOnly: boolean
 }) {
   const intake = useIntake({ start: proposal.intake, memory: inputsKey(proposal.id), readOnly })
-  return <IntakeForm intake={intake} today={today} clients={clients} readOnly={readOnly} known={known} save={(values) => saveInputs(proposal.id, proposal.revision, values)}
+  return <IntakeForm intake={intake} today={today} check={{ ...check, email: proposal.intake.client_email, company: proposal.intake.company_name }} readOnly={readOnly} id={proposal.id} save={(values) => saveInputs(proposal.id, proposal.revision, values)}
     saidAfter={(named) => (named as string[]).length ? `Inputs saved, and the name updated in ${inWords(named as string[])}` : "Inputs saved"} />
 }

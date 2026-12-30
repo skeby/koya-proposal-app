@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 441 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 380 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 452 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 396 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -464,6 +464,29 @@ Dragging the stages came last (dnd-kit). A browser check found that a screen rea
 The first save on the live app failed: "UPDATE requires a WHERE clause". Supabase refuses that when the app calls the database, and the local Postgres does not. The page said that something went wrong and kept what was typed, and nothing was changed. A test now looks for this in every database function.
 
 After it: 441 code tests and 380 browser checks, all passing.
+
+## With many people, clients and proposals, 30 December
+
+The question was whether the lists still work when there is a lot in them. They read up to 1,000 or 2,000 rows and counted in the app. So the local database was filled with 500 people, 20,000 clients, 50,000 proposals, 505,000 log entries and 200,000 calls (`test/local/scale.sql`), and each page was timed.
+
+| Found | What changed |
+| --- | --- |
+| Every page read up to 2,000 proposals for the number in the sidebar | The database counts. 0.5 to 1.5 ms |
+| Only the last 1,000 deliveries were read, so an older failure would have been missing without a word. The cost on the dashboard stopped at 1,000 calls | Counted in the database, over everything |
+| The list of saved clients in the form came all at once | The database searches while a person types, 20 at a time. 6 to 20 ms with 20,000 clients |
+| The first version of the new functions was slow: 2.4 s to see what waits for an approver, 226 ms for a client search | It first looks at who was asked, and only then at who can decide. The search reads the clients once |
+| Times after that | List of proposals 16 ms for a salesperson and 90 ms for an approver, dashboard 41 and 103 ms, Activity 5 and 100 ms |
+
+| Failed first | Fix |
+| --- | --- |
+| The grey blocks shown while a page loads stood 24 px further in than the page, and there was no navbar (seen on the live app) | They take the exact place of the list. A test compares both positions |
+| A warning named an amount that nobody could find: "the material says ₦1,100,000" (seen on the live app) | It names the material, for example the email it is in, and links to it with the words marked |
+| 15 would have been found in "2015" when looking for the place of a quote (found while writing the test) | Only whole numbers count |
+| Texts that began with "The AI" did not read well (seen on the live app) | They say what happens: "Generated the full draft", "Writing is not available" . One text was missed, because the database put "AI" together itself (found in the live log before going online). A test now looks through every database function |
+| 6 checks in three browser suites failed | They expected an answer about a client at once, or the old texts. They now wait for the answer of the database |
+| A new check expected 4 clients for "company 2" and got 6 | The search was right: it looks for both words, so Company 02 and Company 12 count too |
+
+After it: 452 code tests and 396 browser checks, all passing.
 
 ## Known limits
 

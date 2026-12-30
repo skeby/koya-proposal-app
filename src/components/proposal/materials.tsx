@@ -1,9 +1,10 @@
 "use client"
 
 import { ClipboardPasteIcon, FileTextIcon, Trash2Icon, UploadIcon } from "lucide-react"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { pasteMaterial, removeMaterial, uploadMaterial } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
+import { Marked } from "@/components/proposal/marked"
 import { FILE_TYPES } from "@/components/proposal/notes-panel"
 import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -16,13 +17,33 @@ import { Textarea } from "@/components/ui/textarea"
 import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
 import type { Material } from "@/lib/types"
 
-export function Materials({ id, items, readOnly }: { id: string; items: Material[]; readOnly: boolean }) {
+/** `quotes`: words that a warning is about. They are marked in the text. */
+export function Materials({ id, items, readOnly, quotes }: { id: string; items: Material[]; readOnly: boolean; quotes: string[] }) {
   const { busy, error, run, clear } = useAction()
   const [problem, setProblem] = useState<string | null>(null)
   const [pasting, setPasting] = useState(false)
   const [name, setName] = useState("")
   const [text, setText] = useState("")
   const picker = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState<string[]>([])
+  // A warning links to the piece of material it is about. That one opens, and the marked words come into view.
+  useEffect(() => {
+    const show = () => {
+      const wanted = items.find((m) => location.hash === `#material-${m.id}`)
+      if (!wanted) return
+      setOpen((o) => [...o, wanted.id])
+      requestAnimationFrame(() => {
+        const box = document.getElementById(`material-${wanted.id}`)
+        box?.querySelector("mark")?.scrollIntoView({ block: "center" })
+        box?.scrollIntoView({ block: "center" })
+        box?.querySelector<HTMLElement>("[data-slot=collapsible-trigger]")?.focus({ preventScroll: true })
+      })
+    }
+    show()
+    addEventListener("hashchange", show)
+    return () => removeEventListener("hashchange", show)
+    // Only when the page opens. What is added later does not move it.
+  }, [])
 
   function upload(file: File | undefined) {
     clear()
@@ -70,15 +91,15 @@ export function Materials({ id, items, readOnly }: { id: string; items: Material
       ) : (
         <ul className="grid gap-2">
           {items.map((m) => (
-            <li key={m.id} className="rounded-lg border">
-              <Collapsible>
+            <li key={m.id} id={`material-${m.id}`} className="rounded-lg border">
+              <Collapsible open={open.includes(m.id)} onOpenChange={(on) => setOpen((o) => (on ? [...o, m.id] : o.filter((x) => x !== m.id)))}>
                 <div className="flex items-center gap-2 p-3">
                   <FileTextIcon className="text-muted-foreground size-4 shrink-0" aria-hidden />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium" title={m.name}>{m.name}</p>
                     <p className="text-muted-foreground text-xs">{m.content.length.toLocaleString("en")} characters read</p>
                   </div>
-                  <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm">View text</Button></CollapsibleTrigger>
+                  <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm">{open.includes(m.id) ? "Hide text" : "View text"}</Button></CollapsibleTrigger>
                   {!readOnly && (
                     <Confirm title="Remove this material?" action="Remove" busy={busy}
                       description={`"${m.name}" will no longer be used. Sections already written stay as they are until you regenerate them.`}
@@ -86,7 +107,7 @@ export function Materials({ id, items, readOnly }: { id: string; items: Material
                       onConfirm={(close) => run(() => removeMaterial(id, m.id), { success: "Removed", then: close })} />
                   )}
                 </div>
-                <CollapsibleContent><pre className="text-muted-foreground max-h-72 overflow-auto border-t p-3 font-sans text-xs break-words whitespace-pre-wrap">{m.content}</pre></CollapsibleContent>
+                <CollapsibleContent><pre className="text-muted-foreground max-h-72 overflow-auto border-t p-3 font-sans text-xs break-words whitespace-pre-wrap"><Marked text={m.content} quotes={quotes} /></pre></CollapsibleContent>
               </Collapsible>
             </li>
           ))}

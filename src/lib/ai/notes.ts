@@ -54,7 +54,7 @@ const shape = z.object({
 })
 
 /** Nothing is saved while the form is being filled, so the usual messages would be wrong here. */
-const forNotes = (message: string) => message.replace("Your work is saved.", "Your notes are still here.").replace("so nothing was changed", "so nothing was filled in")
+const forNotes = (message: string) => message.replace(/^Writing is/, "Reading notes is").replace("Your work is saved.", "Your notes are still here.").replace("The text that came back", "The answer").replace("so nothing was changed", "so nothing was filled in")
 
 /**
  * Reads the notes with one call to the small model, which is enough because code checks
@@ -73,6 +73,6 @@ export async function readNotes(actor: string, sources: Source[]): Promise<Readi
     }),
   }).catch((error) => { throw error instanceof AIError ? new AIError(forNotes(error.message), error.raw, error.stuck) : error })
   const parsed = shape.safeParse(raw)
-  if (!parsed.success) throw new AIError("The AI's answer could not be used, so nothing was filled in. Try again.", parsed.error.message)
+  if (!parsed.success) throw new AIError("Your notes could not be sorted this time, so nothing was filled in. Try again.", parsed.error.message)
   return parsed.data
 }

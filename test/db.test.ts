@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import pg from "pg"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import { companyKey } from "@/lib/clients"
+import { openFailure } from "@/lib/dashboard"
 import { priceFields, tidyPrice, topOf } from "@/lib/proposal/price"
 
 /** The rules in the migration, on a real Postgres. Needs one on port 54329. */
@@ -199,7 +199,7 @@ describe("writing", () => {
     await refuses(call("begin_run", sales, ok, "draft"), /limit of 120/)
     await db.query("truncate ai_calls")
     await db.query("insert into ai_calls(actor_id,purpose,model,ok,cost_usd) values ($1,'draft','m',true,5)", [other])
-    await refuses(call("begin_run", sales, ok, "draft"), /daily AI limit/)
+    await refuses(call("begin_run", sales, ok, "draft"), /daily limit for writing/)
   })
   it("refuses an edit made over someone else's newer version", async () => {
     const id = await draft()
@@ -629,7 +629,7 @@ describe("filling the form from notes", () => {
     await refuses(call("begin_run", sales, await call("create_proposal", sales, intake), "draft"), /limit of 120/)
     await begin(other)
     await db.query("update ai_calls set cost_usd = 5 where id = (select max(id) from ai_calls)")
-    await refuses(begin(other), /daily AI limit/)
+    await refuses(begin(other), /daily limit for writing/)
   })
   it("shows a failed fill to the person it happened to and to approvers, and nobody else", async () => {
     await call("finish_fill", sales, await begin(), 0, 0, 0, false, "The AI is busy.", "429", 50)
@@ -732,9 +732,10 @@ describe("clients and roles", () => {
     await call("add_client", admin, "Bola", "Tee's Kitchen", "bola@tees.example"); await call("add_client", admin, "Tolu", "Tee's Farm", "tolu@tees.example")
     expect(await clients()).toHaveLength(3)
   })
-  it("compares company names in the database the way the pages do", async () => {
-    for (const name of ["Palmgrove Dental", "PALMGROVE  DENTAL LTD.", "Tee’s Kitchen", "A&B Co.", "Müller GmbH", "Dangote Nig. Ltd", "Koya Nigeria Limited", "Ltd", "...", "网站公司", "7-Eleven", "Ọlá Foods PLC", "Limited Edition"])
-      expect([name, (await db.query("select private.company_key($1) k", [name])).rows[0].k]).toEqual([name, companyKey(name)])
+  it("compares company names without what people write differently", async () => {
+    for (const [name, key] of [["PALMGROVE  DENTAL LTD.", "palmgrove dental"], ["Tee’s Kitchen", "tees kitchen"], ["A&B Co.", "a b co"], ["Müller GmbH", "müller gmbh"], ["Dangote Nig. Ltd", "dangote"], ["Koya Nigeria Limited", "koya"],
+      ["Ltd", "ltd"], ["...", "..."], ["网站公司", "网站公司"], ["7-Eleven", "7 eleven"], ["Ọlá Foods PLC", "ọlá foods"], ["Limited Edition", "limited edition"], ["", ""]])
+      expect([name, (await db.query("select private.company_key($1) k", [name])).rows[0].k]).toEqual([name, key])
   })
   it("does not save a client when changes are asked for", async () => {
     const id = await draft()
@@ -1430,5 +1431,141 @@ describe("the approval flow", () => {
       expect([new Set(did).size, await status(id)]).toEqual([stages.length, "approved"]); ended++
     }
     expect(ended).toBeGreaterThan(20)
+  })
+})
+
+it("no function writes that the AI did something", async () => {
+  const { rows } = await db.query("select p.proname as name, p.prosrc as body from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private')")
+  expect(rows.filter(({ body }: { body: string }) => /\bAI\b/.test(body.replace(/--.*$/gm, ""))).map(({ name }: { name: string }) => name)).toEqual([])
+  await call("set_drill", admin, "ai", true)
+  expect((await db.query("select summary from events where type = 'settings.drill' order by id desc limit 1")).rows[0].summary).toBe("Set the next writing step to fail once")
+  await call("set_drill", admin, "ai", false)
+})
+
+describe("one page at a time", () => {
+  type Row = { id: string; company_name: string; waiting: boolean }
+  const list = async (who: string, show = "all", skip = 0, size = 20): Promise<{ counts: Record<string, number>; rows: Row[] }> => call("list_proposals", who, show, skip, size)
+  const names = (rows: { company_name: string }[]) => rows.map((r) => r.company_name)
+  const mine = async (who: string, company_name: string) => call("create_proposal", who, { ...intake, company_name })
+  const set = (id: string, what: string) => db.query(`update proposals set ${what} where id = $1`, [id])
+
+  it("gives every proposal once over the pages, only to those who may see it, with the same totals on each page", async () => {
+    for (let n = 0; n < 23; n++) await mine(sales, `Company ${n}`)
+    await mine(other, "Not theirs")
+    // All changed at the same moment, which is where rows get lost between pages.
+    await db.query("update proposals set updated_at = '2026-12-30'")
+    const pages = [await list(sales), await list(sales, "all", 20), await list(sales, "all", 40)]
+    expect(pages.map((p) => [p.rows.length, p.counts.all])).toEqual([[20, 23], [3, 23], [0, 23]])
+    expect(new Set(names(pages.flatMap((p) => p.rows))).size).toBe(23)
+    expect([(await list(boss)).counts.all, names((await list(other)).rows), (await list(stranger)).counts.all]).toEqual([24, ["Not theirs"], 0])
+    // The number of rows someone can ask for has an end.
+    expect((await list(boss, "all", 0, 5000)).rows).toHaveLength(24)
+  })
+  it("puts what needs a person first, with the longest wait on top, and counts the same for the sidebar", async () => {
+    await call("set_approval_flow", admin, [{ name: "Review", from: null, people: [boss] }], 1)
+    const [old, fresh, idle] = [await draft({ ...intake, company_name: "Old" }), await draft({ ...intake, company_name: "Fresh" }), await draft({ ...intake, company_name: "Idle" })]
+    await submit(old); await submit(fresh); await set(old, "submitted_at = now() - interval '3 days'"); await set(idle, "updated_at = now() + interval '1 minute'")
+    const seen = await list(boss)
+    expect(seen.rows.map((r) => [r.company_name, r.waiting])).toEqual([["Old", true], ["Fresh", true], ["Idle", false]])
+    expect(seen.rows[0]).toMatchObject({ owner: "sales", asked: ["boss"], status: "in_review" })
+    // Someone else in the company sees them, and has nothing to do.
+    expect([await call("waiting_count", boss), await call("waiting_count", boss2), await call("waiting_count", sales)]).toEqual([2, 0, 0])
+    expect(names((await list(boss2)).rows)[0]).toBe("Idle")
+    await decide(old, "changes_requested", "Shorter")
+    expect([await call("waiting_count", boss), await call("waiting_count", sales), names((await list(sales)).rows)[0]]).toEqual([1, 1, "Old"])
+  })
+  it("finds failures by the same rules as the page words them", async () => {
+    const seconds = (n: number) => `now() - interval '${n} seconds'`
+    const states: string[] = ["status='draft'", `last_error='{"message":"Busy"}'`, `run_id=gen_random_uuid(), run_started_at=${seconds(30)}`, `run_id=gen_random_uuid(), run_started_at=${seconds(300)}`, "run_id=gen_random_uuid()",
+      "status='in_review'", "status='delivery_failed'", `status='sending', updated_at=${seconds(10)}`, `status='sending', updated_at=${seconds(100)}`, "status='approved'", `status='sent', last_error='{"message":"Busy"}'`]
+    const reports = [null, "outcome=null", "pdf_path=null, pdf_error='x'", `outcome='unknown', last_attempt_at=${seconds(10)}`, `outcome='unknown', last_attempt_at=${seconds(100)}`, "outcome='bounced'"]
+    let failed = 0
+    for (const state of states) for (const report of reports) {
+      await db.query("truncate proposals cascade")
+      let id: string
+      if (report) { const a = await approved(); id = a.id; await db.query(`update deliveries set ${report} where id = $1`, [a.delivery]) } else id = await draft()
+      await set(id, `status='draft', last_error=null, run_id=null, run_started_at=null`); await set(id, state)
+      const [{ rows: [row], counts }, found] = [await list(sales), (await list(sales, "failed")).rows.length]
+      const says = openFailure(row as unknown as Parameters<typeof openFailure>[0]) !== null
+      expect([state, report, found === 1, counts.failed === 1]).toEqual([state, report, says, says])
+      // The dashboard sorts it in the same way.
+      expect([state, report, Boolean((await call("dashboard", sales)).steps.fix)]).toEqual([state, report, says])
+      if (says) failed++
+    }
+    expect(failed).toBeGreaterThan(15)
+  }, 30_000)
+  it("counts the dashboard for each person", async () => {
+    const sentOne = await approved(), waits = await draft({ ...intake, company_name: "Waits" }), back = await draft({ ...intake, company_name: "Back" }), ready = await draft({ ...intake, company_name: "Ready" })
+    await db.query("update proposals set status='sent' where id=$1", [sentOne.id])
+    await db.query("update deliveries set outcome='sent', sent_at=now(), delivered_at=now() where proposal_id=$1", [sentOne.id])
+    await submit(waits); await submit(back); await decide(back, "changes_requested", "Shorter"); await submit(ready); await decide(ready)
+    await mine(other, "Broken"); await db.query("update proposals set last_error='{\"message\":\"Busy\"}' where company_name='Broken'")
+    await call("log_ai_call", sales, waits, "draft", "m", 1, 1, 0.25, true, null, 5); await call("log_ai_call", other, null, "notes", "m", 1, 1, 0.5, true, null, 5)
+    const seller = await call("dashboard", sales), [asked1] = await asked(waits), approver = await call("dashboard", asked1)
+    expect(seller).toMatchObject({ total: 4, status: { sent: 1, in_review: 1, draft: 1, approved: 1 }, sent: { sent: 1, delivered: 1 }, spend: null })
+    expect(Object.fromEntries(Object.entries(seller.steps as Record<string, { total: number; rows: Row[] }>).map(([k, v]) => [k, [v.total, ...names(v.rows)]]))).toEqual({ waiting: [1, "Waits"], change: [1, "Back"], send: [1, "Ready"] })
+    expect(seller.steps.change.rows[0].comment).toBe("Shorter")
+    expect(approver).toMatchObject({ total: 5, spend: { calls: 2, cost: 0.75 } })
+    expect(Object.fromEntries(Object.entries(approver.steps as Record<string, { rows: Row[] }>).map(([k, v]) => [k, names(v.rows)]))).toEqual({ decide: ["Waits"], other: ["Broken"] })
+    // A bounce is not a send, and neither is one from long ago.
+    await db.query("update deliveries set outcome='bounced'"); expect((await call("dashboard", sales)).sent).toEqual({ sent: 0, delivered: 0 })
+    await db.query("update deliveries set outcome='sent', sent_at=now() - interval '31 days'"); expect((await call("dashboard", sales)).sent).toEqual({ sent: 0, delivered: 0 })
+    // It holds at most eight of a kind, and says how many there are.
+    for (let n = 0; n < 9; n++) { const id = await mine(sales, `Failed ${n}`); await set(id, "last_error='{}'") }
+    const many = (await call("dashboard", sales)).steps.fix; expect([many.total, many.rows.length]).toEqual([9, 8])
+  })
+  it("searches the clients by every word, in any column, and gives each one once over the pages", async () => {
+    const add = (name: string, company: string, email: string) => call("add_client", admin, name, company, email)
+    await add("Amara Nwosu", "Palmgrove Dental", "amara@palm.example"); await add("Tolu Ade", "Dental World Ltd", "tolu@world.example"); await add("Bola Palm", "Adire House", "bola@adire.example"); await add("Ọlá Bello", "St. Mary's 100%", "ola_b@mary.example")
+    const find = async (text: string, skip = 0, size = 20) => { const { total, rows } = await call("find_clients", text, skip, size); return [total, ...names(rows)] }
+    expect(await find("")).toEqual([4, "Adire House", "Dental World Ltd", "Palmgrove Dental", "St. Mary's 100%"])
+    // The company that starts with the text first, then with it inside, then found by a person or an address.
+    expect(await find("dental")).toEqual([2, "Dental World Ltd", "Palmgrove Dental"]); expect(await find("PALM")).toEqual([2, "Palmgrove Dental", "Adire House"])
+    expect(await find("  dental   amara ")).toEqual([1, "Palmgrove Dental"]); expect(await find("adire.example")).toEqual([1, "Adire House"]); expect(await find("ọlá")).toEqual([1, "St. Mary's 100%"])
+    expect(await find("Palmgrove Dental Limited")).toEqual([1, "Palmgrove Dental"]); expect(await find("st marys")).toEqual([1, "St. Mary's 100%"])
+    // Signs that mean something in a pattern are ordinary characters.
+    for (const [text, n] of [["%", 1], ["_", 1], ["\\", 0], ["0%", 1], ["a%e", 0], ["'; drop table clients; --", 0], ["nobody", 0]] as const) expect([text, (await find(text))[0]]).toEqual([text, n])
+    for (let n = 0; n < 30; n++) await add(`P${n}`, "Same Name", `p${n}@same.example`)
+    const pages = [await call("find_clients", "same", 0, 20), await call("find_clients", "same", 20, 20)]
+    expect([pages.map((p) => [p.total, p.rows.length]), new Set(pages.flatMap((p) => p.rows.map((r: { id: string }) => r.id))).size]).toEqual([[[30, 20], [30, 10]], 30])
+    expect(pages[0].rows[0]).toMatchObject({ by: "admin", company_name: "Same Name" })
+  })
+  it("tells the form what is known about a client, and never what the person may not see", async () => {
+    await allow(); await call("add_client", admin, "Ada", "Palmgrove Ltd", "ada@example.com")
+    const own = await draft(), theirs = await mine(other, "PALMGROVE LTD"); await mine(other, "Another")
+    const ask = (who: string, email: string, company: string, except: string | null = null) => call("client_check", who, email, company, except)
+    expect(await ask(sales, " Amara@Example.com", "palmgrove")).toMatchObject({ saved: true, others: [], known: 1, same: [{ id: own, owner: "sales" }] })
+    expect((await ask(sales, "amara@exmaple.com", "Palmgrove")).others.sort()).toEqual(["ada@example.com", "amara@example.com"])
+    expect(await ask(sales, "amara@example.com", "Palmgrove", own)).toMatchObject({ saved: true, known: 0, same: [] })
+    expect((await ask(boss, "", "Palmgrove")).same.map((p: { id: string }) => p.id).sort()).toEqual([own, theirs].sort())
+    expect(await ask(sales, "", " ")).toEqual({ saved: false, others: [], known: 0, same: [] })
+    // One that was not sent yet comes before one that was, however new that is.
+    await set(own, "status='sent', updated_at=now() + interval '1 day'"); expect((await ask(boss, "", "Palmgrove")).same.map((p: { id: string }) => p.id)).toEqual([theirs, own])
+    // Whether a colleague has one needs the same address too. The app never says whose it is.
+    expect([await call("colleague_has_one", own), await call("colleague_has_one", theirs)]).toEqual([true, true])
+    await db.query("update proposals set intake = intake || '{\"client_email\":\"x@y.example\"}' where id=$1", [theirs]); expect(await call("colleague_has_one", own)).toBe(false)
+  })
+  it("shows the same log and the same newest entry as the read rules of the tables allow", async () => {
+    const a = await approved(); await mine(other, "Theirs"); await call("add_client", manager, "A", "B", "a@b.example"); const gone = await mine(sales, "Gone"); await call("delete_proposal", sales, gone)
+    await call("log_note", a.id, null, "pdf.failed", "It broke", {}, "error")
+    for (const who of [sales, other, boss, manager, admin, stranger]) for (const [proposal, failures] of [[null, false], [null, true], [a.id, false], [a.id, true]] as const) {
+      const allowed = (await as(who, `select id from events where true ${proposal ? `and proposal_id = '${proposal}'` : ""} ${failures ? "and level = 'error'" : ""} order by id desc`)).map((r) => Number(r.id))
+      const got = await call("list_events", who, proposal, failures, 0, 100)
+      expect([who, got.rows.map((r: { id: number }) => r.id), got.total]).toEqual([who, allowed, allowed.length])
+      if (!proposal && !failures) expect((await call("pulse", who)).latest).toBe(allowed[0] ?? 0)
+    }
+    const { rows } = await call("list_events", boss, a.id, false, 0, 1); expect(rows[0]).toMatchObject({ summary: "It broke", actor: null, company: "Palmgrove", level: "error" })
+    const second = await call("list_events", boss, null, false, 1, 1); expect([second.rows.length, second.rows[0].id < rows[0].id]).toEqual([1, true])
+    const [notice] = (await call("pulse", sales)).notices; expect(notice).toMatchObject({ kind: "pdf_failed", company: "Palmgrove", proposal_id: a.id })
+  })
+  it("adds up what one proposal cost", async () => {
+    const id = await draft(); expect(await call("proposal_spend", id)).toEqual({ calls: 0, cost: 0 })
+    for (const cost of [0.01, 0.02]) await call("log_ai_call", sales, id, "draft", "m", 1, 1, cost, true, null, 5)
+    expect(await call("proposal_spend", id)).toEqual({ calls: 2, cost: 0.03 })
+  })
+  it("is only for the server", async () => {
+    const none = "'00000000-0000-0000-0000-000000000000'"
+    for (const f of [`waiting_count(${none})`, `list_proposals(${none},'all',0,20)`, `dashboard(${none})`, "find_clients('',0,20)", `client_check(${none},'','')`, `colleague_has_one(${none})`, `list_events(${none},null,false,0,20)`, `pulse(${none})`, `proposal_spend(${none})`])
+      await refuses(as(admin, `select public.${f}`), /permission denied/)
   })
 })

@@ -3,6 +3,7 @@ import { formatDate } from "./document"
 import { FIELD_LABEL, SECTION_KEYS, SECTION_TITLE, type FieldKey, type SectionKey } from "./fields"
 import { oldNamesIn } from "./names"
 import { tidyPrice } from "./price"
+import { sourceOf } from "./quote"
 import { odd } from "./terms"
 import { cannotPrint } from "@/lib/pdf/letters"
 import type { Approval, Intake, Material, OldName, Proposal, Sections, SectionVersion } from "@/lib/types"
@@ -110,15 +111,15 @@ export const oddInputs = (intake: Intake): (Warning & { field: FieldKey })[] =>
   })
 
 /** Everything a person must have looked at before asking for approval, one line each. The approver sees the same list. `addresses` comes from addressesInNotes. */
-export function pointsToCheck(p: Pick<Proposal, "intake" | "input_check" | "inputs_hash">, sections: CurrentSections, checks: SectionCheck[], addresses: string[]): string[] {
+export function pointsToCheck(p: Pick<Proposal, "intake" | "input_check" | "inputs_hash">, sections: CurrentSections, checks: SectionCheck[], addresses: string[], materials: Pick<Material, "id" | "name" | "content">[]): string[] {
   const check = currentCheck(p)
   return [
     ...(addresses.length ? [`Client email: the form says ${p.intake.client_email}, the notes say ${addresses.join(", ")}. A wrong address sends the proposal to someone else.`] : []),
     ...oddInputs(p.intake).map((o) => `${FIELD_LABEL[o.field]}: “${o.text}”. ${o.reason}`),
     ...checks.flatMap((c) => c.warnings.map((w) => `${SECTION_TITLE[c.key]}: “${w.text}”. ${w.reason}`)),
     ...changesInWords(checks).map(changeLine),
-    ...(check?.conflicts ?? []).map((c) => `${c.topic}: the form says “${c.form_says}”, the material says “${c.material_says}”.`),
-    ...(check?.instructions_in_material ? ["Some of the material reads like commands to an AI. It was told to ignore them."] : []),
+    ...(check?.conflicts ?? []).map((c) => `${c.topic}: the form says “${c.form_says}”, and ${sourceOf(c.material_says, materials)?.name ?? "the material"} says “${c.material_says}”.`),
+    ...(check?.instructions_in_material ? ["Some of the material reads like hidden commands. It was ignored."] : []),
     ...cannotPrint({ intake: p.intake, sections: sectionText(sections) }).map((words) => `The PDF cannot print “${words}”, so it would have a gap there. The web page shows it.`),
   ]
 }

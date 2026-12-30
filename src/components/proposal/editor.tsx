@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cannotPrint } from "@/lib/pdf/letters"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, SECTION_NEEDS, SECTIONS, type SectionKey } from "@/lib/proposal/fields"
+import { sourceOf } from "@/lib/proposal/quote"
 import { tidy } from "@/lib/proposal/rich"
 import { changesInWords, checkSections, currentCheck, inWords, oddInputs, pointsToCheck, sectionText, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
 import type { Material, Proposal, Sections, SectionVersion } from "@/lib/types"
@@ -94,7 +95,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
   useEffect(() => { setNavbar(document.getElementById("page-action")); void loadSectionText().catch(() => {}) }, [])
   const current = currentCheck(proposal)
   // A new key when the text or the check changes: "I checked these points" must not carry over to other points.
-  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} plan={plan} others={others} />
+  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses, materials)} unsaved={dirty} plan={plan} others={others} />
 
   return (
     <Tabs value={view} onValueChange={setView}>
@@ -112,7 +113,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
               <p className="whitespace-pre-line">{feedback.comment}</p>
             </AlertDescription></Alert>
           )}
-          <Attention missing={missing} check={current} checks={shown} proposal={proposal} texts={sectionText(live)} addresses={addresses} onOpen={show} />
+          <Attention missing={missing} check={current} checks={shown} proposal={proposal} texts={sectionText(live)} addresses={addresses} materials={materials} onOpen={show} />
           <ol className="divide-y rounded-lg border">
             {SECTIONS.map(({ key, title }, i) => (
               <SectionRow key={key} number={i + 1} title={title} sectionKey={key} proposal={proposal}
@@ -131,8 +132,8 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
   )
 }
 
-function Attention({ missing, check, checks, proposal, texts, addresses, onOpen }: {
-  texts: Sections; addresses: string[]
+function Attention({ missing, check, checks, proposal, texts, addresses, materials, onOpen }: {
+  texts: Sections; addresses: string[]; materials: Material[]
   missing: ReturnType<typeof missingFields>; check: Proposal["input_check"]; checks: SectionCheck[]; proposal: Proposal; onOpen: (k: SectionKey) => void
 }) {
   const flagged = checks.filter((c) => c.warnings.length)
@@ -168,11 +169,14 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
       )}
       {check && check.conflicts.length > 0 && (
         <div><h3 className="text-warning font-medium">The form and the material disagree</h3>
-          <ul className="mt-1 grid gap-1">{check.conflicts.map((c, i) => <li key={i}><span className="font-medium">{c.topic}:</span> the form says “{c.form_says}”, the material says “{c.material_says}”.</li>)}</ul>
+          <ul className="mt-1 grid gap-1">{check.conflicts.map((c, i) => {
+            const from = sourceOf(c.material_says, materials)
+            return <li key={i}><span className="font-medium">{c.topic}:</span> the form says “{c.form_says}”, and {from ? <Link href={`${inputs}#material-${from.id}`} className="underline underline-offset-4">{from.name}</Link> : "the material"} says “{c.material_says}”.</li>
+          })}</ul>
           <p className="text-muted-foreground mt-1">The proposal follows the form.</p></div>
       )}
       {check?.instructions_in_material && (
-        <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like commands to an AI. It was told to ignore them. Check where the file came from.</p></div>
+        <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like hidden commands. It was ignored. Check where the file came from.</p></div>
       )}
       {holes.length > 0 && (
         <div><h3 className="text-warning font-medium">Left out of the PDF</h3><p>The PDF cannot print {holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{holes.length > 5 && " and more"}. The web page shows it. Write it in another way if the PDF matters.</p></div>
@@ -215,7 +219,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
   const behind = edit && edit.base !== saved.version
   const stale = check.changed.length > 0, terms = check.terms[0]
   const attention = check.warnings.length > 0 || stale || terms
-  const by = saved.author_kind !== "person" ? "AI" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
+  const by = saved.author_kind !== "person" ? "Drafted" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
   const state = gap.length ? { Icon: CircleDashedIcon, tone: "text-warning", label: `To confirm: ${gap.join(", ").toLowerCase()}` }
     : attention ? { Icon: TriangleAlertIcon, tone: "text-warning", label: terms ? `Check the ${FIELD_LABEL[terms.field].toLowerCase()}` : stale ? `${changedLabel(check.changed)} changed` : "Check the text" }
     : { Icon: CircleCheckIcon, tone: "text-success", label: "Ready" }
@@ -247,7 +251,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
           {saving.error && !behind && <Alert variant="destructive"><AlertDescription>{saving.error}</AlertDescription></Alert>}
           {behind ? (
             <Alert><TriangleAlertIcon className="text-warning" /><AlertDescription>
-              <p className="text-foreground font-medium">{by} saved a newer version while you were typing</p>
+              <p className="text-foreground font-medium">{saved.author_kind !== "person" ? "A newer version was written" : `${by} saved a newer version`} while you were typing</p>
               <p>Your text is not saved yet. Open History to read the newer version, then choose which to keep.</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => onEdit(text, true)}>Keep mine</Button>
@@ -268,7 +272,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
             </div>
           )}
           <div className="grid gap-2 border-t pt-4">
-            <Label htmlFor={`ask-${sectionKey}`}>Ask the AI to rewrite this section</Label>
+            <Label htmlFor={`ask-${sectionKey}`}>Rewrite this section</Label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input id={`ask-${sectionKey}`} value={instruction} maxLength={1000} disabled={busy} placeholder="Shorter, and mention the pilot clinic" onChange={(e) => setInstruction(e.target.value)} />
               {saved.author_kind === "person" || changed ? (
@@ -303,7 +307,7 @@ function History({ title, proposal, current, versions, names, me, disabled }: {
             <li key={v.id} className="rounded-lg border p-4 text-sm">
               <div className="flex items-start justify-between gap-3">
                 <div><p className="font-medium">Version {v.version}{v.version === current.version && " (current)"}</p>
-                  <p className="text-muted-foreground text-xs">{SOURCE[v.source]} by {v.author_kind !== "person" ? "AI" : v.author_id === me ? "you" : names[v.author_id]}, <Ago at={v.created_at} /></p></div>
+                  <p className="text-muted-foreground text-xs">{SOURCE[v.source]}{v.author_kind === "person" && ` by ${v.author_id === me ? "you" : names[v.author_id]}`}, <Ago at={v.created_at} /></p></div>
                 {v.version !== current.version && (
                   <Button size="sm" variant="outline" disabled={busy || disabled} title={disabled ? "Save or discard your changes first" : undefined}
                     onClick={() => run(() => restoreSection(proposal.id, v.section, current.version, v.version), { success: `Version ${v.version} restored`, then: () => setOpen(false) })}>

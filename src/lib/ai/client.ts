@@ -16,31 +16,31 @@ export class AIError extends Error {
 
 /** Set by a failure drill: the call is made to fail before it leaves the app. */
 export const drillError = () =>
-  new AIError("The AI could not be reached (failure drill). Your work is saved. Try again.", "failure drill")
+  new AIError("Writing is not available right now (failure drill). Your work is saved. Try again.", "failure drill")
 
 const tookTooLong = (error: unknown) => error instanceof APIConnectionTimeoutError || error instanceof APIUserAbortError
 
 /** For a wrong, expired or unpaid key, or a model that is gone. Someone has to fix it, so nobody is told to try again. */
-const UNAVAILABLE = "The AI is not available, and trying again will not help yet. Your work is saved. Ask whoever runs the app to look at it."
+const UNAVAILABLE = "Writing is not available, and trying again will not help yet. Your work is saved. Ask whoever runs the app to look at it."
 
 function explain(error: unknown): AIError {
   const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-  if (tookTooLong(error)) return new AIError("The AI took too long to answer. Your work is saved. Try again in a minute.", raw)
-  if (error instanceof APIConnectionError) return new AIError("The AI could not be reached. Your work is saved. Try again in a minute.", raw)
+  if (tookTooLong(error)) return new AIError("This took too long. Your work is saved. Try again in a minute.", raw)
+  if (error instanceof APIConnectionError) return new AIError("Writing is not available for a moment. Your work is saved. Try again in a minute.", raw)
   if (error instanceof APIError) {
     const { status } = error
     if (status === 401 || status === 402 || status === 403 || status === 404 || /credit|billing/i.test(error.message)) return new AIError(UNAVAILABLE, raw, true)
-    if (status === 429) return new AIError("The AI is busy. Your work is saved. Try again in a minute.", raw)
-    if (status >= 500) return new AIError("The AI is having problems right now. Your work is saved. Try again in a few minutes.", raw)
-    return new AIError("The AI could not work with this. Your work is saved. Shorten the notes or files, then try again.", raw)
+    if (status === 429) return new AIError("Writing is busy for a moment. Your work is saved. Try again in a minute.", raw)
+    if (status >= 500) return new AIError("Writing is not working right now. Your work is saved. Try again in a few minutes.", raw)
+    return new AIError("This could not be processed. Your work is saved. Shorten the notes or files, then try again.", raw)
   }
   return new AIError(UNUSABLE, raw)
 }
 
-export const UNUSABLE = "The AI's answer could not be used, so nothing was changed. Try again."
+export const UNUSABLE = "The text that came back could not be used, so nothing was changed. Try again."
 const STOPPED: Record<string, string> = {
-  max_tokens: "The AI's answer was too long to finish, so nothing was changed. Shorten the notes or files, then try again.",
-  refusal: "The AI would not write this, so nothing was changed. Look for anything unusual in the inputs and files.",
+  max_tokens: "The text got too long to finish, so nothing was changed. Shorten the notes or files, then try again.",
+  refusal: "Writing this was refused, so nothing was changed. Look for anything unusual in the inputs and files.",
 }
 
 /** How a call went, for the log. `message` is what the person saw, `raw` is the technical reason. */

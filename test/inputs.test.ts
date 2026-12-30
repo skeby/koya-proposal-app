@@ -158,7 +158,13 @@ describe("what changed since a section was written", () => {
   it("gives the approver one line for each change, not one for each section", () => {
     const checks = checkSections({ ...was, project_scope: "An app", estimated_pricing: "-500" }, [], sections(was), "new")
     expect(changesInWords(checks).map(changeLine)).toEqual(["Scope changed after Proposed solution, Deliverables, Timeline and Pricing were written.", "Price changed after Pricing was written."])
-    const points = pointsToCheck({ intake: { ...was, project_scope: "An app", estimated_pricing: "-500" }, input_check: null, inputs_hash: "new" } as never, sections(was), checks, [])
+    const points = pointsToCheck({ intake: { ...was, project_scope: "An app", estimated_pricing: "-500" }, input_check: null, inputs_hash: "new" } as never, sections(was), checks, [], [])
     expect(points).toContain("Price: “-500”. The price cannot be below zero.")
+  })
+  it("says which piece of material disagrees with the form", () => {
+    const said = { topic: "Price", form_says: "₦1,600,000", material_says: "the price is ₦1,100,000" }
+    const points = (content: string) => pointsToCheck({ intake: was, input_check: { inputs_hash: "new", conflicts: [said], questions: [] }, inputs_hash: "new" } as never, {}, [], [], [{ id: "m1", name: "Email from Tari", content }])
+    expect(points("As agreed, the price is ₦1,100,000.").join()).toContain("the form says “₦1,600,000”, and Email from Tari says “the price is ₦1,100,000”.")
+    expect(points("Nothing about it.").join()).toContain("and the material says “the price is ₦1,100,000”.")
   })
 })

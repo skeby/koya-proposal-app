@@ -18,7 +18,7 @@ export type Notification = { id: number; proposal_id: string; kind: Notification
 export type Me = Omit<Profile, "role"> & { role: string; permissions: Permission[] }
 
 /** Someone the app may email. Saved when their first proposal is approved, or by hand. */
-export type Client = { id: string; client_name: string; company_name: string; email: string; saved_by: string; saved_at: string }
+export type Client = { id: string; client_name: string; company_name: string; email: string; saved_at: string }
 
 export type InputCheck = {
   enough_detail: boolean
@@ -59,10 +59,14 @@ export type Proposal = {
   updated_at: string
 }
 
-/** A proposal in a list, without the long texts. The sidebar reads this on every page. */
-export type ProposalRow = Omit<Proposal, "intake" | "input_check" | "inputs_hash"> & {
-  /** Who was asked to decide the stage it is in. Empty unless it is in review. */
-  asked: string[]
+/** A proposal in a list, without the long texts, as `private.list_row` gives it. */
+export type ProposalRow = Pick<Proposal, "id" | "owner_id" | "status" | "company_name" | "client_name" | "updated_at" | "submitted_at" | "returned_at" | "last_error" | "run_id" | "run_started_at" | "stage" | "stages"> & {
+  /** Names: whose it is, and who was asked to decide the stage it is in. Nobody unless it is in review. */
+  owner: string; asked: string[]
+  /** Whether the person who asked for the list needs to act on it. */
+  waiting: boolean
+  /** How its newest email and PDF went. */
+  delivery: Pick<Delivery, "outcome" | "error" | "last_attempt_at" | "pdf_path" | "pdf_error"> | null
 }
 
 export type Material = {
@@ -134,4 +138,7 @@ export type Event = {
   summary: string
   detail: Record<string, unknown>
   created_at: string
+  /** The names of who did it and of the client, if they are still there. */
+  actor: string | null
+  company: string | null
 }

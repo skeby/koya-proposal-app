@@ -44,7 +44,5 @@ export function SwitchBody({ fallback, children }: { fallback: React.ReactNode; 
   return <><div className={waiting ? "hidden" : "contents"}>{children}</div>{waiting && fallback}</>
 }
 
-/** For a list whose rows are all here already: only the address changes, and nothing is fetched. */
-export function SwitchHere({ children }: { children: React.ReactNode }) {
-  return <Going value={{ to: null, go: (href) => window.history.pushState(null, "", href) }}>{children}</Going>
-}
+/** For something else than a link that switches, such as tabs: where it is going, and how to go. */
+export const useSwitch = () => use(Going)

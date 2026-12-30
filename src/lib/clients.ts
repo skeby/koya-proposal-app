@@ -1,26 +1,29 @@
 import type { Client, Status } from "@/lib/types"
 
-type Who = { client_email: string; company_name: string }
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-/** "ADIRE  House Ltd." and "Adire House" are the same company. The database has the same rule (`private.company_key`), so a client is saved once. */
-export const companyKey = (company: string) => {
-  const bare = company.toLowerCase().replace(/['’.]/g, "").replace(/[^\p{L}\p{Nd}]+/gu, " ").trim().replace(/ (?:ltd|limited|plc|inc|llc|nig|nigeria)(?: (?:ltd|limited|plc))?$/, "")
-  return bare || company.trim().toLowerCase()
-}
-export const sameCompany = (a: string, b: string) => companyKey(a) !== "" && companyKey(a) === companyKey(b)
-
-/** The saved client this is, if there is one. One address can belong to several companies, so the company has to match too, however it is written. */
-export const savedClient = <C extends Pick<Client, "email" | "company_name">>(clients: C[], who: Who): C | undefined =>
-  clients.find((c) => same(c.email, who.client_email) && sameCompany(c.company_name, who.company_name))
-
-/** Other addresses saved for the same company. A new one next to these may be a typing mistake. */
-export const otherAddresses = (clients: Pick<Client, "email" | "company_name">[], who: Who): string[] =>
-  clients.filter((c) => sameCompany(c.company_name, who.company_name) && !same(c.email, who.client_email)).map((c) => c.email)
-
+/** The longest text that is searched for. */
+export const MOST_TEXT = 100
+/** One page of clients, and how many there are in all. */
+export type ClientPage = { total: number; rows: (Client & { /** Who saved them. */ by: string })[] }
 /** A proposal in short, for pointing out that there is one already. */
-export type Known = { id: string; company: string; email: string; status: Status; updated: string }
+export type Known = { id: string; company: string; status: Status; updated: string; owner: string }
+/**
+ * What is known about a client. If they are not saved, `others` are addresses saved for the same company: a new one next to them may
+ * be a typing mistake. `same` are the first five proposals for the company, those not sent yet first, and `known` is how many there are.
+ */
+export type ClientCheck = { saved: boolean; others: string[]; known: number; same: Known[] }
 
-/** Proposals for the same client: the same company, however it is typed. Newest first, and those not sent yet before the rest. */
-export const sameClient = <K extends Known>(known: K[], who: Who): K[] =>
-  known.filter((k) => sameCompany(k.company, who.company_name))
-    .sort((a, b) => Number(a.status === "sent") - Number(b.status === "sent") || b.updated.localeCompare(a.updated))
+/** The Clients page for a search. */
+export const clientsPath = (text: string) => (text ? `/clients?${new URLSearchParams({ q: text })}` : "/clients")
+
+/** Asks the app something while a person types. Null if there is no answer, or if it is not needed any more. */
+async function ask<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T | null> {
+  try {
+    const answer = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), redirect: "manual", cache: "no-store", signal })
+    return answer.ok ? ((await answer.json()) as T) : null
+  } catch {
+    return null
+  }
+}
+export const askClients = (text: string, skip: number, signal?: AbortSignal) => ask<ClientPage>("/clients/find", { text, skip }, signal)
+export const askAboutClient = (email: string, company: string, except: string | null, signal?: AbortSignal) => ask<ClientCheck>("/clients/check", { email, company, except }, signal)
+

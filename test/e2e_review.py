@@ -53,8 +53,8 @@ with sync_playwright() as pw:
 
     # repeated failures do not use up the emails that clients need
     i2 = new(company_name="Retry Ltd"); state(claude="badkey")
-    for n in range(3): btn(s, "Generate proposal").first.click() if n == 0 else btn(s, "Try again").click(); expect(s.get_by_text("The AI is not available").first).to_be_visible(timeout=30000); s.wait_for_timeout(800); s.goto(f"{B}/proposals/{i2}")
-    state(claude="ok"); ok("three failures in a row are logged three times and send one alert", log(i2).count("ai.failed") == 3 and alerts("AI writing failed for Retry Ltd") == 1, f"{log(i2).count('ai.failed')} logged, {alerts('AI writing failed for Retry Ltd')} alerts")
+    for n in range(3): btn(s, "Generate proposal").first.click() if n == 0 else btn(s, "Try again").click(); expect(s.get_by_text("Writing is not available").first).to_be_visible(timeout=30000); s.wait_for_timeout(800); s.goto(f"{B}/proposals/{i2}")
+    state(claude="ok"); ok("three failures in a row are logged three times and send one alert", log(i2).count("ai.failed") == 3 and alerts("Writing failed for Retry Ltd") == 1, f"{log(i2).count('ai.failed')} logged, {alerts('AI writing failed for Retry Ltd')} alerts")
 
     # starting a send breaks
     sql("alter function begin_send(uuid, uuid, uuid) rename to begin_send_off"); send(i); expect(s.get_by_text("The send could not be started").first).to_be_visible(); sql("alter function begin_send_off(uuid, uuid, uuid) rename to begin_send")
@@ -149,7 +149,7 @@ with sync_playwright() as pw:
     ok("the list shows 20 at a time", rows() == 20 and s.get_by_text(f"1 to 20 of {total}").count() == 1); s.wait_for_timeout(300); s.screenshot(path=S + "85-list-pages.png", full_page=True)
     s.get_by_role("link", name="Page 2", exact=True).click(); expect(s.get_by_text(f"21 to 40 of {total}")).to_be_visible(); second = "page=2" in s.url
     s.get_by_role("tab", name=re.compile("^Drafts")).click(); expect(s.get_by_text(re.compile("^1 to 20 of"))).to_be_visible(); drafts = "show=draft" in s.url and "page" not in s.url
-    s.get_by_role("tab", name=re.compile("^Sent")).click(); s.wait_for_timeout(200); one = rows() == 1; s.go_back(); s.wait_for_timeout(300)
+    s.get_by_role("tab", name=re.compile("^Sent")).click(); s.wait_for_url("**/proposals?show=sent"); expect(s.locator("table tbody tr")).to_have_count(1); one = rows() == 1; s.go_back(); s.wait_for_url("**/proposals?show=draft"); expect(s.locator("table tbody tr")).to_have_count(20)
     ok("the page and the filter are in the address, and Back works", second and drafts and one and "show=draft" in s.url and rows() == 20)
     s.goto(B + "/proposals?show=nonsense&page=999"); ok("a page that does not exist shows the last one", rows() == total - (total - 1) // 20 * 20, f"{rows()} rows")
     s.set_viewport_size({"width": 390, "height": 844}); s.wait_for_timeout(300); ok("the list with pages fits a phone", s.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0); s.screenshot(path=S + "m-list-pages.png", full_page=True)

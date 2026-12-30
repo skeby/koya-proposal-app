@@ -88,7 +88,7 @@ export function odd(key: FieldKey, value: string): string | null {
     return oddPrice(price)
   }
   if (key === "client_needs_summary" || key === "project_scope" || key === "goals_and_objectives") {
-    return words(v) < 3 && v.length < 15 ? "This is very short. The AI writes from it, so say a little more." : null
+    return words(v) < 3 && v.length < 15 ? "This is very short. The proposal is written from it, so say a little more." : null
   }
   return null
 }

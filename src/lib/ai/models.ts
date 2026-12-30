@@ -1,7 +1,7 @@
 import "server-only"
 
 /**
- * The models the app uses. This is the only file that names them: the pages, the log and the emails say "AI".
+ * The models the app uses. This is the only file that names them: the pages, the log and the emails say what happened, not who did it.
  *
  * To use another Claude model, change it here, with its price, and run the notes in test/live-notes.md again,
  * because the instructions were tried on these two. For another company's model, client.ts changes too: it is

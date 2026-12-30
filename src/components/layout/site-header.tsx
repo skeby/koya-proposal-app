@@ -3,7 +3,7 @@ import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 
 /** The dashboard-01 navbar: sidebar toggle, title, status, the page's main action, then the bell. On phones the action gets its own row. */
-export function SiteHeader({ title, status, extra, children }: { title: string; status?: React.ReactNode; /** A small action at the far right, after the page's main action. */ extra?: React.ReactNode; children?: React.ReactNode }) {
+export function SiteHeader({ title, status, extra, children }: { title: React.ReactNode; status?: React.ReactNode; /** A small action at the far right, after the page's main action. */ extra?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="bg-background sticky top-0 z-20 flex min-h-(--header-height) shrink-0 items-center border-b md:rounded-t-xl">
       <div className="flex w-full min-w-0 flex-wrap items-center gap-2 px-4 py-2 sm:flex-nowrap sm:py-0 lg:px-6">

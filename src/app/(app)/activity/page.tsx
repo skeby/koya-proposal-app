@@ -1,14 +1,14 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
-import Loading from "@/app/(app)/loading"
 import { Drills } from "@/components/drills"
 import { EventList } from "@/components/event-list"
 import { SiteHeader } from "@/components/layout/site-header"
+import { ListSkeleton } from "@/components/loading"
 import { Pager } from "@/components/pager"
 import { Switch, SwitchBody, SwitchLink } from "@/components/switch"
 import { buttonVariants } from "@/components/ui/button"
 import { pageUser } from "@/lib/auth"
-import { getDrills, getEvents, listProposals, people } from "@/lib/data"
+import { getDrills, getEvents } from "@/lib/data"
 import { pageNumber } from "@/lib/pages"
 import { can } from "@/lib/permissions"
 
@@ -19,7 +19,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const page = pageNumber(query.page), failures = query.show === "failures"
   const me = await pageUser()
   const drills = can(me, "run_drills")
-  const [events, names, proposals, on] = await Promise.all([getEvents({ page, failures }), people(), listProposals(), drills ? getDrills() : []])
+  const [events, on] = await Promise.all([getEvents({ page, failures }), drills ? getDrills() : []])
   // Past the last page, for example from an old link.
   if (!events) redirect(failures ? "/activity?show=failures" : "/activity")
   return (
@@ -34,8 +34,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
             ))}
           </nav>
         </div>
-        <SwitchBody fallback={<Loading />}><EventList events={events.rows} names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))}
-          technical={drills} companies={Object.fromEntries(proposals.map((p) => [p.id, p.company_name]))} empty={failures ? "No failures." : undefined} /></SwitchBody>
+        <SwitchBody fallback={<ListSkeleton />}><EventList events={events.rows} technical={drills} companies empty={failures ? "No failures." : undefined} /></SwitchBody>
         <Pager page={page} total={events.total} path="/activity" keep={failures ? { show: "failures" } : {}} />
       </div></Switch>
     </>

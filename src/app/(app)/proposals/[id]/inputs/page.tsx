@@ -6,8 +6,9 @@ import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { pageUser } from "@/lib/auth"
-import { approvalState, colleagueHasOne, getClients, getMaterials, getProposal, getSections, knownProposals } from "@/lib/data"
+import { approvalState, clientCheck, colleagueHasOne, getMaterials, getProposal, getSections } from "@/lib/data"
 import { onProposal } from "@/lib/permissions"
+import { currentCheck } from "@/lib/proposal/review"
 import { runIsLive, runProblem } from "@/lib/proposal/status"
 import { today } from "@/lib/today"
 
@@ -16,7 +17,7 @@ export const metadata: Metadata = { title: "Inputs" }
 export default async function InputsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [materials, clients, sections, known, shared] = await Promise.all([getMaterials(id), getClients(), getSections(id), knownProposals(id), colleagueHasOne(proposal)])
+  const [materials, check, sections, shared] = await Promise.all([getMaterials(id), clientCheck(proposal.client_email, proposal.company_name, id), getSections(id), colleagueHasOne(id)])
   const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.can.includes(me.id))
   const problem = runProblem(proposal)
   const readOnly = !mine || proposal.status !== "draft" || runIsLive(proposal)
@@ -37,8 +38,8 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
       )}
       <div className="grid gap-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <SavedInputs key={JSON.stringify(proposal.intake)} proposal={{ id, revision: proposal.revision, intake: proposal.intake }}
-          today={today()} clients={clients} readOnly={readOnly} known={known} />
-        <Materials id={id} items={materials} readOnly={readOnly} />
+          today={today()} check={check} readOnly={readOnly} />
+        <Materials id={id} items={materials} readOnly={readOnly} quotes={(currentCheck(proposal)?.conflicts ?? []).map((c) => c.material_says)} />
       </div>
     </ProposalShell>
   )

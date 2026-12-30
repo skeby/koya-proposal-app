@@ -45,7 +45,7 @@ export function FillSummary({ summary, onGo }: { summary: Summary; onGo: (key: F
       <Line>{summary.filled === 1 ? "1 field" : `${summary.filled} fields`} filled from your notes. Read them before you save.</Line>
       {summary.look.length > 0 && <Line bad>Needs you: {names(summary.look, true)}</Line>}
       {summary.kept.length > 0 && <p className="text-muted-foreground pl-6">Left as you typed: {names(summary.kept, false)}</p>}
-      {summary.instructions && <Line bad>The notes contain text that reads like commands to an AI. It was told to ignore them. Check where it came from.</Line>}
+      {summary.instructions && <Line bad>The notes contain text that reads like hidden commands. It was ignored. Check where it came from.</Line>}
     </div>
   )
 }

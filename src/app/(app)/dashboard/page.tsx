@@ -7,13 +7,14 @@ import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { pageUser } from "@/lib/auth"
-import { byStage, newestDeliveries, sentLately, stepFor, type Step } from "@/lib/dashboard"
-import { getAllDeliveries, getDaySpend, getRequestedChanges, listProposals, MOST_ROWS, people } from "@/lib/data"
+import { stepOf, type Kind, type Step } from "@/lib/dashboard"
+import { getDashboard } from "@/lib/data"
 import { watchDailyCheck } from "@/lib/daily"
 import { checkRecentEmails } from "@/lib/email/reports"
 import { DAY_LIMIT } from "@/lib/limits"
 import { can } from "@/lib/permissions"
 import { anyOf, stageOf, STATUS } from "@/lib/proposal/status"
+import type { Status } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Dashboard" }
@@ -23,6 +24,7 @@ const ICON = {
   change: { Icon: MessageSquareWarningIcon, tone: "text-warning", label: "Changes requested" }, fix: { Icon: OctagonXIcon, tone: "text-destructive", label: "Failed" },
 }
 const SHOWN = 8
+type Found = { total: number; oldest: string | null; steps: Step[] }
 
 export default async function DashboardPage() {
   const me = await pageUser()
@@ -31,22 +33,19 @@ export default async function DashboardPage() {
   after(watchDailyCheck)
   // Someone can do both jobs, so the page is put together from what they may do.
   const writes = can(me, "write_proposals"), approves = can(me, "approve_proposals"), everyone = can(me, "see_all_proposals")
-  const [proposals, deliveries, names, comments, spend] = await Promise.all([
-    listProposals(), getAllDeliveries(), people(), writes ? getRequestedChanges() : {} as Record<string, string>, everyone ? getDaySpend() : null,
-  ])
-  const newest = newestDeliveries(deliveries)
-
-  const steps = proposals.flatMap((p) => stepFor(p, me, newest.get(p.id), { comment: comments[p.id], owner: names[p.owner_id]?.full_name }) ?? [])
-  const own = (kind: Step["kind"]) => steps.filter((s) => s.own && s.kind === kind)
-  const decide = steps.filter((s) => s.kind === "decide"), failures = steps.filter((s) => !s.own && s.kind === "fix")
-  const oldestFirst = (a: { at: string }, b: { at: string }) => a.at.localeCompare(b.at)
-  const waiting = proposals.filter((p) => writes && p.owner_id === me.id && p.status === "in_review").map((p) => ({ id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, who: `${p.asked.length ? `With ${anyOf(p.asked.map((a) => names[a]?.full_name ?? "someone who left"))}` : "Nobody can decide it now"}${stageOf(p, ", stage ")}` })).sort(oldestFirst)
-  const sent = sentLately(deliveries)
+  // The database counts, and gives back the first eight of each kind.
+  const { total, status, steps, sent, spend } = await getDashboard()
+  const found = (kind: Exclude<Kind, "waiting">): Found => ({ total: steps[kind]?.total ?? 0, oldest: steps[kind]?.oldest ?? null, steps: (steps[kind]?.rows ?? []).map((p) => stepOf(kind, p)) })
+  const decide = found("decide"), failures = found("other"), fix = found("fix"), change = found("change"), send = found("send")
+  const mine = { total: fix.total + change.total + send.total, steps: [...fix.steps, ...change.steps, ...send.steps] }
+  const waiting = { total: steps.waiting?.total ?? 0, oldest: steps.waiting?.oldest ?? null, rows: (steps.waiting?.rows ?? []).map((p) => ({
+    id: p.id, company: p.company_name, at: p.submitted_at ?? p.updated_at, who: `${p.asked.length ? `With ${anyOf(p.asked)}` : "Nobody can decide it now"}${stageOf(p, ", stage ")}`,
+  })) }
 
   const header = (
     <SiteHeader title="Dashboard">{writes && <Button asChild size="sm"><Link href="/proposals/new"><PlusIcon />New proposal</Link></Button>}</SiteHeader>
   )
-  if (!proposals.length) {
+  if (!total) {
     return (
       <>
         {header}
@@ -64,18 +63,18 @@ export default async function DashboardPage() {
     )
   }
 
-  const oldest = (list: { at: string }[]) => { const [first] = [...list].sort(oldestFirst); return first ? <>The oldest was sent <Ago at={first.at} /></> : "Nothing is waiting" }
-  const mine = [...own("fix"), ...own("change"), ...own("send")]
-  const parts = [[own("send").length, "to send"], [own("change").length, "to change"], [own("fix").length, "to fix"]].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(", ")
+  const since = (at: string | null) => (at ? <>The oldest was sent <Ago at={at} /></> : "Nothing is waiting")
+  const parts = [[send.total, "to send"], [change.total, "to change"], [fix.total, "to fix"]].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(", ")
   const stats: { label: string; value: string; note: React.ReactNode }[] = [
-    ...(approves ? [{ label: "Waiting for your decision", value: String(decide.length), note: oldest(decide) }] : []),
-    ...(writes ? [{ label: approves ? "Your own proposals to act on" : "Needs you now", value: String(mine.length), note: parts || "Nothing right now" }] : []),
-    ...(writes && !approves ? [{ label: "Waiting for approval", value: String(waiting.length), note: oldest(waiting) }] : []),
-    ...(everyone && !writes ? [{ label: "Open failures", value: String(failures.length), note: failures.length ? "Listed below" : "Nothing needs fixing" }] : []),
+    ...(approves ? [{ label: "Waiting for your decision", value: String(decide.total), note: since(decide.oldest) }] : []),
+    ...(writes ? [{ label: approves ? "Your own proposals to act on" : "Needs you now", value: String(mine.total), note: parts || "Nothing right now" }] : []),
+    ...(writes && !approves ? [{ label: "Waiting for approval", value: String(waiting.total), note: since(waiting.oldest) }] : []),
+    ...(everyone && !writes ? [{ label: "Open failures", value: String(failures.total), note: failures.total ? "Listed below" : "Nothing needs fixing" }] : []),
     { label: "Sent in the last 30 days", value: String(sent.sent), note: sent.sent ? `${sent.delivered} confirmed as delivered` : "None yet" },
-    ...(spend ? [{ label: "AI cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls` }] : []),
+    ...(spend ? [{ label: "Writing cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls` }] : []),
   ]
-  const stages = byStage(proposals)
+  // Sending lasts seconds, so it is only listed when something is there.
+  const stages = (Object.keys(STATUS) as Status[]).map((key) => ({ status: key, count: status[key] ?? 0 })).filter((s) => s.count || s.status !== "sending")
   const most = Math.max(...stages.map((s) => s.count))
 
   return (
@@ -93,13 +92,13 @@ export default async function DashboardPage() {
         </dl>
         <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="grid min-w-0 gap-8">
-            {approves && <Steps title="Waiting for your decision" steps={decide.sort(oldestFirst)} empty="Nothing is waiting for you." />}
-            {writes && <Steps title={approves ? "Your own proposals" : "What to do next"} steps={mine} empty="Nothing needs you right now." />}
-            {failures.length > 0 && <Steps title={writes ? "Other people's failures" : "Open failures"} steps={failures} />}
-            {waiting.length > 0 && (
+            {approves && <Steps title="Waiting for your decision" found={decide} empty="Nothing is waiting for you." />}
+            {writes && <Steps title={approves ? "Your own proposals" : "What to do next"} found={mine} empty="Nothing needs you right now." />}
+            {failures.total > 0 && <Steps title={writes ? "Other people's failures" : "Open failures"} found={failures} />}
+            {waiting.total > 0 && (
               <section className="grid gap-3"><h2 className="font-semibold">Waiting for approval</h2>
                 <ul className="divide-y rounded-lg border">
-                  {waiting.slice(0, SHOWN).map((w) => (
+                  {waiting.rows.map((w) => (
                     <li key={w.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-3 text-sm">
                       <Link href={`/proposals/${w.id}`} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline">{w.company}</Link><span className="text-muted-foreground min-w-0 [overflow-wrap:anywhere]">{w.who}. Sent <Ago at={w.at} /></span>
                     </li>
@@ -108,10 +107,10 @@ export default async function DashboardPage() {
               </section>
             )}
           </div>
-          <section className="grid gap-4"><h2 className="font-semibold">{proposals.length >= MOST_ROWS ? `The latest ${proposals.length} proposals` : proposals.length === 1 ? "1 proposal" : `All ${proposals.length} proposals`} by status</h2>
+          <section className="grid gap-4"><h2 className="font-semibold">{total === 1 ? "1 proposal" : `All ${total.toLocaleString("en")} proposals`} by status</h2>
             <ul className="grid gap-3 text-sm">
               {stages.map((s) => (
-                <li key={s.status} className="grid grid-cols-[7.5rem_minmax(0,1fr)_1.5rem] items-center gap-3">
+                <li key={s.status} className="grid grid-cols-[7.5rem_minmax(0,1fr)_2.75rem] items-center gap-3">
                   <span>{STATUS[s.status].label}</span>
                   <span aria-hidden className="h-2.5">{s.count > 0 && <span className={cn("block h-full rounded-r-sm", s.status === "delivery_failed" || s.status === "sending" ? "bg-destructive" : s.status === "sent" ? "bg-foreground" : "bg-muted-foreground/70")} style={{ width: `${Math.max(4, (s.count / most) * 100)}%` }} />}</span>
                   <span className="text-right tabular-nums">{s.count}</span>
@@ -125,7 +124,7 @@ export default async function DashboardPage() {
   )
 }
 
-function Steps({ title, steps, empty }: { title: string; steps: Step[]; empty?: string }) {
+function Steps({ title, found: { total, steps }, empty }: { title: string; found: Pick<Found, "total" | "steps">; empty?: string }) {
   return (
     <section className="grid gap-3"><h2 className="font-semibold">{title}</h2>
       {steps.length === 0 ? <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-sm">{empty}</p> : (
@@ -145,7 +144,7 @@ function Steps({ title, steps, empty }: { title: string; steps: Step[]; empty?: 
           })}
         </ul>
       )}
-      {steps.length > SHOWN && <Link href="/proposals" className="text-muted-foreground hover:text-foreground justify-self-start text-sm underline underline-offset-4">See all {steps.length}</Link>}
+      {total > SHOWN && <Link href="/proposals" className="text-muted-foreground hover:text-foreground justify-self-start text-sm underline underline-offset-4">See all {total}</Link>}
     </section>
   )
 }

@@ -20,7 +20,9 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Nobody approves their own proposal, whatever their role, and nobody decides two stages of one round. The stages are in `approval_flow`; who can decide and who is asked is worked out only in the database (`private.can_decide`, `private.ask`). The PDF, the link and the client come after the last stage.
 - Points to check are built in one place, `pointsToCheck`, for the salesperson and the approver.
 - A proposal that was sent is never deleted.
-- A client is one address at one company, however the company is written (`private.company_key` and `src/lib/clients.ts` have the same rule).
+- A client is one address at one company, however the company is written. The rule is only in the database (`private.company_key`); pages ask it (`client_check`).
+- A list is read one page at a time, with its total, through one database function that checks what the person may see. Never read a whole table to count, filter or search in the app. `test/local/scale.sql` fills a database to time a new one with.
+- Texts say what happens, not who did it: no "The AI", no model names.
 - Approval belongs to one exact version. Any edit returns the proposal to Draft.
 - Regenerating a section never changes the other sections.
 - Notifications are made by the database from the log (`private.notify`), never by a page.
