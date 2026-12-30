@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 440 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 374 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 440 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 380 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -459,7 +459,9 @@ A second person's view: a reviewer who had not seen the work being made got a co
 
 One fix was wrong at first: every price with "plus" in the terms went through all stages. An older test failed on "₦1,600,000, plus ₦300,000 a year for hosting", which is a normal price. That is why the amount is added now.
 
-After it: 440 code tests and 374 browser checks, all passing.
+Dragging the stages came last (dnd-kit). A browser check found that a screen reader never got to say "Picked up", because the next message replaced it at once. The numbers of the stages now also follow while one is dragged.
+
+After it: 440 code tests and 380 browser checks, all passing.
 
 ## Known limits
 

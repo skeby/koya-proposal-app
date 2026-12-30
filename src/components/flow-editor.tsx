@@ -1,6 +1,8 @@
 "use client"
 
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type Announcements, type DragEndEvent, type UniqueIdentifier } from "@dnd-kit/core"
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable"
+import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { saveApprovalFlow } from "@/app/actions"
 import { AmountInput, ONLY_NUMBERS } from "@/components/amount-input"
@@ -21,6 +23,7 @@ import { cn } from "@/lib/utils"
 
 type Person = { id: string; name: string }
 const KEPT = "approval-flow"
+const labelOf = (s: DraftStage, n: number) => s.name.trim() || `stage ${n}`
 
 /** Changes that are not saved yet, and the version of the flow they were made on. */
 type Kept = { version: number; stages: DraftStage[] }
@@ -39,10 +42,21 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
   const problems = stageProblems(stages), wrong = problems.findIndex((p) => Object.keys(p).length > 0)
   const change = (next: DraftStage[]) => { clear(); setDraft({ version: dirty ? version : flow.version, stages: next }) }
   const edit = (i: number, some: Partial<DraftStage>) => change(stages.map((s, n) => (n === i ? { ...s, ...some } : s)))
-  function move(i: number, by: 1 | -1) {
-    const next = [...stages], [stage] = next.splice(i, 1)
-    next.splice(i + by, 0, stage)
-    change(next)
+  const move = (from: number, to: number) => change(arrayMove(stages, from, to))
+  // Dragging starts at the handle, after a few pixels, so a click or a tap on it moves nothing. The handle works with the keyboard too.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
+  const placeOf = (id: UniqueIdentifier) => stages.findIndex((s) => s.id === id)
+  function drop({ active, over }: DragEndEvent) {
+    if (over && over.id !== active.id) move(placeOf(active.id), placeOf(over.id))
+  }
+  // What a screen reader says while a stage is being moved.
+  const said = (id: UniqueIdentifier) => labelOf(stages[placeOf(id)], placeOf(id) + 1), nth = (id: UniqueIdentifier) => `stage ${placeOf(id) + 1} of ${stages.length}`
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${said(active.id)}, ${nth(active.id)}.`,
+    // Over its own place it says the same again, because this is called right after the start too.
+    onDragOver: ({ active, over }) => (over?.id === active.id ? `Picked up ${said(active.id)}, ${nth(active.id)}.` : over ? `${said(active.id)} would be ${nth(over.id)}.` : undefined),
+    onDragEnd: ({ active, over }) => `${said(active.id)} is now ${nth((over ?? active).id)}.`,
+    onDragCancel: ({ active }) => `Not moved. ${said(active.id)} is still ${nth(active.id)}.`,
   }
   function add() {
     const id = crypto.randomUUID()
@@ -71,12 +85,17 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
         </div>
         <div className="grid min-w-0 content-start gap-4">
           {!enough && !dirty && <Alert variant="destructive"><AlertDescription>Some proposals cannot be approved at the moment. Each stage needs a different person, and there are not enough people left. Choose more people, or take a stage out.</AlertDescription></Alert>}
-          <ol className="grid gap-4">
-            {stages.map((s, i) => (
-              <StageCard key={s.id} stage={s} n={i + 1} first={i === 0} last={i === stages.length - 1} people={people} problems={tried ? problems[i] : s.people?.length === 0 && saved[i]?.people?.length === 0 && s.id === saved[i].id ? { people: "Nobody who was chosen can still approve. Choose someone else." } : {}} disabled={busy}
-                onChange={(some) => edit(i, some)} onMove={(by) => move(i, by)} onRemove={() => change(stages.filter((_, n) => n !== i))} />
-            ))}
-          </ol>
+          <DndContext id="stages" sensors={sensors} collisionDetection={closestCenter} modifiers={[({ transform }) => ({ ...transform, x: 0 })]} onDragEnd={drop}
+            accessibility={{ announcements, screenReaderInstructions: { draggable: "Press space to pick this stage up. Move it with the up and down arrow keys, then press space to put it down, or escape to leave it where it was." } }}>
+            <SortableContext items={stages.map((s) => s.id)} strategy={verticalListSortingStrategy} disabled={busy || stages.length < 2}>
+              <ol className="grid gap-4">
+                {stages.map((s, i) => (
+                  <StageCard key={s.id} stage={s} n={i + 1} first={i === 0} last={i === stages.length - 1} people={people} problems={tried ? problems[i] : s.people?.length === 0 && saved[i]?.people?.length === 0 && s.id === saved[i].id ? { people: "Nobody who was chosen can still approve. Choose someone else." } : {}} disabled={busy}
+                    onChange={(some) => edit(i, some)} onMove={(by) => move(i, i + by)} onRemove={() => change(stages.filter((_, n) => n !== i))} />
+                ))}
+              </ol>
+            </SortableContext>
+          </DndContext>
           <div><Button type="button" size="sm" variant="outline" disabled={busy || stages.length >= MAX_STAGES} onClick={add}><PlusIcon />Add a stage</Button>
             {stages.length >= MAX_STAGES && <span className="text-muted-foreground ml-3 text-sm">{MAX_STAGES} stages is the most.</span>}</div>
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
@@ -110,15 +129,20 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
   onChange: (some: Partial<DraftStage>) => void; onMove: (by: 1 | -1) => void; onRemove: () => void
 }) {
   const [refused, setRefused] = useState(false)
-  const label = s.name.trim() || `stage ${n}`, id = (field: string) => `${s.id}-${field}`
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging, isSorting, newIndex } = useSortable({ id: s.id })
+  const label = labelOf(s, n), id = (field: string) => `${s.id}-${field}`
   const note = (field: StageField) => <p id={`${id(field)}-note`} role={problems[field] ? "alert" : undefined} className="text-destructive text-xs empty:hidden">{problems[field]}</p>
   const chosen = s.people
   return (
-    <li className="rounded-lg border">
+    // Only the place changes while it moves, never the size: the cards are not equally high.
+    <li ref={setNodeRef} style={{ transform: transform ? `translate3d(0, ${Math.round(transform.y)}px, 0)` : undefined, transition }}
+      className={cn("rounded-lg border motion-reduce:transition-none!", isDragging && "bg-background border-foreground/30 relative z-10 shadow-lg")}>
       <fieldset disabled={disabled} className="grid gap-5 p-4">
         <legend className="sr-only">Stage {n}</legend>
         <div className="flex items-start gap-3">
-          <span aria-hidden className="bg-muted mt-7 flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-medium tabular-nums">{n}</span>
+          {!(first && last) && <Button ref={setActivatorNodeRef} type="button" size="icon" variant="ghost" {...attributes} {...listeners} aria-label={`Move ${label}`}
+            className={cn("text-muted-foreground mt-6.5 -mr-2 -ml-2 h-8 w-6 shrink-0 cursor-grab touch-none", isDragging && "cursor-grabbing")}><GripVerticalIcon /></Button>}
+          <span aria-hidden className="bg-muted mt-7 flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-medium tabular-nums">{isSorting ? newIndex + 1 : n}</span>
           <div className="grid min-w-0 flex-1 gap-2"><Label htmlFor={id("name")}>Name</Label>
             <Input id={id("name")} value={s.name} maxLength={MAX_NAME} autoComplete="off" placeholder="Management" aria-invalid={Boolean(problems.name) || undefined} aria-describedby={`${id("name")}-note`} onChange={(e) => onChange({ name: e.target.value })} />
             {note("name")}</div>
@@ -128,7 +152,7 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
             <Button type="button" size="icon" variant="ghost" className="size-8" aria-label={`Remove ${label}`} disabled={first && last} onClick={onRemove}><Trash2Icon /></Button>
           </div>
         </div>
-        <div className="grid gap-5 @2xl:grid-cols-2 sm:pl-10">
+        <div className={cn("grid gap-5 @2xl:grid-cols-2", first && last ? "sm:pl-10" : "sm:pl-15")}>
           <div className="grid content-start gap-2">
             <Label htmlFor={id("applies")}>Applies to</Label>
             {first ? <p id={id("applies")} className="flex h-9 items-center text-sm">Every proposal</p> : (
