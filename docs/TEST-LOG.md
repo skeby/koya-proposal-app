@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 440 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 380 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 441 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 380 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -461,7 +461,9 @@ One fix was wrong at first: every price with "plus" in the terms went through al
 
 Dragging the stages came last (dnd-kit). A browser check found that a screen reader never got to say "Picked up", because the next message replaced it at once. The numbers of the stages now also follow while one is dragged.
 
-After it: 440 code tests and 380 browser checks, all passing.
+The first save on the live app failed: "UPDATE requires a WHERE clause". Supabase refuses that when the app calls the database, and the local Postgres does not. The page said that something went wrong and kept what was typed, and nothing was changed. A test now looks for this in every database function.
+
+After it: 441 code tests and 380 browser checks, all passing.
 
 ## Known limits
 

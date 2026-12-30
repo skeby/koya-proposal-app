@@ -1390,6 +1390,13 @@ describe("the approval flow", () => {
       expect((await one("select status from proposals where id=$1", waits)).status).toBe("approved")
     } finally { await old.end() }
   }, 30_000)
+  it("changes no table without saying which rows, because Supabase refuses that when the app asks", async () => {
+    const { rows } = await db.query("select p.proname as name, p.prosrc as body from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private')")
+    const unsafe = rows.flatMap(({ name, body }: { name: string; body: string }) => body.replace(/--.*$/gm, "").split(";")
+      .filter((s) => /\b(?:update\s+(?:public|private)\.|delete\s+from\s)/i.test(s) && !/\bwhere\b/i.test(s)).map((s) => `${name}: ${s.trim()}`))
+    expect(rows.length).toBeGreaterThan(40)
+    expect(unsafe).toEqual([])
+  })
   it("is not open to browsers", async () => {
     const id = await draft(); await submit(id)
     for (const who of [sales, boss, admin]) for (const table of ["approval_flow", "approval_asks"]) await refuses(as(who, `select * from ${table}`), /permission denied/)

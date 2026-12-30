@@ -57,6 +57,52 @@ begin
   end if;
 end $$;
 
+-- ---------- saving the approval flow ----------
+
+-- As before, with "where one". Supabase refuses an update without "where" when the app calls it, even on a table with one row.
+create or replace function public.set_approval_flow(p_actor uuid, p_stages jsonb, p_version integer) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v public.approval_flow; s record; v_stages jsonb := '[]'; v_name text; v_from numeric; v_people jsonb; v_short bigint;
+begin
+  perform private.need(p_actor, 'set_approval_flow');
+  select * into v from public.approval_flow for update;
+  if v.version <> p_version then
+    perform private.fail('Someone else changed the approval flow while this page was open, so your changes were not saved.');
+  end if;
+  if jsonb_typeof(p_stages) is distinct from 'array' or jsonb_array_length(p_stages) not between 1 and 8 then
+    perform private.fail('The flow needs 1 to 8 stages.');
+  end if;
+  for s in select stage, i from jsonb_array_elements(p_stages) with ordinality x (stage, i) order by i loop
+    v_name := btrim(coalesce(s.stage ->> 'name', ''));
+    if v_name = '' or char_length(v_name) > 40 then perform private.fail(format('Give stage %s a name of up to 40 characters.', s.i)); end if;
+    if exists (select 1 from jsonb_array_elements(v_stages) e where lower(e ->> 'name') = lower(v_name)) then
+      perform private.fail(format('Two stages are called “%s”. Give each one its own name.', v_name));
+    end if;
+    v_from := (s.stage ->> 'from')::numeric;
+    if s.i = 1 and v_from is not null then perform private.fail('The first stage has to cover every proposal, so that no price is left without an approver.'); end if;
+    if v_from <= 0 or v_from > 100000000000 then perform private.fail(format('Enter an amount above zero for “%s”.', v_name)); end if;
+    v_people := nullif(s.stage -> 'people', 'null');
+    if v_people is not null then
+      select coalesce(jsonb_agg(distinct p.id), '[]') into v_people from jsonb_array_elements_text(v_people) e (id)
+        join public.profiles p on p.id::text = e.id where private.has(p.id, 'approve_proposals');
+      if v_people = '[]' then perform private.fail(format('Choose at least one person for “%s”.', v_name)); end if;
+    end if;
+    v_stages := v_stages || jsonb_build_object('name', v_name, 'from', v_from, 'people', v_people);
+  end loop;
+  -- Saving a flow that no proposal could finish would stop all the work.
+  select max(g.size) into v_short from private.groups(v_stages, 1, '{}') g where cardinality(g.people) < g.size;
+  if v_short is not null then
+    perform private.fail('Each stage needs a different person, and there are not enough people for these stages. Choose more people, or take a stage out.');
+  end if;
+  if v_stages = v.stages then return; end if;
+  update public.approval_flow set stages = v_stages, version = version + 1 where one;
+  perform private.log(null, p_actor, 'settings.approval_flow', 'Changed the approval flow to ' || (
+    select string_agg(format('%s. %s (%s, %s)', e.i, e.stage ->> 'name',
+      case when e.stage ->> 'from' is null then 'every proposal' else 'from ₦' || rtrim(to_char((e.stage ->> 'from')::numeric, 'FM999,999,999,999.99'), '.') end,
+      coalesce((select string_agg(p.full_name, ', ' order by p.full_name) from public.profiles p where e.stage -> 'people' ? p.id::text), 'anyone who can approve')), '; ' order by e.i)
+    from jsonb_array_elements(v_stages) with ordinality e (stage, i)), jsonb_build_object('was', v.stages, 'now', v_stages));
+end $$;
+
 -- ---------- only the server may call these ----------
 
 -- Supabase opens new functions in this schema to browsers, so this is repeated in every migration.
