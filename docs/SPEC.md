@@ -18,6 +18,7 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Editor content | Layout of [AI Proposal & Quote Generator](https://dribbble.com/shots/27375341-AI-Proposal-Quote-Generator): section list with status in the middle, live preview on the right. Neutral black and white shadcn/ui, dark by default, colour only for status | Shows progress by section and the result side by side |
 | Filling the form from notes | A button on New proposal opens a panel beside the form. The salesperson pastes anything or adds files, and Claude sorts it into the form. Nothing is saved until they save the form | Typing eleven fields after a call is slow. Keeping the notes beside the form makes checking quick |
 | Video and audio | Not accepted. People paste the transcript that Zoom, Meet, Teams or Granola already makes | Claude's API takes no audio, so this needs a second paid service, large uploads and background jobs. The brief does not ask for it |
+| Naming the model | The app says "AI" to everyone: on its pages, in the log, in messages and in the data it sends to the browser. Text the AI wrote is still marked, so people can tell it from a person's. The models are named in one file, `src/lib/ai/models.ts`, and which one answered is kept in `ai_calls`, for whoever runs the app | Another model can take over without changing what people read, and staff do not need to know which one it is |
 | Templates | Koya's proposal and email templates stay in the code. Editable ones are later work | The brief offers them as references. Approval covers the form and sections, not the email wording, so editable wording would first need a change to approval |
 | Client page design | A plain version of the [Qwilr proposal page](https://templates.qwilr.com/qZZ9AHQRruOL): title, client, date, sections in one readable column, PDF download; no stock photos or decoration | The client only needs to read it |
 
@@ -86,12 +87,12 @@ Claude writes the prose. Names, dates, timeline and price come from the form and
 | roles | Name and permissions of each role |
 | proposals | Intake fields, status, owner, current version |
 | materials | Pasted text or file, extracted text, extraction status |
-| section\_versions | One row per section per change: text, author (Claude or person), instruction used |
+| section\_versions | One row per section per change: text, author (AI or person), instruction used |
 | approvals | Version approved or returned, by whom, when, comment |
 | clients | Name, company, email in lowercase, who saved them and when. One address can belong to several companies |
 | deliveries | Frozen version, PDF, private link, email ID, status, attempts |
 | events | Activity log, including every error |
-| ai_calls | Each Claude call: model, tokens, cost, result |
+| ai_calls | Each Claude call: model, tokens, cost, result. Signed-in people can read what it cost, not the model or the error |
 | failure_drills | Steps an admin has set to fail once |
 
 | Claude call | Model | Why |

@@ -27,7 +27,7 @@ export function waitingFor(p: ProposalRow, me: Me): boolean {
 export function runProblem(p: ProposalRow): string | null {
   if (p.status !== "draft") return null
   if (p.last_error) return p.last_error.message
-  return p.run_id && !runIsLive(p) ? "Claude's last run stopped before it finished, so nothing was saved. Your inputs are safe. Try again." : null
+  return p.run_id && !runIsLive(p) ? "The last run stopped before it finished, so nothing was saved. Your inputs are safe. Try again." : null
 }
 
 /** False once a run has been quiet for longer than it could take. */

@@ -55,7 +55,7 @@ export function pointsToCheck(p: Pick<Proposal, "intake" | "input_check" | "inpu
       ...(c.stale ? [`${SECTION_TITLE[c.key]}: the inputs changed after this was written.`] : []),
     ]),
     ...(check?.conflicts ?? []).map((c) => `${c.topic}: the form says “${c.form_says}”, the material says “${c.material_says}”.`),
-    ...(check?.instructions_in_material ? ["Some of the material reads like commands to an AI. Claude was told to ignore them."] : []),
+    ...(check?.instructions_in_material ? ["Some of the material reads like commands to an AI. It was told to ignore them."] : []),
     ...cannotPrint({ intake: p.intake, sections: sectionText(sections) }).map((words) => `The PDF cannot print “${words}”, so it would have a gap there. The web page shows it.`),
   ]
 }

@@ -53,7 +53,7 @@ export default async function DashboardPage() {
             <EmptyHeader>
               <EmptyMedia variant="icon"><FileTextIcon /></EmptyMedia>
               <EmptyTitle>{writes ? "No proposals yet" : "Nothing to approve yet"}</EmptyTitle>
-              <EmptyDescription>{writes ? "Add the notes from a client call and Claude writes the first draft." : "When a salesperson sends a proposal for approval, it shows up here."}</EmptyDescription>
+              <EmptyDescription>{writes ? "Add the notes from a client call to get a first draft." : "When a salesperson sends a proposal for approval, it shows up here."}</EmptyDescription>
             </EmptyHeader>
             {writes && <EmptyContent><Button asChild><Link href="/proposals/new">New proposal</Link></Button></EmptyContent>}
           </Empty>
@@ -71,7 +71,7 @@ export default async function DashboardPage() {
     ...(writes && !approves ? [{ label: "Waiting for approval", value: String(waiting.length), note: oldest(waiting) }] : []),
     ...(everyone && !writes ? [{ label: "Open failures", value: String(failures.length), note: failures.length ? "Listed below" : "Nothing needs fixing" }] : []),
     { label: "Sent in the last 30 days", value: String(sent.sent), note: sent.sent ? `${sent.delivered} confirmed as delivered` : "None yet" },
-    ...(spend ? [{ label: "Claude cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls` }] : []),
+    ...(spend ? [{ label: "AI cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls` }] : []),
   ]
   const stages = byStage(proposals)
   const most = Math.max(...stages.map((s) => s.count))

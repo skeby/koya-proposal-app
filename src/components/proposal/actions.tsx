@@ -30,7 +30,7 @@ export function GenerateButton({ proposal, anyway = false, label = "Generate pro
   }
   const button = (
     <Button size="sm" variant={variant} disabled={busy} onClick={confirm ? undefined : () => start()}>
-      {busy ? <Spinner /> : <SparklesIcon />}{busy ? "Claude is writing…" : label}
+      {busy ? <Spinner /> : <SparklesIcon />}{busy ? "Writing…" : label}
     </Button>
   )
   return confirm ? <Confirm busy={busy} title={`${label}?`} action={label} description={confirm} trigger={button} onConfirm={start} /> : button
@@ -81,7 +81,7 @@ export function ProposalActions({ proposal, mine, decides, written, page, childr
     }
     return <>{children}</>
   }
-  if (runIsLive(proposal)) return <span className="text-muted-foreground flex items-center gap-2 text-sm"><Spinner />Claude is writing<WatchRun /></span>
+  if (runIsLive(proposal)) return <span className="text-muted-foreground flex items-center gap-2 text-sm"><Spinner />Writing…<WatchRun /></span>
 
   switch (proposal.status) {
     case "draft":

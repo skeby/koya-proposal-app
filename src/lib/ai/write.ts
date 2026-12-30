@@ -3,7 +3,8 @@ import { z } from "zod"
 import { cleanText, plainWords, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
 import { onlyMissing } from "@/lib/proposal/review"
 import type { InputCheck, Intake, Material, Sections } from "@/lib/types"
-import { askClaude, CHECKER, ClaudeError, forProposal, WRITER } from "./client"
+import { askAI, AIError, forProposal } from "./client"
+import { CHECKER, WRITER } from "./models"
 import { checkPrompt, draftPrompt, sectionPrompt } from "./prompts"
 
 type Who = { actor: string; proposal: string }
@@ -14,19 +15,19 @@ const tidy = (s: string) => cleanText(s).replace(/\s*—\s*/g, ", ")
 /** The answer format is fixed, but its content is still checked before it is saved. */
 function readSections(raw: unknown, keys: readonly SectionKey[]): Sections {
   const parsed = z.object(Object.fromEntries(keys.map((k) => [k, z.string()]))).safeParse(raw)
-  if (!parsed.success) throw new ClaudeError("Claude's answer was missing a section, so nothing was saved. Try again.", parsed.error.message)
+  if (!parsed.success) throw new AIError("The AI's answer was missing a section, so nothing was saved. Try again.", parsed.error.message)
   const out: Sections = {}
   for (const key of keys) {
     const value = tidy((parsed.data as Record<string, string>)[key])
-    if (value.length < 20) throw new ClaudeError("Claude left a section empty, so nothing was saved. Try again.", `short section: ${key}`)
-    if (value.length > 12_000) throw new ClaudeError("Claude's answer was far too long, so nothing was saved. Try again.", `long section: ${key}`)
+    if (value.length < 20) throw new AIError("The AI left a section empty, so nothing was saved. Try again.", `short section: ${key}`)
+    if (value.length > 12_000) throw new AIError("The AI's answer was far too long, so nothing was saved. Try again.", `long section: ${key}`)
     out[key] = value
   }
   return out
 }
 
 export async function writeDraft(who: Who, given: Given): Promise<Sections> {
-  const raw = await askClaude({ ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000, record: forProposal(who, "draft", WRITER) })
+  const raw = await askAI({ ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000, record: forProposal(who, "draft", WRITER) })
   return readSections(raw, SECTION_KEYS)
 }
 
@@ -34,7 +35,7 @@ export async function rewriteSection(
   who: Who, given: Given & { sections: Sections; section: SectionKey; instruction: string }
 ): Promise<Sections> {
   const purpose = `section:${given.section}`
-  const raw = await askClaude({ ...sectionPrompt(given), purpose, model: WRITER, maxTokens: 6_000, record: forProposal(who, purpose, WRITER) })
+  const raw = await askAI({ ...sectionPrompt(given), purpose, model: WRITER, maxTokens: 6_000, record: forProposal(who, purpose, WRITER) })
   return readSections(raw, [given.section])
 }
 
@@ -53,9 +54,9 @@ const checkShape = z.object({
 })
 
 export async function checkInputs(who: Who, given: Given): Promise<Omit<InputCheck, "inputs_hash" | "at">> {
-  const raw = await askClaude({ ...checkPrompt(given), purpose: "input_check", model: CHECKER, maxTokens: 1_500, record: forProposal(who, "input_check", CHECKER) })
+  const raw = await askAI({ ...checkPrompt(given), purpose: "input_check", model: CHECKER, maxTokens: 1_500, record: forProposal(who, "input_check", CHECKER) })
   const parsed = checkShape.safeParse(raw)
-  if (!parsed.success) throw new ClaudeError("The input check gave an unusable answer.", parsed.error.message)
+  if (!parsed.success) throw new AIError("The input check gave an unusable answer.", parsed.error.message)
   const c = parsed.data
   return {
     enough_detail: c.enough_detail,

@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 29 December 2026: 158 database, text, notes, dashboard, PDF and file tests, 241 browser checks and 8 webhook checks, all passing.
+Results on the current version, 29 December 2026: 160 database, text, notes, dashboard, PDF and file tests, 243 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -321,6 +321,16 @@ Two things were left over from the change above, found by checking the live app 
 - The draft page was sent the full name of everyone with an account, although it showed only those who had written a version. It now gets the names it shows and no others.
 
 One new code test and six new browser checks cover both. With the old list of names put back on purpose, the check on the page's data failed, as it should.
+
+## The app no longer names the model, 30 December
+
+The pages said "Claude is writing", "Ready · Claude" and "Claude cost", about 40 places in all. So did the log, the error messages, the alert emails and the data behind the page, and anyone signed in could ask the database which model had answered. All of it now says "AI". The models are named in one file, and the database keeps the name of the model where only whoever runs the app can read it.
+
+- Technical reasons in Activity stay, because they are needed to trace a failure, but the names in them are replaced, as in "invalid x-api-key for [model]".
+- The migration was tried on a database with old entries. It changed the app's own words and left what people typed, such as a client called "Claude Monet Gallery".
+- One older browser check failed first: it was still looking for "Inputs changed · Claude".
+
+Two new code tests and two new browser checks cover it. One goes through ten pages as three people, with every script those pages load. With one old label put back on purpose, it failed, as it should.
 
 ## Known limits
 

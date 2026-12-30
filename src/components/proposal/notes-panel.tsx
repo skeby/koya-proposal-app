@@ -45,7 +45,7 @@ export function FillSummary({ summary, onGo }: { summary: Summary; onGo: (key: F
       <Line>{summary.filled === 1 ? "1 field" : `${summary.filled} fields`} filled from your notes. Read them before you save.</Line>
       {summary.look.length > 0 && <Line bad>Needs you: {names(summary.look, true)}</Line>}
       {summary.kept.length > 0 && <p className="text-muted-foreground pl-6">Left as you typed: {names(summary.kept, false)}</p>}
-      {summary.instructions && <Line bad>The notes contain text that reads like commands to an AI. Claude was told to ignore it. Check where it came from.</Line>}
+      {summary.instructions && <Line bad>The notes contain text that reads like commands to an AI. It was told to ignore them. Check where it came from.</Line>}
     </div>
   )
 }
@@ -126,7 +126,7 @@ export function NotesPanel({ notes, onNotes, filling, error, summary, onFill, on
         {total > MAX_NOTES_CHARS / 2 && <p className={cn("text-xs tabular-nums", total > MAX_NOTES_CHARS ? "text-destructive" : "text-muted-foreground")}>{count(total)} of {count(MAX_NOTES_CHARS)} characters{total > MAX_NOTES_CHARS && ". Remove a file or shorten the notes."}</p>}
         <div className="flex items-start gap-2">
           <Checkbox id="keep-notes" className="mt-0.5" checked={notes.keepWith} onCheckedChange={(v) => onNotes((n) => ({ ...n, keepWith: v === true }))} />
-          <Label htmlFor="keep-notes" className="text-muted-foreground leading-snug font-normal">Save these with the proposal, so Claude can use them when it writes</Label>
+          <Label htmlFor="keep-notes" className="text-muted-foreground leading-snug font-normal">Save these with the proposal, so the draft can use them</Label>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant={summary ? "outline" : "default"} disabled={filling || Boolean(reading) || empty || total > MAX_NOTES_CHARS} onClick={onFill}>{filling && <Spinner />}{filling ? "Reading your notes…" : summary ? "Fill again" : "Fill in the form"}</Button>

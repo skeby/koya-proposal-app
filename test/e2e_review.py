@@ -54,7 +54,7 @@ with sync_playwright() as pw:
     # repeated failures do not use up the emails that clients need
     i2 = new(company_name="Retry Ltd"); state(claude="badkey")
     for n in range(3): btn(s, "Generate proposal").first.click() if n == 0 else btn(s, "Try again").click(); expect(s.get_by_text("key was rejected").first).to_be_visible(timeout=30000); s.wait_for_timeout(800); s.goto(f"{B}/proposals/{i2}")
-    state(claude="ok"); ok("three failures in a row are logged three times and send one alert", log(i2).count("claude.failed") == 3 and alerts("Claude failed for Retry Ltd") == 1, f"{log(i2).count('claude.failed')} logged, {alerts('Claude failed for Retry Ltd')} alerts")
+    state(claude="ok"); ok("three failures in a row are logged three times and send one alert", log(i2).count("ai.failed") == 3 and alerts("AI writing failed for Retry Ltd") == 1, f"{log(i2).count('ai.failed')} logged, {alerts('AI writing failed for Retry Ltd')} alerts")
 
     # starting a send breaks
     sql("alter function begin_send(uuid, uuid, uuid) rename to begin_send_off"); send(i); expect(s.get_by_text("The send could not be started").first).to_be_visible(); sql("alter function begin_send_off(uuid, uuid, uuid) rename to begin_send")

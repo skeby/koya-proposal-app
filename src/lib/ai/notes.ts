@@ -2,7 +2,8 @@ import "server-only"
 import { z } from "zod"
 import type { Reading, Source } from "@/lib/notes/fill"
 import { rpc } from "@/lib/supabase/admin"
-import { askClaude, CHECKER, ClaudeError, mostItCouldCost } from "./client"
+import { askAI, AIError, mostItCouldCost } from "./client"
+import { CHECKER } from "./models"
 import { data } from "./prompts"
 
 const text = { type: "string" as const }
@@ -60,16 +61,16 @@ const forNotes = (message: string) => message.replace("Your inputs are saved.", 
  */
 export async function readNotes(actor: string, sources: Source[]): Promise<Reading> {
   const ask = { purpose: "fill", model: CHECKER, system: SYSTEM, user: `<notes>\n${data(sources)}\n</notes>\n\nSort these notes into the form.`, schema: SCHEMA, maxTokens: 8_000 }
-  const call = await rpc<number>("begin_fill", { p_actor: actor, p_model: ask.model, p_most: mostItCouldCost(ask, 1) })
-  const raw = await askClaude({
+  const call = await rpc<number>("begin_fill", { p_actor: actor, p_model: ask.model.id, p_most: mostItCouldCost(ask, 1) })
+  const raw = await askAI({
     ...ask,
     // Notes can be an hour of talk, so this gets longer than the short input check.
     limit: { retries: 1, perTry: 45_000, total: 95_000 },
     record: (r) => rpc("finish_fill", {
       p_actor: actor, p_call: call, p_in: r.input, p_out: r.output, p_cost: r.cost, p_ok: r.ok, p_error: r.message && forNotes(r.message), p_raw: r.raw, p_ms: r.ms,
     }),
-  }).catch((error) => { throw error instanceof ClaudeError ? new ClaudeError(forNotes(error.message), error.raw) : error })
+  }).catch((error) => { throw error instanceof AIError ? new AIError(forNotes(error.message), error.raw) : error })
   const parsed = shape.safeParse(raw)
-  if (!parsed.success) throw new ClaudeError("Claude's answer could not be used, so nothing was filled in. Try again.", parsed.error.message)
+  if (!parsed.success) throw new AIError("The AI's answer could not be used, so nothing was filled in. Try again.", parsed.error.message)
   return parsed.data
 }

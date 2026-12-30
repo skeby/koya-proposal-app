@@ -65,7 +65,7 @@ export type SectionVersion = {
   section: SectionKey
   version: number
   content: string
-  author_kind: "claude" | "person"
+  author_kind: "ai" | "person"
   author_id: string
   source: "draft" | "regenerate" | "edit" | "restore"
   instruction: string | null

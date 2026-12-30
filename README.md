@@ -44,6 +44,8 @@ Take their role away instead of deleting the account: `update public.profiles se
 
 Signed-in people can only read, and only what the row rules allow: people see their own proposals, or all of them if their role allows it. Every change goes through a database function that only the server can call. The functions a person sets off check that person's permission and the proposal's state. The few that only record a result, such as a finished Claude call, are called by the server after such a check. The checks ask for a permission, such as `approve_proposals`, and never for a role's name. Hiding a button is never what protects a rule. A proposal that was sent cannot be deleted by anyone, and deleting one that was not leaves its history in Activity. The session cookie cannot be read by scripts in the page, and no other site can show the app in a frame.
 
+The app says "AI" and never names the model. To change it, edit `src/lib/ai/models.ts`, the only file that names one, and run the notes in `test/live-notes.md` again. A model from another company also needs a new `src/lib/ai/client.ts`, the only file that calls it.
+
 ## Limits
 
 | What | Limit |

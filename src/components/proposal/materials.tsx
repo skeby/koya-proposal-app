@@ -39,7 +39,7 @@ export function Materials({ id, items, readOnly }: { id: string; items: Material
     <section aria-labelledby="material-title" className="grid content-start gap-4">
       <div>
         <h2 id="material-title" className="font-semibold">Supporting material</h2>
-        <p className="text-muted-foreground text-sm">Call notes, a brief or an email from the client. Claude reads the text and uses what is relevant.</p>
+        <p className="text-muted-foreground text-sm">Call notes, a brief or an email from the client. The draft uses what is relevant.</p>
       </div>
       {!readOnly && (
         <div className="flex flex-wrap gap-2">

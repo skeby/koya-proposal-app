@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { z } from "zod"
-import { ClaudeError, drillError } from "@/lib/ai/client"
+import { AIError, drillError } from "@/lib/ai/client"
 import { readNotes } from "@/lib/ai/notes"
 import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
 import { actionUser, getMe } from "@/lib/auth"
@@ -107,7 +107,7 @@ export async function fillFromNotes(input: unknown): Promise<Result<Fill>> {
       const reading = await readNotes(me.id, notes)
       return buildFill(reading, notes, { today: today(), salesperson: me.full_name, ours: [me.email, process.env.REPLY_TO ?? "", process.env.EMAIL_FROM ?? ""] })
     } catch (error) {
-      if (!(error instanceof ClaudeError)) throw error
+      if (!(error instanceof AIError)) throw error
       throw new AppError(error.message)
     }
   })
@@ -212,26 +212,26 @@ export async function removeMaterial(id: string, material: string): Promise<Resu
 type RunOutcome = "written" | "questions"
 
 /** One run at a time. If it fails, the inputs and existing sections stay as they were. */
-async function claudeRun(
+async function aiRun(
   id: string, kind: "draft" | "check" | SectionKey,
   work: (run: string, me: { id: string }) => Promise<RunOutcome>
 ): Promise<RunOutcome> {
   const me = await actionUser("write_proposals")
   const run = await rpc<string>("begin_run", { p_actor: me.id, p_id: id, p_kind: kind })
   try {
-    if (await rpc<boolean>("take_drill", { p_step: "claude" })) throw drillError()
+    if (await rpc<boolean>("take_drill", { p_step: "ai" })) throw drillError()
     return await work(run, me)
   } catch (error) {
     if (error instanceof AppError) {
       await rpc("fail_run", { p_actor: me.id, p_id: id, p_run: run, p_step: "saving", p_error: error.message, p_raw: null }).catch(() => {})
       throw error
     }
-    const message = error instanceof ClaudeError ? error.message : "The text could not be saved. Your inputs are safe. Try again."
-    const raw = error instanceof ClaudeError ? error.raw : String(error)
+    const message = error instanceof AIError ? error.message : "The text could not be saved. Your inputs are safe. Try again."
+    const raw = error instanceof AIError ? error.raw : String(error)
     await rpc("fail_run", {
-      p_actor: me.id, p_id: id, p_run: run, p_step: error instanceof ClaudeError ? "claude" : "saving", p_error: message, p_raw: raw,
+      p_actor: me.id, p_id: id, p_run: run, p_step: error instanceof AIError ? "ai" : "saving", p_error: message, p_raw: raw,
     }).catch((e) => console.error("[fail_run]", e))
-    alertFailure(await getProposal(id), me.id, "Claude", message)
+    alertFailure(await getProposal(id), me.id, "AI writing", message)
     throw new AppError(message)
   } finally {
     refresh()
@@ -241,7 +241,7 @@ async function claudeRun(
 /** Checks the notes, then writes all six sections. Stops for questions if the notes are too vague. */
 export async function generateProposal(id: string, anyway: boolean): Promise<Result<RunOutcome>> {
   return attempt(() =>
-    claudeRun(id, "draft", async (run, me) => {
+    aiRun(id, "draft", async (run, me) => {
       const [proposal, materials] = await Promise.all([getProposal(id), getMaterials(id)])
       const who = { actor: me.id, proposal: id }
       const given = { intake: proposal.intake, materials }
@@ -254,7 +254,7 @@ export async function generateProposal(id: string, anyway: boolean): Promise<Res
         }
       } catch (error) {
         // The check is a help, not a gate. Without it, the draft still goes ahead.
-        if (!(error instanceof ClaudeError)) throw error
+        if (!(error instanceof AIError)) throw error
         await rpc("log_note", {
           p_id: id, p_actor: me.id, p_type: "check.skipped", p_summary: "The input check did not run, so the draft was written without it",
           p_detail: { step: "input check", raw: error.raw.slice(0, 500) }, p_level: "error",
@@ -270,7 +270,7 @@ export async function generateProposal(id: string, anyway: boolean): Promise<Res
 /** Runs only the check, for when it failed during a draft or the inputs changed since. */
 export async function checkProposalInputs(id: string): Promise<Result<RunOutcome>> {
   return attempt(() =>
-    claudeRun(id, "check", async (run, me) => {
+    aiRun(id, "check", async (run, me) => {
       const [proposal, materials] = await Promise.all([getProposal(id), getMaterials(id)])
       const check = await checkInputs({ actor: me.id, proposal: id }, { intake: proposal.intake, materials })
       await rpc("save_check", { p_actor: me.id, p_id: id, p_run: run, p_check: check })
@@ -284,7 +284,7 @@ export async function regenerateSection(id: string, section: string, instruction
   return attempt(() => {
     const key = sectionKey.parse(section)
     const ask = cleanText(instruction).slice(0, 1000)
-    return claudeRun(id, key, async (run, me) => {
+    return aiRun(id, key, async (run, me) => {
       const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
       if (!sections[key]) throw new AppError("Generate the proposal first.")
       const text = await rewriteSection(
@@ -445,7 +445,7 @@ export async function removeClient(id: string): Promise<Result> {
 export async function setDrill(step: string, on: boolean): Promise<Result> {
   return attempt(async () => {
     const me = await actionUser("run_drills")
-    await rpc("set_drill", { p_actor: me.id, p_step: z.enum(["claude", "approval", "pdf", "email", "logging"]).parse(step), p_on: on })
+    await rpc("set_drill", { p_actor: me.id, p_step: z.enum(["ai", "approval", "pdf", "email", "logging"]).parse(step), p_on: on })
     refresh()
   })
 }

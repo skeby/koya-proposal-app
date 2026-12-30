@@ -116,7 +116,7 @@ export function NewProposal({ me, salesperson, today, clients, picked }: {
         : { needsLook: false, body: filled.line ? `Copied from: “${filled.line}”` : key === "proposed_timeline" || key === "estimated_pricing" ? "Copied word for word from your notes" : "From your notes" }
       if (check.length) look.push(key)
     } else if (left && (isBlank(value) || (key === "date_of_call" && value === start[key]))) {
-      const needed = REQUIRED.has(key) ? " Needed to save." : key === "client_needs_summary" ? " Claude needs it to write." : key === "date_of_call" ? "" : " The draft will mark it as To confirm."
+      const needed = REQUIRED.has(key) ? " Needed to save." : key === "client_needs_summary" ? " Needed to write the draft." : key === "date_of_call" ? "" : " The draft will mark it as To confirm."
       const choose = left.options.length > 0
       const needsLook = choose || REQUIRED.has(key) || key === "client_needs_summary" || key === "date_of_call" || !left.why.startsWith("Not in your notes")
       hints[key] = {
@@ -132,7 +132,7 @@ export function NewProposal({ me, salesperson, today, clients, picked }: {
   const summary: Summary | null = done && { about: done.about, instructions: done.instructions, filled: Object.keys(done.fields).length, look, kept: done.kept }
 
   const heading = <>Fill from notes</>
-  const intro = "Paste or type anything from the call. Claude sorts it into the form, and you check it before you save."
+  const intro = "Paste or type anything from the call. It is sorted into the form, and you check it before you save."
   const panel = (title: React.ReactNode) => (
     <NotesPanel title={title} notes={notes} onNotes={setNotes} filling={filling.busy} error={filling.error} summary={summary} onUndo={undo} onGo={go}
       onFill={() => filling.run(() => fillFromNotes(pieces()), { quiet: true, then: apply })} />

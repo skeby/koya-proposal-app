@@ -116,7 +116,7 @@ http.createServer(async (req, res) => {
   state.asked.push(j)
   await new Promise((ok) => setTimeout(ok, 400))
   if (state.claude === "overloaded") return reply(res, 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } })
-  if (state.claude === "badkey") return reply(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } })
+  if (state.claude === "badkey") return reply(res, 401, { type: "error", error: { type: "authentication_error", message: `invalid x-api-key for ${j.model}, see docs.anthropic.com` } })
   const props = j.output_config.format.schema.properties
   if (state.claude === "hang") return
   if (state.claude === "nocheck" && "enough_detail" in props) return reply(res, 400, { type: "error", error: { type: "invalid_request_error", message: "check is off" } })

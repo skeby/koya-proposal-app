@@ -51,8 +51,8 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   if (live && !written) {
     return shell(
       <div className="mx-auto grid max-w-2xl gap-4 py-8" role="status">
-        <p className="font-medium">Claude is writing the proposal</p>
-        <p className="text-muted-foreground text-sm">It checks your notes, then writes all six sections. You can leave this page; the draft will be here when you come back.</p>
+        <p className="font-medium">Writing the proposal</p>
+        <p className="text-muted-foreground text-sm">Your notes are checked first, then all six sections are written. You can leave this page; the draft will be here when you come back.</p>
         <Skeleton className="mt-4 h-8 w-2/3" />{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-20" />)}
       </div>
     )
@@ -65,7 +65,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
       return shell(
         <section className="mx-auto grid max-w-2xl gap-4 py-6">
           <h2 className="text-lg font-semibold">These notes are too thin to write from</h2>
-          <p className="text-muted-foreground text-sm">Claude would have to make things up. Answer what you can, or ask the client:</p>
+          <p className="text-muted-foreground text-sm">The AI would have to make things up. Answer what you can, or ask the client:</p>
           <ul className="list-disc space-y-2 rounded-lg border py-4 pr-4 pl-8 text-sm">{check.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ul>
           <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`${base}/inputs`}>Add the answers</Link></Button><GenerateButton proposal={proposal} anyway label="Write it anyway" variant="outline" /></div>
         </section>
@@ -75,7 +75,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
       <Empty className="border">
         <EmptyHeader><EmptyMedia variant="icon"><SparklesIcon /></EmptyMedia><EmptyTitle>No draft yet</EmptyTitle>
           <EmptyDescription>{!mine ? "The salesperson has not generated this proposal yet."
-            : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "Claude writes six sections from your inputs. You can edit every one of them."}</EmptyDescription></EmptyHeader>
+            : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "The AI writes six sections from your inputs. You can edit every one of them."}</EmptyDescription></EmptyHeader>
         {mine && <EmptyContent>{needed.length ? <Button asChild size="sm"><Link href={`${base}/inputs`}>Go to Inputs</Link></Button> : <GenerateButton proposal={proposal} />}</EmptyContent>}
       </Empty>
     )

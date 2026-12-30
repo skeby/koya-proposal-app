@@ -141,7 +141,7 @@ with sync_playwright() as pw:
     ok("the client page is hidden from search engines", "noindex" in c.request.get(link).headers.get("x-robots-tag", ""))
     ok("a changed link shows nothing", q.goto(link[:-1] + ("0" if link[-1] != "0" else "1")).status == 404); q.screenshot(path=S + "21-client-404.png")
     s.goto(f"{B}/proposals/{pid}/activity"); s.wait_for_timeout(300); s.screenshot(path=S + "22-activity.png", full_page=True)
-    log = s.inner_text("#content"); ok("6 the log shows every step", all(x in log for x in ["Claude wrote the full draft", "Asked for changes", "Approved the proposal", "The PDF could not be created", "Sent the proposal to delivered@resend.dev"]))
+    log = s.inner_text("#content"); ok("6 the log shows every step", all(x in log for x in ["The AI wrote the full draft", "Asked for changes", "Approved the proposal", "The PDF could not be created", "Sent the proposal to delivered@resend.dev"]))
 
     # 2 missing information
     gap = new(proposed_timeline="", estimated_pricing="", company_name="Gap Ltd"); generate(); expect(s.get_by_text("To confirm: price").first).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "23-missing.png")
@@ -164,7 +164,7 @@ with sync_playwright() as pw:
     for name, why in (("scan.pdf", "No readable text was found"), ("locked.pdf", "password-protected")): idle(); s.set_input_files("input[type=file]", f"test/files/{name}"); expect(s.get_by_text(why).first).to_be_visible()
     s.reload(); ok("3 Word and PDF files are read, a scan and a locked PDF are refused", s.get_by_text("notes.docx").count() >= 1 and s.get_by_text("notes.pdf").count() >= 1 and s.get_by_text("scan.pdf").count() == 0)
     s.goto(f"{B}/proposals/{f}/inputs"); s.fill("#estimated_pricing", "₦2,900,000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{f}")
-    ok("after an input change, the price updates and old sections are marked", "₦2,900,000" in s.locator("article").inner_text() and s.get_by_text("Written before the inputs changed").count() == 1 and s.get_by_text("Inputs changed · Claude").count() == 6)
+    ok("after an input change, the price updates and old sections are marked", "₦2,900,000" in s.locator("article").inner_text() and s.get_by_text("Written before the inputs changed").count() == 1 and s.get_by_text("Inputs changed · AI").count() == 6)
 
     # the input check fails, or finds nothing to ask
     g = new(company_name="No Check Ltd"); state(claude="nocheck"); generate(); state(claude="ok"); expect(s.get_by_text("The input check has not run on these inputs")).to_be_visible(); s.screenshot(path=S + "31-no-check.png")
@@ -177,7 +177,7 @@ with sync_playwright() as pw:
     ok("a run that was cut off is shown in the list and on the page", listed == 1 and s.get_by_text("stopped before it finished").count() == 1 and btn(s, "Try again").count() == 1)
 
     # 7 Claude failures
-    for mode, words in [("overloaded", "Claude is having problems"), ("cutoff", "was cut off"), ("refusal", "declined to write"), ("shape", "wrong shape"), ("badkey", "key was rejected")]:
+    for mode, words in [("overloaded", "The AI is having problems"), ("cutoff", "was cut off"), ("refusal", "declined to write"), ("shape", "wrong shape"), ("badkey", "key was rejected")]:
         g = new(company_name=f"Fail {mode}"); state(claude=mode); btn(s, "Generate proposal").first.click(); expect(s.get_by_text(words).first).to_be_visible(timeout=60000); state(claude="ok")
         s.goto(f"{B}/proposals/{g}"); shown = s.get_by_text("The last run failed").count() == 1
         if mode == "overloaded": s.screenshot(path=S + "27-claude-failed.png")

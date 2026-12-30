@@ -24,7 +24,7 @@ const GROUPS: { title: string; note: string; fields: FieldKey[] }[] = [
   { title: "Client", note: "Needed to start.", fields: ["client_name", "client_email", "company_name"] },
   { title: "Call", note: "", fields: ["date_of_call", "salesperson_name", "client_needs_summary"] },
   { title: "Project", note: "Leave a field empty if you do not know yet. The draft will mark it as To confirm.", fields: ["project_scope", "goals_and_objectives", "recommended_services"] },
-  { title: "Terms", note: "Claude never writes these. They are printed exactly as you type them.", fields: ["proposed_timeline", "estimated_pricing"] },
+  { title: "Terms", note: "The AI never writes these. They are printed exactly as you type them.", fields: ["proposed_timeline", "estimated_pricing"] },
 ]
 const SHORT = new Set<FieldKey>(["client_name", "client_email", "company_name", "date_of_call", "salesperson_name"])
 export const REQUIRED = new Set<FieldKey>(["client_name", "client_email", "company_name"])

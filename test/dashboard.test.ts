@@ -9,7 +9,7 @@ const now = Date.parse("2026-12-28T12:00:00Z")
 const at = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString()
 const p = (some: Partial<Proposal>) => ({ id: "p1", owner_id: "tunde", company_name: "Palmgrove", status: "draft", updated_at: at(1), submitted_at: null, returned_at: null, last_error: null, run_id: null, ...some }) as Proposal
 const d = (some: Partial<Delivery>) => ({ id: "d1", proposal_id: "p1", outcome: null, sent_at: null, delivered_at: null, pdf_path: "x.pdf", pdf_error: null, error: null, ...some }) as Delivery
-const error = { step: "claude", kind: "draft", message: "Claude is busy.", at: at(1) }
+const error = { step: "ai", kind: "draft", message: "The AI is busy.", at: at(1) }
 
 const person = (id: string, ...permissions: Permission[]) => ({ id, permissions }) as unknown as Me
 const seller = person("tunde", "write_proposals"), approver = person("ngozi", "see_all_proposals", "approve_proposals")
@@ -19,7 +19,7 @@ describe("what a person should do next", () => {
   it("gives a salesperson one step for each proposal that needs them", () => {
     const step = (proposal: Partial<Proposal>, delivery?: Partial<Delivery>) => stepFor(p(proposal), seller, delivery && d(delivery), { comment: "Shorter" }, now)
     expect(step({})).toBeNull()
-    expect(step({ last_error: error })?.text).toBe("Claude is busy.")
+    expect(step({ last_error: error })?.text).toBe("The AI is busy.")
     expect(step({ returned_at: at(2) })).toMatchObject({ kind: "change", text: "The approver asked for changes: “Shorter”", at: at(2) })
     expect(step({ status: "in_review" })).toBeNull()
     expect(step({ status: "approved" }, {})).toMatchObject({ kind: "send", href: "/proposals/p1/email" })
@@ -27,7 +27,7 @@ describe("what a person should do next", () => {
     expect(step({ status: "delivery_failed" }, { outcome: "bounced" })).toMatchObject({ kind: "fix", text: "The client did not get the email." })
     expect(step({ status: "sent" }, { outcome: "sent" })).toBeNull()
   })
-  it("does not call a sent proposal failed because of an old Claude error", () => {
+  it("does not call a sent proposal failed because of an old AI error", () => {
     expect(openFailure(p({ status: "sent", last_error: error }), d({ outcome: "sent" }), now)).toBeNull()
   })
   it("counts a send as stuck only after it has gone quiet", () => {

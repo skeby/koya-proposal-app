@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { withoutNames } from "@/lib/ai/models"
 import { safePath } from "@/lib/safe-path"
 import { renderClientEmail, emailFingerprint } from "@/lib/email/render"
 import { findUnsupported } from "@/lib/proposal/claims"
@@ -180,6 +181,14 @@ describe("words from Claude's answers", () => {
   it("shows the form's labels and not its field names", () => {
     expect(plainWords("estimated_pricing differs from proposed_timeline")).toBe("price differs from timeline")
     expect(plainWords("What is the client's name?")).toBe("What is the client's name?")
+  })
+})
+
+describe("the reason for a failure", () => {
+  it("keeps the technical detail, without naming the model or the company behind it", () => {
+    expect(withoutNames('NotFoundError: 404 {"message":"model: claude-sonnet-5-6"}')).toBe('NotFoundError: 404 {"message":"model: [model]"}')
+    expect(withoutNames("Your credit balance is too low to access the Anthropic API.")).toBe("Your credit balance is too low to access the [provider] API.")
+    expect(withoutNames("InternalServerError: 529 overloaded_error")).toBe("InternalServerError: 529 overloaded_error")
   })
 })
 

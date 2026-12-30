@@ -53,7 +53,7 @@ export function ProposalList({ rows, writes, everyone }: { rows: Row[]; writes: 
           <EmptyMedia variant="icon"><FileTextIcon /></EmptyMedia>
           <EmptyTitle>No proposals yet</EmptyTitle>
           <EmptyDescription>
-            {writes ? "Add the notes from a client call and Claude writes the first draft." : "Proposals sent for approval will appear here."}
+            {writes ? "Add the notes from a client call to get a first draft." : "Proposals sent for approval will appear here."}
           </EmptyDescription>
         </EmptyHeader>
         {writes && <EmptyContent><Button asChild><Link href="/proposals/new">New proposal</Link></Button></EmptyContent>}

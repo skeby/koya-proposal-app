@@ -91,6 +91,12 @@ describe("reading and writing directly", () => {
       expect([t, await seen(sales), await seen(other), await seen(boss)]).toEqual([t, true, false, true])
     }
   })
+  it("does not tell signed-in people which model was used, only what it cost", async () => {
+    const id = await draft()
+    await call("log_ai_call", sales, id, "draft", "some-model", 1, 1, 0.01, true, null, 5)
+    expect(Number((await as(sales, `select cost_usd from ai_calls where proposal_id = '${id}'`))[0].cost_usd)).toBe(0.01)
+    for (const who of [sales, boss, admin]) for (const secret of ["model", "error", "*"]) await refuses(as(who, `select ${secret} from ai_calls`), /permission denied/)
+  })
   it("keeps files private: both stores are closed, and nobody has a rule that opens them", async () => {
     expect((await db.query("select id, public from storage.buckets order by id")).rows).toEqual([{ id: "materials", public: false }, { id: "proposal-pdfs", public: false }])
     expect((await db.query("select 1 from pg_policies where schemaname = 'storage'")).rows).toEqual([])
@@ -152,8 +158,8 @@ describe("writing", () => {
   it("allows one run at a time, and drops text from a replaced run", async () => {
     const id = await call("create_proposal", sales, intake)
     const first = await call("begin_run", sales, id, "draft")
-    await refuses(call("begin_run", sales, id, "draft"), /Claude is writing/)
-    await refuses(call("update_intake", sales, id, { ...intake, company_name: "X" }, 1), /Claude is writing/)
+    await refuses(call("begin_run", sales, id, "draft"), /is being written/)
+    await refuses(call("update_intake", sales, id, { ...intake, company_name: "X" }, 1), /is being written/)
     await db.query("update proposals set run_started_at = now() - interval '5 minutes' where id=$1", [id])
     await call("begin_run", sales, id, "draft")
     await refuses(call("save_run", sales, id, first, SIX, null), /replaced by a newer one/)
@@ -161,12 +167,12 @@ describe("writing", () => {
   it("keeps inputs and sections when a run fails", async () => {
     const id = await draft()
     const run = await call("begin_run", sales, id, "draft")
-    await call("fail_run", sales, id, run, "claude", "Claude is busy", "529")
+    await call("fail_run", sales, id, run, "ai", "The AI is busy", "529")
     const p = await row("select status, run_id, last_error from proposals where id=$1", id)
     expect(p.run_id).toBeNull()
-    expect(p.last_error.message).toBe("Claude is busy")
+    expect(p.last_error.message).toBe("The AI is busy")
     expect((await row("select count(*)::int n from current_sections where proposal_id=$1", id)).n).toBe(6)
-    expect((await row("select level from events where type='claude.failed'")).level).toBe("error")
+    expect((await row("select level from events where type='ai.failed'")).level).toBe("error")
   })
   it("needs the basics before Claude starts, and stops at the daily limits", async () => {
     const id = await call("create_proposal", sales, { ...intake, client_needs_summary: " " })
@@ -176,7 +182,7 @@ describe("writing", () => {
     await refuses(call("begin_run", sales, ok, "draft"), /limit of 120/)
     await db.query("truncate ai_calls")
     await db.query("insert into ai_calls(actor_id,purpose,model,ok,cost_usd) values ($1,'draft','m',true,5)", [other])
-    await refuses(call("begin_run", sales, ok, "draft"), /daily Claude limit/)
+    await refuses(call("begin_run", sales, ok, "draft"), /daily AI limit/)
   })
   it("refuses an edit made over someone else's newer version", async () => {
     const id = await draft()
@@ -530,7 +536,7 @@ describe("found by the second review and the first live run", () => {
   it("clears an old Claude error when the text is edited by hand or sent for approval", async () => {
     const id = await draft()
     const error = async () => (await row("select last_error is not null e, run_id is not null r from proposals where id=$1", id))
-    const fail = async () => call("fail_run", sales, id, await call("begin_run", sales, id, "timeline"), "claude", "Claude is busy.", "429")
+    const fail = async () => call("fail_run", sales, id, await call("begin_run", sales, id, "timeline"), "ai", "The AI is busy.", "429")
     await fail()
     await call("edit_section", sales, id, "timeline", 1, "By hand.")
     expect(await error()).toEqual({ e: false, r: false })
@@ -606,10 +612,10 @@ describe("filling the form from notes", () => {
     await refuses(call("begin_run", sales, await call("create_proposal", sales, intake), "draft"), /limit of 120/)
     await begin(other)
     await db.query("update ai_calls set cost_usd = 5 where id = (select max(id) from ai_calls)")
-    await refuses(begin(other), /daily Claude limit/)
+    await refuses(begin(other), /daily AI limit/)
   })
   it("shows a failed fill to the person it happened to and to approvers, and nobody else", async () => {
-    await call("finish_fill", sales, await begin(), 0, 0, 0, false, "Claude is busy.", "429", 50)
+    await call("finish_fill", sales, await begin(), 0, 0, 0, false, "The AI is busy.", "429", 50)
     const seen = async (who: string) => {
       await db.query("begin")
       try {
@@ -618,7 +624,7 @@ describe("filling the form from notes", () => {
         return (await db.query("select summary from events")).rows.map((r) => r.summary)
       } finally { await db.query("rollback") }
     }
-    expect(await seen(sales)).toEqual(["Filling the form from notes failed. Claude is busy."])
+    expect(await seen(sales)).toEqual(["Filling the form from notes failed. The AI is busy."])
     expect(await seen(boss)).toHaveLength(1)
     expect(await seen(other)).toHaveLength(0)
     expect(await seen(stranger)).toHaveLength(0)
@@ -754,12 +760,12 @@ describe("clients and roles", () => {
     const id = await draft(), note = crypto.randomUUID()
     await call("add_material", sales, id, note, "paste", "Notes", null, "some notes", null)
     const run = await call("begin_run", sales, id, "timeline")
-    await refuses(call("add_material", sales, id, crypto.randomUUID(), "paste", "Late", null, "late notes", null), /Claude is writing/)
+    await refuses(call("add_material", sales, id, crypto.randomUUID(), "paste", "Late", null, "late notes", null), /is being written/)
     for (const who of [manager, admin]) {
       const theirs = /belongs to someone else/
       await refuses(call("save_run", who, id, run, { timeline: "x" }, null), theirs)
       await refuses(call("save_check", who, id, run, {}), theirs)
-      await refuses(call("fail_run", who, id, run, "claude", "x", null), theirs)
+      await refuses(call("fail_run", who, id, run, "ai", "x", null), theirs)
       await refuses(call("pause_run", who, id, run), theirs)
       await refuses(call("remove_material", who, id, note), theirs)
       await refuses(call("add_material", who, id, crypto.randomUUID(), "paste", "N", null, "n", null), theirs)
@@ -839,7 +845,7 @@ describe("deleting a proposal", () => {
   it("waits while Claude is writing", async () => {
     const id = await draft()
     await call("begin_run", sales, id, "timeline")
-    await refuses(call("delete_proposal", sales, id), /Claude is writing/)
+    await refuses(call("delete_proposal", sales, id), /is being written/)
   })
   it("lets an admin delete someone else's, and nobody else", async () => {
     const id = await draft()

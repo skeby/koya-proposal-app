@@ -132,7 +132,7 @@ with sync_playwright() as pw:
     btn(s, "Undo").click(); s.fill("#notes", "Mix the flour with two eggs and bake for an hour"); btn(s, "Fill in the form").click(); expect(s.get_by_text("does not look like notes about a client project")).to_be_visible(); ok("text about something else fills nothing", val("client_name") == "")
     panel("Too short"); btn(s, "Undo").click() if btn(s, "Undo").count() else None; btn(s, "Fill in the form").click(); expect(s.get_by_text("not enough text here")).to_be_visible(); ok("a few words are refused without calling Claude")
     calls = lambda: int(sql("select count(*) from ai_calls where purpose='fill'"))
-    for mode, words in [("overloaded", "Claude is having problems"), ("cutoff", "was cut off"), ("badkey", "key was rejected")]:
+    for mode, words in [("overloaded", "The AI is having problems"), ("cutoff", "was cut off"), ("badkey", "key was rejected")]:
         state(claude=mode); s.fill("#notes", f"Call with Ifeoma Okafor, Adire House about orders. {mode}"); btn(s, "Fill in the form").click(); expect(s.get_by_text(words).first).to_be_visible(timeout=60000); state(claude="ok")
         if mode == "overloaded": s.screenshot(path=S + "54-fill-failed.png")
         ok(f"fill fails ({mode}): the reason is shown and the notes stay", mode in s.input_value("#notes") and btn(s, "Fill in the form").is_enabled())
@@ -165,7 +165,7 @@ with sync_playwright() as pw:
     stat = lambda p, label: p.locator("dl > div").filter(has_text=label).locator("dd").first.inner_text()
     sent = sql("select count(distinct proposal_id) from deliveries where outcome='sent'"); ok("sent counts each proposal once, and not the ones that bounced", stat(s, "Sent in the last 30 days") == sent == stat(a, "Sent in the last 30 days"), sent)
     ok("needs you now matches the list below it", stat(s, "Needs you now") == str(s.locator("section").filter(has_text="What to do next").get_by_role("listitem").count()), stat(s, "Needs you now"))
-    ok("the approver sees waiting proposals and the Claude cost", stat(a, "Waiting for your decision") == sql("select count(*) from proposals where status='in_review'") and stat(a, "Claude cost").startswith("$"))
+    ok("the approver sees waiting proposals and the AI cost", stat(a, "Waiting for your decision") == sql("select count(*) from proposals where status='in_review'") and stat(a, "AI cost").startswith("$"))
     ok("someone with no proposals gets a way to start, not zeros", o.locator("dl").count() == 0 and o.get_by_role("link", name="New proposal").count() >= 1)
     for p, who in ((s, "sales"), (a, "approver")): p.set_viewport_size({"width": 390, "height": 844}); p.wait_for_timeout(300); p.screenshot(path=S + f"m-dashboard-{who}.png"); ok(f"the {who} dashboard fits a phone", p.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0); p.set_viewport_size({"width": 1440, "height": 900})
     sql("select add_client((select id from profiles where email='admin@koya.test'), 'Ada', 'Added by hand', 'ada@x.example')")

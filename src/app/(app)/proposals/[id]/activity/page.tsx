@@ -23,7 +23,7 @@ export default async function ProposalActivityPage({ params, searchParams }: { p
       actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="activity" />}>
       <div className="grid gap-4">
         <p className="text-muted-foreground text-sm">
-          {spend.calls ? `Claude was called ${spend.calls} ${spend.calls === 1 ? "time" : "times"} for this proposal, at a cost of $${spend.cost.toFixed(4)}.` : "Claude has not been called for this proposal yet."}
+          {spend.calls ? `The AI was called ${spend.calls} ${spend.calls === 1 ? "time" : "times"} for this proposal, at a cost of $${spend.cost.toFixed(4)}.` : "The AI has not been called for this proposal yet."}
         </p>
         <EventList events={events.rows} names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))} />
         <Pager page={page} total={events.total} path={path} />

@@ -1,5 +1,5 @@
 """Clients, the team page and what each role can do, through the browser. Run on a fresh start."""
-import json, re, subprocess, sys
+import json, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright, expect
 from ready import wait_until_loaded
 B = "http://localhost:3000"; S = "/tmp/shots/"
@@ -39,8 +39,8 @@ with sync_playwright() as pw:
     for p in everyone.values(): p.goto(B + "/activity"); p.wait_for_timeout(200)
     drill = lambda p: p.get_by_role("button", name=re.compile("^Failure drill"))
     ok("only an admin can run a failure drill", [drill(p).count() for p in everyone.values()] == [0, 0, 0, 1])
-    drill(admin).click(); admin.locator("#claude").click(); expect(admin.locator("#claude")).to_be_checked(); admin.keyboard.press("Escape"); admin.wait_for_timeout(300); ok("the button says when a drill is on", admin.get_by_role("button", name="Failure drill: 1 on").count() == 1); admin.screenshot(path=S + "71-drill-on.png")
-    drill(admin).click(); admin.locator("#claude").click(); expect(admin.locator("#claude")).not_to_be_checked(); admin.keyboard.press("Escape")
+    drill(admin).click(); admin.locator("#ai").click(); expect(admin.locator("#ai")).to_be_checked(); admin.keyboard.press("Escape"); admin.wait_for_timeout(300); ok("the button says when a drill is on", admin.get_by_role("button", name="Failure drill: 1 on").count() == 1); admin.screenshot(path=S + "71-drill-on.png")
+    drill(admin).click(); admin.locator("#ai").click(); expect(admin.locator("#ai")).not_to_be_checked(); admin.keyboard.press("Escape")
 
     # accounts are shared, so signing out must end one session and not everyone's
     twin = person("sales"); btn(twin, "Account menu").click(); twin.get_by_role("menuitem", name="Sign out").click(); twin.wait_for_url("**/sign-in"); twin.goto(B + "/proposals"); out = "/sign-in" in twin.url
@@ -93,6 +93,17 @@ with sync_playwright() as pw:
     # the second proposal for a client, and a likely typing mistake
     sales.reload(); again = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+kora@resend.dev"); submit(sales); approver.goto(f"{B}/proposals/{again}"); btn(approver, "Approve").click(); ok("a saved client needs no tick", dialog(approver).get_by_role("checkbox").count() == 0 and dialog(approver).get_by_role("button", name="Approve").is_enabled()); btn(approver, "Cancel").click()
     typo = new(sales, company_name="Kora Schools", client_name="Bisi Ade", client_email="delivered+cora@resend.dev"); submit(sales); approver.goto(f"{B}/proposals/{typo}"); expect(btn(approver, "Approve")).to_be_visible(); approver.wait_for_timeout(300); said = approver.get_by_text("delivered+cora@resend.dev is new. Kora Schools is saved with delivered+kora@resend.dev.").count() == 1; btn(approver, "Approve").click(); approver.wait_for_timeout(300); approver.screenshot(path=S + "78-typo.png"); ok("a different address for a known company is pointed out", said and dialog(approver).get_by_text("Kora Schools is already saved with delivered+kora@resend.dev. Check that this address is right too.").count() == 1); btn(approver, "Cancel").click()
+
+    # the app never says which model it uses: not on a page, in a page's data, in a script or in the log
+    state = lambda **k: json.loads(urllib.request.urlopen(urllib.request.Request("http://localhost:54402/state", data=json.dumps(k).encode() if k else None)).read())
+    broken = new(sales, company_name="Names Ltd"); state(claude="badkey"); btn(sales, "Generate proposal").first.click(); expect(sales.get_by_text("AI key was rejected").first).to_be_visible(timeout=30000); state(claude="ok")
+    admin.goto(B + "/activity"); reason = admin.locator("li").filter(has_text="AI key was rejected").first.inner_text(); ok("a failure keeps its technical reason, without the model or the company", "401" in reason and "[model]" in reason and "[provider]" in reason, reason[:220])
+    names = re.compile(r"claude|anthropic|sonnet|haiku", re.I); told, scripts = [], set()
+    for who, p in (("sales", sales), ("approver", approver), ("admin", admin)):
+        for path in ["/dashboard", "/proposals", "/proposals/new", "/clients", "/activity", f"/proposals/{first}", f"/proposals/{theirs}", f"/proposals/{theirs}/activity", f"/proposals/{theirs}/inputs", f"/proposals/{broken}/activity"]:
+            r = p.request.get(B + path); html = r.text(); scripts |= set(re.findall(r'/_next/static/[^"\\\\ ]+?\.js', html)); told += [f"{who} {path}: {m}" for m in set(names.findall(html))]
+    told += [f"{u}: {m}" for u in scripts for m in set(names.findall(admin.request.get(B + u).text()))]
+    ok("no page, page data or script names the model", not told and len(scripts) > 5, f"{len(scripts)} scripts, {told[:6]}")
 
     # the list with many clients, and on a phone
     sql("insert into clients (client_name, company_name, email, saved_by) select 'Person '||n, 'Company '||lpad(n::text,2,'0'), 'p'||n||'@x.example', (select id from profiles where email='admin@koya.test') from generate_series(1,23) n")

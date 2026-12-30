@@ -160,7 +160,7 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
           <p className="text-muted-foreground mt-1">The proposal follows the form.</p></div>
       )}
       {check?.instructions_in_material && (
-        <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like commands to an AI. Claude was told to ignore them. Check where the file came from.</p></div>
+        <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like commands to an AI. It was told to ignore them. Check where the file came from.</p></div>
       )}
       {holes.length > 0 && (
         <div><h3 className="text-warning font-medium">Left out of the PDF</h3><p>The PDF cannot print {holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{holes.length > 5 && " and more"}. The web page shows it. Write it in another way if the PDF matters.</p></div>
@@ -175,7 +175,7 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
         <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">Written before the inputs changed</h3>
           <p>{stale.map((c, i) => <span key={c.key}>{i > 0 && ", "}{link(c.key)}</span>)}. Regenerate them, or open one and choose Keep as it is.</p></div>
           {stale.length > 1 && <GenerateButton proposal={proposal} anyway label="Rewrite all six" variant="outline"
-            confirm="Claude writes every section again from the current inputs. The text you have now stays in each section's history." />}</div>
+            confirm="Every section is written again from the current inputs. The text you have now stays in each section's history." />}</div>
       )}
       {questions.length > 0 && (
         <div><h3 className="font-medium">Worth asking the client</h3><ul className="mt-1 list-disc space-y-1 pl-4">{questions.map((q, i) => <li key={i}>{q.question}</li>)}</ul></div>
@@ -197,7 +197,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
   const changed = text !== undefined
   const behind = edit && edit.base !== saved.version
   const attention = check.warnings.length > 0 || check.stale
-  const by = saved.author_kind === "claude" ? "Claude" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
+  const by = saved.author_kind !== "person" ? "AI" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
   const state = gap.length ? { Icon: CircleDashedIcon, tone: "text-warning", label: `To confirm: ${gap.join(", ").toLowerCase()}` }
     : attention ? { Icon: CircleAlertIcon, tone: "text-warning", label: check.stale ? "Inputs changed" : "Check figures" }
     : { Icon: CircleCheckIcon, tone: "text-success", label: "Ready" }
@@ -214,7 +214,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{number}. {title}</span>
           <span className="text-muted-foreground block truncate text-xs">
-            {writing.busy ? "Claude is rewriting this section" : <>{state.label}<span aria-hidden> · </span>{by}, <Ago at={saved.created_at} />{changed && <span className="text-warning"> (unsaved changes)</span>}</>}
+            {writing.busy ? "Rewriting this section" : <>{state.label}<span aria-hidden> · </span>{by}, <Ago at={saved.created_at} />{changed && <span className="text-warning"> (unsaved changes)</span>}</>}
           </span>
         </span>
         <ChevronDownIcon className={cn("text-muted-foreground size-4 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
@@ -247,7 +247,7 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
             </div>
           )}
           <div className="grid gap-2 border-t pt-4">
-            <Label htmlFor={`ask-${sectionKey}`}>Ask Claude to rewrite this section</Label>
+            <Label htmlFor={`ask-${sectionKey}`}>Ask the AI to rewrite this section</Label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input id={`ask-${sectionKey}`} value={instruction} maxLength={1000} disabled={busy} placeholder="Shorter, and mention the pilot clinic" onChange={(e) => setInstruction(e.target.value)} />
               {saved.author_kind === "person" || changed ? (
@@ -282,7 +282,7 @@ function History({ title, proposal, current, versions, names, me, disabled }: {
             <li key={v.id} className="rounded-lg border p-4 text-sm">
               <div className="flex items-start justify-between gap-3">
                 <div><p className="font-medium">Version {v.version}{v.version === current.version && " (current)"}</p>
-                  <p className="text-muted-foreground text-xs">{SOURCE[v.source]} by {v.author_kind === "claude" ? "Claude" : v.author_id === me ? "you" : names[v.author_id]}, <Ago at={v.created_at} /></p></div>
+                  <p className="text-muted-foreground text-xs">{SOURCE[v.source]} by {v.author_kind !== "person" ? "AI" : v.author_id === me ? "you" : names[v.author_id]}, <Ago at={v.created_at} /></p></div>
                 {v.version !== current.version && (
                   <Button size="sm" variant="outline" disabled={busy || disabled} title={disabled ? "Save or discard your changes first" : undefined}
                     onClick={() => run(() => restoreSection(proposal.id, v.section, current.version, v.version), { success: `Version ${v.version} restored`, then: () => setOpen(false) })}>
