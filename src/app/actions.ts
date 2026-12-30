@@ -10,11 +10,14 @@ import { actionUser, getMe } from "@/lib/auth"
 import { addressesInNotes, getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getSections } from "@/lib/data"
 import { alertFailure, createPdf, guarded, sendProposal } from "@/lib/delivery"
 import { askResend, type DeliveryCheck } from "@/lib/email/reports"
+import { again } from "@/lib/again"
 import { AppError, messageFor, type Result } from "@/lib/errors"
+import { notifyLater } from "@/lib/notify"
 import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
 import { checkedText, readFileText } from "@/lib/materials"
 import { buildFill, type Fill, type Source } from "@/lib/notes/fill"
-import { cleanText, intakeSchema, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
+import { cleanText, intakeSchema, SECTION_KEYS, SECTION_TITLE, type SectionKey } from "@/lib/proposal/fields"
+import { renameIn } from "@/lib/proposal/names"
 import { checkSections, pointsToCheck, sectionText } from "@/lib/proposal/review"
 import { safePath } from "@/lib/safe-path"
 import { adminClient, rpc } from "@/lib/supabase/admin"
@@ -51,7 +54,7 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
     if (error) {
       failed = error.status === 429
         ? "Too many attempts. Wait a minute, then try again."
-        : error.code === "email_not_confirmed" ? "This account has not been confirmed yet. Ask whoever runs the app to confirm it in Supabase."
+        : error.code === "email_not_confirmed" ? "This account has not been confirmed yet. Ask whoever runs the app to activate it."
         : error.status && error.status < 500 ? "That email and password do not match an account." : "Sign-in is not available right now. Try again in a minute."
     } else if (!(await getMe())) {
       await (await userClient()).auth.signOut()
@@ -108,16 +111,23 @@ export async function fillFromNotes(input: unknown): Promise<Result<Fill>> {
       return buildFill(reading, notes, { today: today(), salesperson: me.full_name, ours: [me.email, process.env.REPLY_TO ?? "", process.env.EMAIL_FROM ?? ""] })
     } catch (error) {
       if (!(error instanceof AIError)) throw error
+      alertFailure({ id: null, company_name: "a new proposal" }, me.id, "Fill from notes", error.message, error.raw)
       throw new AppError(error.message)
     }
   })
 }
 
-export async function saveInputs(id: string, revision: number, input: unknown): Promise<Result> {
+/** Saves the form. If a name changed, the text follows in the same step. Returns the sections in which it did. */
+export async function saveInputs(id: string, revision: number, input: unknown): Promise<Result<string[]>> {
   return attempt(async () => {
     const me = await actionUser("write_proposals")
-    await rpc("update_intake", { p_actor: me.id, p_id: id, p_intake: parseIntake(input), p_revision: revision })
+    const intake = parseIntake(input)
+    const [proposal, sections] = await Promise.all([getProposal(id), getSections(id)])
+    const texts = Object.fromEntries(Object.values(sections)
+      .map((s) => [s.section, renameIn(s.content, proposal.intake, intake)] as const).filter(([key, text]) => text !== sections[key]!.content))
+    await rpc("update_intake", { p_actor: me.id, p_id: id, p_intake: intake, p_revision: revision, p_texts: texts })
     refresh()
+    return SECTION_KEYS.filter((k) => texts[k]).map((k) => SECTION_TITLE[k])
   })
 }
 
@@ -226,12 +236,12 @@ async function aiRun(
       await rpc("fail_run", { p_actor: me.id, p_id: id, p_run: run, p_step: "saving", p_error: error.message, p_raw: null }).catch(() => {})
       throw error
     }
-    const message = error instanceof AIError ? error.message : "The text could not be saved. Your inputs are safe. Try again."
+    const message = error instanceof AIError ? error.message : "The text could not be saved. Your inputs are safe. Try again in a minute."
     const raw = error instanceof AIError ? error.raw : String(error)
     await rpc("fail_run", {
       p_actor: me.id, p_id: id, p_run: run, p_step: error instanceof AIError ? "ai" : "saving", p_error: message, p_raw: raw,
     }).catch((e) => console.error("[fail_run]", e))
-    alertFailure(await getProposal(id), me.id, "AI writing", message)
+    alertFailure(await getProposal(id), me.id, error instanceof AIError ? "AI writing" : "Saving the text", message, raw)
     throw new AppError(message)
   } finally {
     refresh()
@@ -253,15 +263,16 @@ export async function generateProposal(id: string, anyway: boolean): Promise<Res
           return "questions"
         }
       } catch (error) {
-        // The check is a help, not a gate. Without it, the draft still goes ahead.
-        if (!(error instanceof AIError)) throw error
+        // The check is a help, not a gate. Without it, the draft still goes ahead, unless that would fail the same way.
+        if (!(error instanceof AIError) || error.stuck) throw error
         await rpc("log_note", {
-          p_id: id, p_actor: me.id, p_type: "check.skipped", p_summary: "The input check did not run, so the draft was written without it",
+          p_id: id, p_actor: me.id, p_type: "check.skipped", p_summary: "The input check did not run. The draft goes ahead without it",
           p_detail: { step: "input check", raw: error.raw.slice(0, 500) }, p_level: "error",
         })
       }
       const sections = await writeDraft(who, given)
-      await rpc("save_run", { p_actor: me.id, p_id: id, p_run: run, p_sections: sections, p_instruction: null })
+      // Already written and paid for, so a dropped connection is no reason to lose it.
+      await again(() => rpc("save_run", { p_actor: me.id, p_id: id, p_run: run, p_sections: sections, p_instruction: null }))
       return "written"
     })
   )
@@ -291,7 +302,7 @@ export async function regenerateSection(id: string, section: string, instruction
         { actor: me.id, proposal: id },
         { intake: proposal.intake, materials, sections: sectionText(sections), section: key, instruction: ask }
       )
-      await rpc("save_run", { p_actor: me.id, p_id: id, p_run: run, p_sections: text, p_instruction: ask })
+      await again(() => rpc("save_run", { p_actor: me.id, p_id: id, p_run: run, p_sections: text, p_instruction: ask }))
       return "written"
     })
   })
@@ -302,6 +313,7 @@ export async function saveSection(id: string, section: string, base: number, con
     const me = await actionUser("write_proposals")
     const text = cleanText(content)
     if (text.length > 12_000) throw new AppError("A section can be up to 12,000 characters.")
+    if (text.length < 10 || !/\p{L}/u.test(text)) throw new AppError("This section is too short to send to a client. Write at least one sentence.")
     await rpc("edit_section", { p_actor: me.id, p_id: id, p_section: sectionKey.parse(section), p_base: base, p_content: text })
     refresh()
   })
@@ -321,10 +333,11 @@ export async function submitForApproval(id: string, revision: number, checked: n
   return attempt(async () => {
     const me = await actionUser("write_proposals")
     const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
-    const toCheck = pointsToCheck(proposal, sections, checkSections(proposal.intake, materials, sections, proposal.inputs_hash), await addressesInNotes(proposal, materials)).length
+    const toCheck = pointsToCheck(proposal, sections, checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names), await addressesInNotes(proposal, materials)).length
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
     await guarded(proposal, me.id, "Approval", "The proposal could not be sent for approval. Nothing was changed. Try again.", () =>
       rpc("submit_proposal", { p_actor: me.id, p_id: id, p_revision: revision, p_warnings: toCheck }))
+    notifyLater(id)
     refresh()
   })
 }
@@ -341,12 +354,14 @@ export async function decideProposal(id: string, revision: number, decision: "ap
   return attempt(async () => {
     const me = await actionUser("approve_proposals")
     const kind = z.enum(["approved", "changes_requested"]).parse(decision)
+    if (kind === "changes_requested" && !/\p{L}/u.test(comment)) throw new AppError("Say what needs to change, in a few words.")
     await guarded(await getProposal(id), me.id, "Approval", "Your decision could not be saved. The page shows where the proposal stands now. If it is still in review, try again.", async () => {
       if (await rpc<boolean>("take_drill", { p_step: "approval" })) throw new Error("failure drill")
       await rpc("decide_proposal", {
         p_actor: me.id, p_id: id, p_revision: revision, p_decision: kind, p_comment: cleanText(comment).slice(0, 2000), p_save_client: saveClient === true,
       })
     })
+    notifyLater(id)
     let problem: string | null = null
     if (kind === "approved") problem = await makePdf(id, me.id)
     refresh()
@@ -437,6 +452,22 @@ export async function removeClient(id: string): Promise<Result> {
     const me = await actionUser("manage_clients")
     await rpc("remove_client", { p_actor: me.id, p_id: id })
     refresh()
+  })
+}
+
+// ---------- notifications ----------
+
+export async function readNotifications(ids: number[]): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser()
+    await rpc("read_notifications", { p_actor: me.id, p_ids: z.array(z.number().int()).max(50).parse(ids) })
+  })
+}
+
+export async function setNotifyByEmail(on: boolean): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser()
+    await rpc("set_notify_by_email", { p_actor: me.id, p_on: on === true })
   })
 }
 

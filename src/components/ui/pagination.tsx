@@ -1,5 +1,5 @@
 import * as React from "react"
-import Link from "next/link"
+import { SwitchLink } from "@/components/switch"
 import { ChevronLeftIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react"
 
 import { buttonVariants } from "@/components/ui/button"
@@ -13,10 +13,10 @@ function PaginationContent({ className, ...props }: React.ComponentProps<"ul">) 
   return <ul data-slot="pagination-content" className={cn("flex flex-row items-center gap-1", className)} {...props} />
 }
 
-function PaginationLink({ className, isActive, ...props }: { isActive?: boolean } & React.ComponentProps<typeof Link>) {
+function PaginationLink({ className, isActive, ...props }: { isActive?: boolean } & Omit<React.ComponentProps<typeof SwitchLink>, "on">) {
   return (
-    <Link
-      aria-current={isActive ? "page" : undefined}
+    <SwitchLink
+      on={Boolean(isActive)}
       data-slot="pagination-link"
       className={cn(buttonVariants({ variant: isActive ? "outline" : "ghost", size: "sm" }), "min-w-8 px-2 tabular-nums", className)}
       {...props}

@@ -11,8 +11,14 @@ const headers = [
 
 const config: NextConfig = {
   poweredByHeader: false,
-  // Files up to 4 MB, plus the form around them. Vercel itself stops requests at 4.5 MB.
-  experimental: { serverActions: { bodySizeLimit: "4.4mb" } },
+  experimental: {
+    // Files up to 4 MB, plus the form around them. Vercel itself stops requests at 4.5 MB.
+    serverActions: { bodySizeLimit: "4.4mb" },
+    // A page someone just left comes back at once for 30 seconds. Saving anything empties this, and so does a change by
+    // someone else, which every open page looks for. Every decision is checked again on the server, so an old page can
+    // show an old state but never act on it.
+    staleTimes: { dynamic: 30 },
+  },
   serverExternalPackages: ["@react-pdf/renderer", "mammoth"],
   outputFileTracingIncludes: { "/*": ["./assets/fonts/*.ttf"] },
   async headers() {

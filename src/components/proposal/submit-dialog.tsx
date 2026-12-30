@@ -13,8 +13,8 @@ import { FIELD_LABEL, type FieldKey } from "@/lib/proposal/fields"
 import { anyOf } from "@/lib/proposal/status"
 import type { Proposal } from "@/lib/types"
 
-export function SubmitDialog({ proposal, missing, points, unsaved, approvers }: {
-  proposal: Proposal; missing: FieldKey[]; points: string[]; unsaved: boolean; approvers: string[]
+export function SubmitDialog({ proposal, missing, points, unsaved, approvers, others }: {
+  proposal: Proposal; missing: FieldKey[]; points: string[]; unsaved: boolean; approvers: string[]; others: string[]
 }) {
   const { busy, error, run } = useAction()
   const [checked, setChecked] = useState(false)
@@ -31,6 +31,9 @@ export function SubmitDialog({ proposal, missing, points, unsaved, approvers }: 
           : "Nobody else can approve proposals at the moment, so this one would have to wait. Ask whoever runs the app."
       }
       onConfirm={(close) => run(() => submitForApproval(proposal.id, proposal.revision, points.length), { success: "Sent for approval", then: close })}>
+      {!blocked && others.length > 0 && (
+        <p className="text-warning text-sm [overflow-wrap:anywhere]">{proposal.company_name} is saved with {others.join(", ")}. This goes to {proposal.client_email}. Check that the new address is right.</p>
+      )}
       {!blocked && points.length > 0 && (
         <div className="grid gap-3 rounded-lg border p-4 text-sm">
           <ul className="grid max-h-72 gap-1.5 overflow-auto">

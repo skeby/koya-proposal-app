@@ -20,6 +20,7 @@ with sync_playwright() as pw:
     s, a = person("sales@koya.test", "sales-local"), person("approver@koya.test", "approver-local")
     toast = lambda p, t: expect(p.locator("[data-sonner-toast]").filter(has_text=re.compile(t)).first).to_be_visible(timeout=30000)
     btn = lambda p, n: p.get_by_role("button", name=n, exact=True)
+    def discard(p): btn(p, "Discard").first.click(); d = p.get_by_role("alertdialog"); d.get_by_role("button", name="Discard").click(); expect(d).to_have_count(0)
     dialog = lambda p: p.get_by_role("alertdialog")
     def new(**over):
         s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click()
@@ -38,10 +39,10 @@ with sync_playwright() as pw:
     def to_sent(name): i = new(company_name=name); generate(); submit(); approve(i); send(i); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000); return i
 
     # an old Claude error does not stay on a proposal that moved on
-    i = new(company_name="Old Error Ltd"); generate(); s.locator("#section-timeline > button").click(); state(claude="badkey"); btn(s, "Regenerate").click(); expect(s.get_by_text("key was rejected").first).to_be_visible(timeout=30000); state(claude="ok")
+    i = new(company_name="Old Error Ltd"); generate(); s.locator("#section-timeline > button").click(); state(claude="badkey"); btn(s, "Regenerate").click(); expect(s.get_by_text("The AI is not available").first).to_be_visible(timeout=30000); state(claude="ok")
     s.goto(f"{B}/proposals/{i}"); shown = s.get_by_text("The last run failed").count() == 1; submit(); approve(i); send(i); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000)
     s.goto(f"{B}/proposals/{i}"); gone = s.get_by_text("The last run failed").count() == 0; s.goto(B + "/proposals"); row = s.locator("table tr").filter(has_text="Old Error Ltd")
-    ok("a failed rewrite shows on the draft, and is gone once the proposal is sent", shown and gone and row.get_by_text("key was rejected").count() == 0)
+    ok("a failed rewrite shows on the draft, and is gone once the proposal is sent", shown and gone and row.get_by_text("The AI is not available").count() == 0)
 
     # a lost PDF can be made again
     i = new(company_name="Lost File Ltd"); generate(); submit(); approve(i); path = sql(f"select pdf_path from deliveries where proposal_id='{i}'")
@@ -51,10 +52,10 @@ with sync_playwright() as pw:
 
     # spam complaint
     i = to_sent("Spam Ltd"); state(lookup="complained"); s.reload(); expect(s.get_by_text("marked it as spam").first).to_be_visible(timeout=20000); s.wait_for_timeout(300); s.screenshot(path=S + "41-spam.png"); state(lookup="sent")
-    ok("a spam complaint shows on the Email page", s.get_by_text("Checking with Resend").count() == 0 and s.get_by_text("It arrived").count() == 1)
+    ok("a spam complaint shows on the Email page", s.get_by_text("Checking that it was").count() == 0 and s.get_by_text("It arrived").count() == 1)
 
     # Resend never answers
-    i = new(company_name="Silent Resend Ltd"); generate(); submit(); approve(i); state(resend="hang"); send(i); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=40000); state(resend="ok"); ok("a send that gets no answer stops waiting and says so")
+    i = new(company_name="Silent Resend Ltd"); generate(); submit(); approve(i); state(resend="hang"); send(i); expect(s.get_by_text("We cannot tell yet whether").first).to_be_visible(timeout=40000); state(resend="ok"); ok("a send that gets no answer stops waiting and says so")
 
     # two tabs, one section
     i = new(company_name="Two Tabs Ltd"); generate(); t = wait_until_loaded(s.context.new_page()); t.goto(f"{B}/proposals/{i}")
@@ -68,9 +69,9 @@ with sync_playwright() as pw:
     btn(s, "Keep mine").click(); btn(s, "Save").click(); toast(s, "Pricing saved"); s.wait_for_timeout(400); ok("choosing to keep it saves it as the newest version", now() == "Typed in the first tab."); t.close()
 
     # rewriting everything with unsaved text
-    s.goto(f"{B}/proposals/{i}/inputs"); s.fill("#estimated_pricing", "₦2,500,000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.get_by_role("link", name="Proposal", exact=True).click(); s.wait_for_url(re.compile(i + "$"))
+    s.goto(f"{B}/proposals/{i}/inputs"); s.fill("#project_scope", "Reminders for four clinics."); s.fill("#estimated_pricing", "₦2,500,000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.get_by_role("link", name="Proposal", exact=True).click(); s.wait_for_url(re.compile(i + "$"))
     s.locator("#section-timeline > button").click(); s.fill("#text-timeline", "Not saved yet."); btn(s, "Rewrite all six").click(); dialog(s).get_by_role("button", name="Rewrite all six").click(); toast(s, "text in a section that is not saved")
-    ok("rewriting all six waits until typed text is saved or discarded", s.input_value("#text-timeline") == "Not saved yet."); btn(s, "Discard").click()
+    ok("rewriting all six waits until typed text is saved or discarded", s.input_value("#text-timeline") == "Not saved yet."); discard(s)
 
     # long text is counted, not cut
     s.goto(B + "/proposals/new"); s.fill("#client_needs_summary", "word " * 2000); ok("a long paste is kept whole and counted", len(s.input_value("#client_needs_summary")) == 10000 and s.get_by_text("10,000 of 4,000 characters").count() == 1)
@@ -120,19 +121,19 @@ with sync_playwright() as pw:
     s.fill("#project_scope", "My own scope."); btn(s, "Undo").click(); s.wait_for_timeout(300)
     ok("Undo empties what the fill wrote and keeps what I changed", val("client_name") == "" and val("project_scope") == "My own scope." and val("salesperson_name") != "")
     fill(); ok("filling again leaves my own text alone and says so", val("project_scope") == "My own scope." and s.get_by_text("Left as you typed").count() == 1)
-    s.fill("#client_email", "delivered@resend.dev"); btn(s, "Save and continue").click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); ok("the notes are saved with the proposal", s.get_by_text("Call notes").count() >= 1)
+    s.fill("#client_email", "delivered@resend.dev"); btn(s, "Save and continue").click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); expect(s.get_by_text("Call notes").first).to_be_visible(); ok("the notes are saved with the proposal", s.get_by_text("Call notes").count() >= 1)
     s.goto(B + "/proposals/new"); s.wait_for_timeout(300); ok("the next new proposal starts empty", val("client_name") == "" and s.locator("#notes").count() == 0)
 
     panel("Call with Ifeoma Okafor, Adire House, yesterday\nor maybe Bisi Ade\nada@one.com or ben@two.com, not adeyinka@checkmeout.me\norders are slow, they lose ₦500,000 a month\n5 weeks if they send the files\n₦2,400,000 before VAT"); fill(); s.screenshot(path=S + "53-choices.png")
     ok("two names, addresses or amounts are offered as choices, not guessed", val("client_name") == "" and val("client_email") == "" and val("estimated_pricing") == "" and btn(s, "ben@two.com").count() == 1 and btn(s, "Bisi Ade").count() == 1)
     btn(s, "ben@two.com").click(); ok("one click takes a choice", val("client_email") == "ben@two.com" and btn(s, "ada@one.com").count() == 0)
     ok("yesterday is worked out by the app", s.locator("#date_of_call").inner_text().strip() != "" and s.locator("#date_of_call").inner_text() != sql("select to_char(now() at time zone 'Africa/Lagos', 'FMDD FMMonth YYYY')"))
-    btn(s, "Discard").click(); s.wait_for_timeout(200); ok("Discard clears the form and keeps the notes", val("client_email") == "" and "Bisi Ade" in s.input_value("#notes"))
+    discard(s); s.wait_for_timeout(200); ok("Discard clears the form and the notes, so they cannot end up with the next client", val("client_email") == "" and (s.locator("#notes").count() == 0 or s.input_value("#notes") == ""))
     state(claude="wrongprice"); panel("Call with Ifeoma Okafor, Adire House\norders are slow\n₦2,400,000 agreed"); fill(); state(claude="ok"); ok("a price Claude got wrong never reaches the form", val("estimated_pricing") == "" and "9,999,999" not in s.inner_text("#content") and btn(s, "₦2,400,000").count() == 1)
     btn(s, "Undo").click(); s.fill("#notes", "Mix the flour with two eggs and bake for an hour"); btn(s, "Fill in the form").click(); expect(s.get_by_text("does not look like notes about a client project")).to_be_visible(); ok("text about something else fills nothing", val("client_name") == "")
     panel("Too short"); btn(s, "Undo").click() if btn(s, "Undo").count() else None; btn(s, "Fill in the form").click(); expect(s.get_by_text("not enough text here")).to_be_visible(); ok("a few words are refused without calling Claude")
     calls = lambda: int(sql("select count(*) from ai_calls where purpose='fill'"))
-    for mode, words in [("overloaded", "The AI is having problems"), ("cutoff", "was cut off"), ("badkey", "key was rejected")]:
+    for mode, words in [("overloaded", "The AI is having problems"), ("cutoff", "too long to finish"), ("badkey", "The AI is not available")]:
         state(claude=mode); s.fill("#notes", f"Call with Ifeoma Okafor, Adire House about orders. {mode}"); btn(s, "Fill in the form").click(); expect(s.get_by_text(words).first).to_be_visible(timeout=60000); state(claude="ok")
         if mode == "overloaded": s.screenshot(path=S + "54-fill-failed.png")
         ok(f"fill fails ({mode}): the reason is shown and the notes stay", mode in s.input_value("#notes") and btn(s, "Fill in the form").is_enabled())

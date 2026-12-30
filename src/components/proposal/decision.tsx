@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { decideProposal } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
@@ -16,6 +16,18 @@ export function Decision({ proposal, warnings, isNew, others }: { proposal: Prop
   const { busy, error, run } = useAction()
   const [comment, setComment] = useState("")
   const [confirmed, setConfirmed] = useState(false)
+  // If someone else decides first, this page changes under the comment. The text is given back instead of disappearing.
+  const unsent = useRef("")
+  unsent.current = busy ? "" : comment.trim()
+  useEffect(() => {
+    const page = location.pathname
+    return () => {
+      const text = unsent.current
+      if (text) setTimeout(() => location.pathname === page && toast.warning("This proposal was decided or changed while you were typing, so your comment was not sent.", {
+        description: text, duration: 60_000, action: { label: "Copy it", onClick: () => void navigator.clipboard.writeText(text) },
+      }))
+    }
+  }, [])
   // The dialog stays open after a failure, with the comment and the tick as they were.
   return (
     <>

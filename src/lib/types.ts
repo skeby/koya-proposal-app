@@ -10,6 +10,9 @@ export type Content = { intake: Intake; sections: Sections }
 /** A named set of permissions. The app never checks the name, only what the role allows. */
 export type Role = { key: string; name: string; position: number; permissions: Permission[] }
 export type Profile = { id: string; email: string; full_name: string; role: string | null }
+export type NotificationKind = "submitted" | "approved" | "changes_requested" | "not_delivered" | "pdf_failed" | "reminder"
+/** Someone else did something that this person should know. */
+export type Notification = { id: number; proposal_id: string; kind: NotificationKind; actor_id: string | null; note: string | null; created_at: string; read_at: string | null }
 /** The person who is signed in, with what their role allows. */
 export type Me = Omit<Profile, "role"> & { role: string; permissions: Permission[] }
 
@@ -27,6 +30,7 @@ export type InputCheck = {
 
 export type RunError = { step: string; kind: string; message: string; at: string }
 
+export type OldName = { field: "company_name" | "client_name" | "salesperson_name"; was: string }
 export type Proposal = {
   id: string
   owner_id: string
@@ -38,6 +42,8 @@ export type Proposal = {
   revision: number
   inputs_hash: string
   input_check: InputCheck | null
+  /** Names the form had before. */
+  old_names: OldName[]
   run_id: string | null
   run_kind: string | null
   run_started_at: string | null
@@ -67,9 +73,12 @@ export type SectionVersion = {
   content: string
   author_kind: "ai" | "person"
   author_id: string
-  source: "draft" | "regenerate" | "edit" | "restore"
+  /** "rename": code swapped a name that changed in the form. */
+  source: "draft" | "regenerate" | "edit" | "restore" | "rename"
   instruction: string | null
   inputs_hash: string
+  /** The form this text was written from, and which files. Null for text from before this was kept. */
+  inputs: (Partial<Intake> & { material?: string }) | null
   created_at: string
 }
 

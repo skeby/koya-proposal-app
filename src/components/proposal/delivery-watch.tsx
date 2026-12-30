@@ -27,9 +27,9 @@ export function DeliveryWatch({ proposal, delivery }: { proposal: string; delive
 
   return (
     <span role="status">
-      {state === "waiting" ? "Checking with Resend that it was delivered…"
-        : state === "no_access" ? "The app cannot see whether it was delivered, because its Resend key can only send."
-        : state === "failed" ? "Resend could not be reached to confirm the delivery. Reload the page to check again."
+      {state === "waiting" ? "Checking that it was delivered…"
+        : state === "no_access" ? "Sent. Whether it was delivered cannot be confirmed here."
+        : state === "failed" ? "The delivery could not be confirmed yet. Reload the page to check again."
         : "Not confirmed as delivered yet. Some mail servers take a while, so check again later."}
     </span>
   )

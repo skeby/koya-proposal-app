@@ -18,6 +18,10 @@ describe("figures and promises nobody gave us", () => {
     expect(flagged("Clients saw a 45% drop by 15 March.", "18% no-shows")).toEqual(expect.arrayContaining(["45%", "15", "March"]))
     expect(flagged("We run two workshops.", "a workshop")).toEqual(["two workshops"])
   })
+  it("flags a placeholder that was never filled in", () => {
+    expect(flagged("Call us on [phone number 2] or ask [your name].", "x")).toEqual(expect.arrayContaining(["[phone number 2]", "[your name]"]))
+    expect(flagged("We keep [sic] as it is.", "as they wrote [sic]")).toEqual([])
+  })
   it("flags guarantees, discounts and other clients", () => {
     expect(flagged("We guarantee this. Our other clients love it, and there is a discount.", "x")).toEqual(expect.arrayContaining(["guarantee", "discount", "Our other clients"]))
     expect(flagged("The 10% discount applies.", "Agreed a 10% discount")).toEqual([])
@@ -126,7 +130,7 @@ describe("the form", () => {
   })
   it("refuses a day that does not exist", () => {
     const date = (date_of_call: string) => intakeSchema.safeParse({ ...EMPTY_INTAKE, client_name: "A", company_name: "A", client_email: "a@b.co", date_of_call }).success
-    expect(["", "2026-12-31", "2028-02-29"].map(date)).toEqual([true, true, true])
+    expect(["", "2026-12-29", "2024-02-29"].map(date)).toEqual([true, true, true])
     expect(["2026-02-31", "2027-02-29", "2026-13-01", "yesterday"].map(date)).toEqual([false, false, false, false])
   })
   it("leaves out half an emoji, which the database cannot store", () => {

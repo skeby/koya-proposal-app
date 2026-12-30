@@ -74,7 +74,8 @@ http.createServer(async (req, res) => {
       const args = Object.entries(JSON.parse(body))
       const out = await as(req, (c) => c.query(
         `select to_json(public.${quote(name)}(${args.map(([k], i) => `${quote(k)} => $${i + 1}`).join(", ")})) as out`,
-        args.map(([, v]) => (v !== null && typeof v === "object" ? JSON.stringify(v) : v))))
+        // A list of numbers is a list in the database too, like in Supabase. Everything else is JSON.
+        args.map(([, v]) => (Array.isArray(v) && v.length && v.every(Number.isInteger) ? v : v !== null && typeof v === "object" ? JSON.stringify(v) : v))))
       return reply(res, 200, out.rows[0]?.out ?? null)
     }
     if (url.pathname.startsWith("/rest/v1/")) {
@@ -83,6 +84,7 @@ http.createServer(async (req, res) => {
       for (const [k, v] of url.searchParams) {
         if (["select", "order", "limit", "offset"].includes(k)) continue
         if (v.startsWith("neq.")) { values.push(v.slice(4)); where.push(`${quote(k)} <> $${values.length}`); continue }
+        if (v.startsWith("in.(")) { values.push(v.slice(4, -1).split(",")); where.push(`${quote(k)}::text = any ($${values.length})`); continue }
         if (v === "is.null") { where.push(`${quote(k)} is null`); continue }
         if (v.startsWith("gt.")) { values.push(v.slice(3)); where.push(`${quote(k)} > $${values.length}`); continue }
         const m = /^eq\.(.*)$/.exec(v)
@@ -109,7 +111,7 @@ http.createServer(async (req, res) => {
 }).listen(54400)
 
 // ---------- Claude. The tests set `mode` to make it fail in different ways. ----------
-const state = { claude: "ok", resend: "ok", asked: [], emails: [], keys: {} }
+const state = { claude: "ok", resend: "ok", asked: [], emails: [], keys: {}, posted: [] }
 http.createServer(async (req, res) => {
   const body = await read(req)
   const j = JSON.parse(body.length ? body : "{}")
@@ -176,6 +178,8 @@ http.createServer(async (req, res) => {
   if (req.url === "/files") return reply(res, 200, [...files.keys()])
   if (req.url === "/state") { if (req.method === "POST") Object.assign(state, JSON.parse(body)); return reply(res, 200, state) }
   const j = JSON.parse(body.length ? body : "{}")
+  // The team's channel, for ALERT_WEBHOOK_URL.
+  if (req.url === "/alerts") { state.posted.push(j); return reply(res, state.channel === "down" ? 500 : 200, {}) }
   const asked = /^\/emails\/([\w-]+)$/.exec(req.url)
   if (req.method === "GET" && asked) {
     if (state.lookup === "restricted") return reply(res, 401, { statusCode: 401, name: "restricted_api_key", message: "This API key is restricted to only send emails" })

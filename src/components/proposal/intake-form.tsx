@@ -1,10 +1,14 @@
 "use client"
 
-import { CircleAlertIcon } from "lucide-react"
+import { CircleAlertIcon, InfoIcon } from "lucide-react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
+import { toast } from "sonner"
 import { saveInputs } from "@/app/actions"
+import { Confirm } from "@/components/confirm"
 import { DateField } from "@/components/date-field"
+import { Ago } from "@/components/time"
 import { inputsKey } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { useIntake } from "@/components/proposal/use-intake"
@@ -16,7 +20,10 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import type { Result } from "@/lib/errors"
 import { EMAIL, FIELDS, intakeSchema, isBlank, type FieldKey } from "@/lib/proposal/fields"
-import { savedClient } from "@/lib/clients"
+import { inWords } from "@/lib/proposal/review"
+import { otherAddresses, sameClient, savedClient, type Known } from "@/lib/clients"
+import { STATUS } from "@/lib/proposal/status"
+import { odd } from "@/lib/proposal/terms"
 import type { Client, Intake } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -46,10 +53,16 @@ export type Hint = { needsLook: boolean; body: React.ReactNode }
 
 type Saved = Pick<Client, "email" | "company_name">[]
 
-export function IntakeForm({ intake, today, clients, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside, picker }: {
+export function IntakeForm({ intake, today, clients, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside, picker, saidAfter, known = [], extra, extraSaved }: {
   intake: ReturnType<typeof useIntake>; today: string; clients: Saved
   save: (values: Intake) => Promise<Result<unknown>>
+  /** What to say once it is saved. */
+  saidAfter?: (answer: unknown) => string
   isNew?: boolean; readOnly?: boolean
+  /** Other proposals, to point out that this client has one already. */
+  known?: Known[]
+  /** Something else that is cleared with the form, such as "the notes", and whether it is saved with it. */
+  extra?: string; extraSaved?: boolean
   /** Why saving has to wait, if it does. */
   hold?: string; hints?: Partial<Record<FieldKey, Hint>>; onDiscard?: () => void; aside?: React.ReactNode; picker?: React.ReactNode
 }) {
@@ -76,12 +89,17 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
     }
     run(() => save(parsed.data), isNew
       ? { then: (id) => { intake.saved(); router.push(`/proposals/${id}/inputs`) } }
-      : { success: "Inputs saved", then: () => intake.saved(parsed.data) })
+      : { then: (answer) => { intake.saved(parsed.data); toast.success(saidAfter?.(answer) ?? "Inputs saved") } })
   }
 
+  const [focused, setFocused] = useState<string | null>(null)
   const complete = EMAIL.test(values.client_email.trim()) && !isBlank(values.company_name)
   const saved = complete && Boolean(savedClient(clients, values))
-  const future = values.date_of_call > today
+  const others = complete && !saved ? otherAddresses(clients, values) : []
+  const already = isBlank(values.company_name) ? [] : sameClient(known, values)
+  const open = already[0] && already[0].status !== "sent"
+  /** What looks unusual, once the person has left the field. */
+  const unusual = (key: FieldKey) => (readOnly || focused === key ? null : odd(key, values[key]))
 
   return (
     <form onSubmit={submit} noValidate className="@container flex min-h-full flex-col">
@@ -98,9 +116,11 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                 const field = FIELDS.find((f) => f.key === key)!
                 const hint = errors[key] ? undefined : hints[key]
                 const over = values[key].length > field.max
+                const strange = unusual(key) ?? (key === "client_email" && others.length ? `${values.company_name.trim()} is saved with ${others.join(", ")}. Check that this address is right too.` : null)
                 const props = {
                   id: key, value: values[key], "aria-invalid": Boolean(errors[key]) || over || undefined, "aria-describedby": `${key}-note`,
-                  className: cn(hint?.needsLook && "border-warning dark:border-warning"),
+                  className: cn((hint?.needsLook || strange) && "border-warning dark:border-warning"),
+                  onFocus: () => setFocused(key), onBlur: () => setFocused(null),
                 }
                 const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(key, e.target.value)
                 return (
@@ -113,7 +133,7 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                     <div id={`${key}-note`} className={cn("text-xs", over || errors[key] ? "text-destructive" : "text-muted-foreground")}>
                       {over ? `${values[key].length.toLocaleString("en")} of ${field.max.toLocaleString("en")} characters. Shorten it before you save.`
                         : errors[key] ??
-                          (key === "date_of_call" && future ? <span className="text-warning">This date is in the future. Check it.</span>
+                          (strange ? <span className="text-warning flex gap-1.5"><CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{strange}</span></span>
                             : hint ? <div className={cn("flex gap-1.5", hint.needsLook && "text-warning")}>{hint.needsLook && <CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />}<div className="min-w-0 [overflow-wrap:anywhere]">{hint.body}</div></div>
                             : readOnly && isBlank(values[key]) ? "Not filled in." : readOnly ? ""
                             : key === "client_email" && complete ? (saved ? "A saved client." : "A new client. The approver confirms this address.")
@@ -122,6 +142,15 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                   </div>
                 )
               })}
+              {group.title === "Client" && already.length > 0 && (
+                <p role="status" className={cn("flex gap-2 rounded-lg border px-3 py-2.5 text-sm @xl:col-span-12", open && "border-warning")}>
+                  {open ? <CircleAlertIcon className="text-warning mt-0.5 size-4 shrink-0" aria-hidden /> : <InfoIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />}
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {open ? "There is already a proposal for this client" : "The last proposal for this client was sent"}: <Link href={`/proposals/${already[0].id}`} className="underline underline-offset-4">{already[0].company}</Link>
+                    <span className="text-muted-foreground"> ({open && `${STATUS[already[0].status].label}, `}{open && "changed "}<Ago at={already[0].updated} />{already.length > 1 && `, and ${already.length - 1} more`})</span>. {open ? "Open it instead, or go on if this is a new project." : ""}
+                  </span>
+                </p>
+              )}
             </div>
           </fieldset>
         ))}
@@ -130,9 +159,15 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
       {!readOnly && (isNew || dirty) && (
         <div className="bg-background/95 sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">
           <Button type="submit" disabled={busy || Boolean(hold)}>{busy && <Spinner />}{isNew ? "Save and continue" : "Save changes"}</Button>
-          {dirty && <Button type="button" variant="ghost" disabled={busy || Boolean(hold)} onClick={() => { intake.reset(); setErrors({}); onDiscard?.() }}>Discard</Button>}
+          {(dirty || extra) && (
+            <Confirm busy={false} danger title={isNew ? "Discard this proposal?" : "Discard your changes?"} action="Discard"
+              description={isNew ? `Everything you typed is cleared${extra ? `, with ${extra}` : ""}. This cannot be undone.` : "The form goes back to what was last saved. This cannot be undone."}
+              trigger={<Button type="button" variant="ghost" disabled={busy || Boolean(hold)}>Discard</Button>}
+              onConfirm={(close) => { intake.reset(); setErrors({}); onDiscard?.(); close() }} />
+          )}
+          {extra && extraSaved && !hold && <span className="text-muted-foreground text-sm">Saves {extra} too.</span>}
           {hold && <span className="text-muted-foreground text-sm">{hold}</span>}
-          {!dirty && <div className="ml-auto empty:hidden">{aside}</div>}
+          {!dirty && !extra && <div className="ml-auto empty:hidden">{aside}</div>}
         </div>
       )}
     </form>
@@ -140,9 +175,10 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
 }
 
 /** The inputs of a saved proposal. */
-export function SavedInputs({ proposal, today, clients, readOnly }: {
-  proposal: { id: string; revision: number; intake: Intake }; today: string; clients: Saved; readOnly: boolean
+export function SavedInputs({ proposal, today, clients, readOnly, known }: {
+  proposal: { id: string; revision: number; intake: Intake }; today: string; clients: Saved; readOnly: boolean; known: Known[]
 }) {
   const intake = useIntake({ start: proposal.intake, memory: inputsKey(proposal.id), readOnly })
-  return <IntakeForm intake={intake} today={today} clients={clients} readOnly={readOnly} save={(values) => saveInputs(proposal.id, proposal.revision, values)} />
+  return <IntakeForm intake={intake} today={today} clients={clients} readOnly={readOnly} known={known} save={(values) => saveInputs(proposal.id, proposal.revision, values)}
+    saidAfter={(named) => (named as string[]).length ? `Inputs saved, and the name updated in ${inWords(named as string[])}` : "Inputs saved"} />
 }

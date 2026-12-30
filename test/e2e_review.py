@@ -49,11 +49,11 @@ with sync_playwright() as pw:
     ok("a failed approval says so in the dialog, and nothing is approved", status(i) == "in_review" and sql(f"select count(*) from approvals where proposal_id='{i}'") == "0" and dialog(a).get_by_role("checkbox").is_checked())
     ok("it is in Activity with the step and the reason, and an alert went out", "approval.error: Your decision could not be saved" in log(i) and "failure drill" in log(i) and alerts("Approval failed for Approval Ltd") == 1)
     dialog(a).get_by_role("button", name="Approve").click(); toast(a, "Approved"); ok("pressing Approve again works", status(i) == "approved")
-    m.goto(f"{B}/activity?show=failures"); m.wait_for_timeout(300); m.screenshot(path=S + "82-approval-log.png"); ok("the failures list names the step", m.get_by_text("step: approval").count() == 2)
+    m.goto(f"{B}/activity?show=failures"); m.wait_for_timeout(300); m.screenshot(path=S + "82-approval-log.png"); ok("the failures list names the step", m.get_by_text("Step: approval").count() == 2)
 
     # repeated failures do not use up the emails that clients need
     i2 = new(company_name="Retry Ltd"); state(claude="badkey")
-    for n in range(3): btn(s, "Generate proposal").first.click() if n == 0 else btn(s, "Try again").click(); expect(s.get_by_text("key was rejected").first).to_be_visible(timeout=30000); s.wait_for_timeout(800); s.goto(f"{B}/proposals/{i2}")
+    for n in range(3): btn(s, "Generate proposal").first.click() if n == 0 else btn(s, "Try again").click(); expect(s.get_by_text("The AI is not available").first).to_be_visible(timeout=30000); s.wait_for_timeout(800); s.goto(f"{B}/proposals/{i2}")
     state(claude="ok"); ok("three failures in a row are logged three times and send one alert", log(i2).count("ai.failed") == 3 and alerts("AI writing failed for Retry Ltd") == 1, f"{log(i2).count('ai.failed')} logged, {alerts('AI writing failed for Retry Ltd')} alerts")
 
     # starting a send breaks
@@ -78,12 +78,12 @@ with sync_playwright() as pw:
     dialog(s).get_by_role("checkbox").click(); dialog(s).get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval")
     a.goto(f"{B}/proposals/{i}"); btn(a, "Approve").click(); dialog(a).get_by_role("checkbox").click()
     s.goto(f"{B}/proposals/{i}"); btn(s, "Withdraw").click(); dialog(s).get_by_role("button", name="Withdraw").click(); toast(s, "Withdrawn"); s.goto(f"{B}/proposals/{i}/inputs"); s.fill("#client_email", "delivered+other@resend.dev"); btn(s, "Save changes").click(); toast(s, "Inputs saved")
-    s.goto(f"{B}/proposals/{i}"); s.wait_for_timeout(400); ok("correcting the address does not mark the text as old", s.get_by_text("Written before the inputs changed").count() == 0); submit(); toast(s, "Sent for approval")
+    s.goto(f"{B}/proposals/{i}"); s.wait_for_timeout(400); ok("correcting the address does not mark the text as old", s.get_by_text("Changed since the text was written").count() == 0); submit(); toast(s, "Sent for approval")
     dialog(a).get_by_role("button", name="Approve").click(); toast(a, "changed since you opened it"); a.wait_for_timeout(800); closed = dialog(a).count() == 0; btn(a, "Approve").click(); a.wait_for_timeout(300)
     ok("the approver's tick for one address does not count for another", closed and dialog(a).get_by_text("delivered+other@resend.dev").count() >= 1 and not dialog(a).get_by_role("checkbox").is_checked() and status(i) == "in_review"); btn(a, "Cancel").click()
 
     # an unclear send that never went out can be edited
-    i = new(company_name="Unclear Ltd"); generate(); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); press_approve(); toast(a, "Approved"); state(resend="down"); send(i); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=30000); state(resend="ok")
+    i = new(company_name="Unclear Ltd"); generate(); submit(); toast(s, "Sent for approval"); a.goto(f"{B}/proposals/{i}"); press_approve(); toast(a, "Approved"); state(resend="down"); send(i); expect(s.get_by_text("We cannot tell yet whether").first).to_be_visible(timeout=30000); state(resend="ok")
     sql(f"update deliveries set first_attempt_at=now()-interval '2 days', last_attempt_at=now()-interval '2 days' where proposal_id='{i}'"); s.reload(); btn(s, "It did not go out").click(); dialog(s).get_by_role("button", name="It did not go out").click(); toast(s, "Marked as not sent"); s.wait_for_timeout(500); s.screenshot(path=S + "86-not-sent.png")
     ok("after 'It did not go out' it can be sent again or edited", btn(s, "Send again").is_enabled() and btn(s, "Edit proposal").count() == 1 and status(i) == "delivery_failed")
 

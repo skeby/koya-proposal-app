@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cannotPrint } from "@/lib/pdf/letters"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, SECTION_NEEDS, SECTIONS, type SectionKey } from "@/lib/proposal/fields"
-import { checkSections, currentCheck, pointsToCheck, sectionText, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
+import { changesInWords, checkSections, currentCheck, inWords, oddInputs, pointsToCheck, sectionText, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
 import type { Material, Proposal, Sections, SectionVersion } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -35,14 +35,16 @@ type Props = {
   names: Record<string, string>; me: string; feedback: { name: string; comment: string; at: string } | null
   /** Who can approve it. */
   approvers: string[]
+  /** Other addresses this company is saved with, if the one in the form is new. */
+  others: string[]
 }
 
 /** Typed text, and the version it was typed on. If someone saves a newer one meanwhile, it is not overwritten without asking. */
 type Edit = { text: string; base: number }
 
-const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored" }
+const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored", rename: "Name updated" }
 
-export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback, approvers }: Props) {
+export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback, approvers, others }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)
   const memory = sectionsKey(proposal.id)
   const [edits, setEdits] = useState<Partial<Record<SectionKey, Edit>>>(() => getKept(memory) ?? {})
@@ -61,8 +63,8 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
     [proposal.intake, live]
   )
   // What is saved decides whether it can go for approval; what is typed only changes the preview.
-  const saved = useMemo(() => checkSections(proposal.intake, materials, sections, proposal.inputs_hash), [proposal, materials, sections])
-  const shown = useMemo(() => checkSections(proposal.intake, materials, live, proposal.inputs_hash), [proposal, materials, live])
+  const saved = useMemo(() => checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names), [proposal, materials, sections])
+  const shown = useMemo(() => checkSections(proposal.intake, materials, live, proposal.inputs_hash, proposal.old_names), [proposal, materials, live])
   const missing = missingFields(proposal.intake)
   const dirty = Object.keys(edits).length > 0
 
@@ -87,7 +89,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
   useEffect(() => setNavbar(document.getElementById("page-action")), [])
   const current = currentCheck(proposal)
   // A new key when the text or the check changes: "I checked these points" must not carry over to other points.
-  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} approvers={approvers} />
+  const submit = <SubmitDialog key={`${proposal.revision} ${current?.at}`} proposal={proposal} missing={missing} points={pointsToCheck(proposal, sections, saved, addresses)} unsaved={dirty} approvers={approvers} others={others} />
 
   return (
     <Tabs value={view} onValueChange={setView}>
@@ -117,7 +119,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
           </ol>
         </TabsContent>
         <TabsContent value="preview" forceMount className="mt-0 min-w-0 data-[state=inactive]:hidden lg:sticky lg:top-17 lg:data-[state=inactive]:block">
-          <div className="overflow-auto rounded-lg border lg:max-h-[calc(100svh-6rem)]"><Paper doc={doc} active={open} className="p-6 sm:p-8" /></div>
+          <div className="overflow-auto rounded-lg border lg:max-h-[calc(100svh-6rem)]"><Paper doc={doc} active={open} /></div>
         </TabsContent>
       </div>
     </Tabs>
@@ -129,9 +131,10 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
   missing: ReturnType<typeof missingFields>; check: Proposal["input_check"]; checks: SectionCheck[]; proposal: Proposal; onOpen: (k: SectionKey) => void
 }) {
   const flagged = checks.filter((c) => c.warnings.length)
-  const stale = checks.filter((c) => c.stale)
+  const changes = changesInWords(checks), stale = checks.filter((c) => c.changed.length)
+  const strange = oddInputs(proposal.intake)
   const holes = cannotPrint({ intake: proposal.intake, sections: texts })
-  const count = missing.length + flagged.length + stale.length + (check?.conflicts.length ?? 0) + holes.length + addresses.length
+  const count = missing.length + flagged.length + changes.length + strange.length + (check?.conflicts.length ?? 0) + holes.length + addresses.length
   const link = (key: SectionKey) => <button type="button" className="underline underline-offset-4" onClick={() => onOpen(key)}>{SECTIONS.find((s) => s.key === key)!.title}</button>
   const questions = check?.questions ?? []
   if (check && !count && !questions.length && !check.instructions_in_material) {
@@ -149,6 +152,10 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
       {missing.length > 0 && (
         <div><h3 className="text-warning font-medium">To confirm with the client</h3>
           <p>{missing.map((f) => FIELD_LABEL[f]).join(", ")}. <Link href={`${inputs}#${missing[0]}`} className="underline underline-offset-4">Add in Inputs</Link></p></div>
+      )}
+      {strange.length > 0 && (
+        <div><h3 className="text-warning font-medium">Check in the form</h3>
+          <ul className="mt-1 grid gap-1">{strange.map((o) => <li key={o.field}><Link href={`${inputs}#${o.field}`} className="underline underline-offset-4">{FIELD_LABEL[o.field]}</Link>: “{o.text}”. {o.reason}</li>)}</ul></div>
       )}
       {addresses.length > 0 && (
         <div><h3 className="text-warning font-medium">The notes have another email address</h3>
@@ -172,8 +179,11 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
           </ul></div>
       )}
       {stale.length > 0 && (
-        <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">Written before the inputs changed</h3>
-          <p>{stale.map((c, i) => <span key={c.key}>{i > 0 && ", "}{link(c.key)}</span>)}. Regenerate them, or open one and choose Keep as it is.</p></div>
+        <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">Changed since the text was written</h3>
+          <ul className="mt-1 grid gap-1">{changes.map(({ what, sections }) => (
+            <li key={what}><span className="font-medium first-letter:uppercase inline-block">{what === "inputs" ? "The inputs" : what}</span>: see {sections.map((key, i) => <span key={key}>{i > 0 && ", "}{link(key)}</span>)}</li>
+          ))}</ul>
+          <p className="text-muted-foreground mt-1">Rewrite these sections, or open one and choose It still fits.</p></div>
           {stale.length > 1 && <GenerateButton proposal={proposal} anyway label="Rewrite all six" variant="outline"
             confirm="Every section is written again from the current inputs. The text you have now stays in each section's history." />}</div>
       )}
@@ -183,6 +193,8 @@ function Attention({ missing, check, checks, proposal, texts, addresses, onOpen 
     </section>
   )
 }
+
+const changedLabel = (what: string[]) => { const said = what[0] === "inputs" ? "Inputs" : inWords(what); return said.charAt(0).toUpperCase() + said.slice(1) }
 
 function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, gap, open, onToggle, onEdit, versions, names, me }: {
   number: number; title: string; sectionKey: SectionKey; proposal: Proposal; saved: SectionVersion; edit: Edit | undefined
@@ -196,10 +208,11 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
   const text = edit?.text
   const changed = text !== undefined
   const behind = edit && edit.base !== saved.version
-  const attention = check.warnings.length > 0 || check.stale
+  const stale = check.changed.length > 0, terms = check.terms[0]
+  const attention = check.warnings.length > 0 || stale || terms
   const by = saved.author_kind !== "person" ? "AI" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
   const state = gap.length ? { Icon: CircleDashedIcon, tone: "text-warning", label: `To confirm: ${gap.join(", ").toLowerCase()}` }
-    : attention ? { Icon: CircleAlertIcon, tone: "text-warning", label: check.stale ? "Inputs changed" : "Check figures" }
+    : attention ? { Icon: CircleAlertIcon, tone: "text-warning", label: terms ? `Check the ${FIELD_LABEL[terms.field].toLowerCase()}` : stale ? `${changedLabel(check.changed)} changed` : "Check the text" }
     : { Icon: CircleCheckIcon, tone: "text-success", label: "Ready" }
 
   const rewrite = (close?: () => void) =>
@@ -237,13 +250,17 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(undefined)}>Use the newer version</Button>
               </div>
             </AlertDescription></Alert>
-          ) : (changed || check.stale) && (
-            <div className="flex gap-2">
+          ) : (changed || stale) && (
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={busy || !(text ?? saved.content).trim()}
                 onClick={() => saving.run(() => saveSection(proposal.id, sectionKey, edit?.base ?? saved.version, text ?? saved.content), { success: `${title} saved`, then: () => onEdit(undefined) })}>
-                {saving.busy && <Spinner />}{changed ? "Save" : "Keep as it is"}
+                {saving.busy && <Spinner />}{changed ? "Save" : "It still fits"}
               </Button>
-              {changed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(undefined)}>Discard</Button>}
+              {changed && (
+                <Confirm busy={false} danger title={`Discard your changes to ${title.toLowerCase()}?`} action="Discard" description="The text goes back to the version that was last saved. This cannot be undone."
+                  trigger={<Button size="sm" variant="ghost" disabled={busy}>Discard</Button>} onConfirm={(close) => { onEdit(undefined); close() }} />
+              )}
+              {stale && !changed && <span className="text-muted-foreground text-sm">{changedLabel(check.changed)} changed after this was written. Rewrite it below, edit it, or confirm that it still fits.</span>}
             </div>
           )}
           <div className="grid gap-2 border-t pt-4">

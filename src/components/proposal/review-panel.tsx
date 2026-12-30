@@ -1,8 +1,10 @@
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react"
+import Link from "next/link"
 import { Ago } from "@/components/time"
 import { FIELD_LABEL, isBlank, type FieldKey } from "@/lib/proposal/fields"
 import { currentCheck } from "@/lib/proposal/review"
-import type { Material, Proposal } from "@/lib/types"
+import { STATUS } from "@/lib/proposal/status"
+import type { Material, Proposal, Status } from "@/lib/types"
 
 /** The parts of the form that Claude writes from. Names, dates, timeline and price are copied by code, so they need no comparing. */
 const BASIS: FieldKey[] = ["client_needs_summary", "project_scope", "goals_and_objectives", "recommended_services"]
@@ -18,10 +20,12 @@ function Note({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
 }
 
 /** What the approver needs beside the proposal to decide. Everything else is in the Inputs and Email tabs. */
-export function ReviewPanel({ proposal, materials, points, saved, others, asked }: {
+export function ReviewPanel({ proposal, materials, points, saved, others, same, asked }: {
   proposal: Proposal; materials: Material[]; points: string[]
   /** Whether this is a saved client, and which other addresses their company is saved with. */
   saved: boolean; others: string[]
+  /** Other proposals for the same client. */
+  same: { id: string; company: string; status: Status; owner: string }[]
   /** The changes asked for the last time it was sent back. */
   asked: { name: string; comment: string; at: string } | null
 }) {
@@ -36,6 +40,10 @@ export function ReviewPanel({ proposal, materials, points, saved, others, asked 
         {saved
           ? <Note ok><p>{proposal.client_email} belongs to a saved client.</p></Note>
           : <Note><p>{others.length ? `${proposal.client_email} is new. ${proposal.company_name} is saved with ${others.join(", ")}.` : `${proposal.company_name} is a new client.`} Check that {others.length ? "this address" : proposal.client_email} is right. You confirm it when you approve.</p></Note>}
+        {same.length > 0 && (
+          <Note><p>There {same.length > 1 ? `are ${same.length} other proposals` : "is another proposal"} for this client. Check that the two do not contradict each other.</p>
+            <ul className="list-disc space-y-1 pl-4">{same.slice(0, 5).map((p) => <li key={p.id}><Link href={`/proposals/${p.id}`} className="underline underline-offset-4">{p.company}</Link>, {STATUS[p.status].label.toLowerCase()}, by {p.owner}</li>)}</ul></Note>
+        )}
       </Part>
       {asked && (
         <Part title="Changes asked for last time" early>

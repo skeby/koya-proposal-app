@@ -13,6 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
+import { odd, refuse } from "@/lib/proposal/terms"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 export type ClientRow = { id: string; name: string; company: string; email: string; by: string; at: string }
@@ -35,7 +36,8 @@ export function AddClient() {
           <DialogHeader><DialogTitle>Add a client</DialogTitle><DialogDescription>The app may then email approved proposals to this address.</DialogDescription></DialogHeader>
           {FIELDS.map((f) => (
             <div key={f.key} className="grid gap-2"><Label htmlFor={`add-${f.key}`}>{f.label}</Label>
-              <Input id={`add-${f.key}`} type={f.type} autoComplete="off" value={values[f.key]} onChange={(e) => { setValues((v) => ({ ...v, [f.key]: e.target.value })); clear() }} /></div>
+              <Input id={`add-${f.key}`} type={f.type} autoComplete="off" value={values[f.key]} onChange={(e) => { setValues((v) => ({ ...v, [f.key]: e.target.value })); clear() }} />
+              {odd(f.key, values[f.key]) && !refuse(f.key, values[f.key]) && <p className="text-warning text-xs">{odd(f.key, values[f.key])}</p>}</div>
           ))}
           <p role="alert" className="text-destructive text-sm empty:hidden">{error}</p>
           <DialogFooter><Button type="submit" disabled={busy}>{busy && <Spinner />}Add client</Button></DialogFooter>

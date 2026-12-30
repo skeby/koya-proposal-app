@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pageUser } from "@/lib/auth"
-import { addressesInNotes, approversFor, contentOf, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, people } from "@/lib/data"
-import { otherAddresses, savedClient } from "@/lib/clients"
+import { addressesInNotes, approversFor, contentOf, getApprovals, getClients, getMaterials, getProposal, getSections, getVersions, knownProposals, listProposals, people } from "@/lib/data"
+import { otherAddresses, sameClient, savedClient } from "@/lib/clients"
 import { onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
@@ -32,7 +32,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const written = Object.keys(sections).length === 6
   const live = runIsLive(proposal)
   const problem = runProblem(proposal)
-  const checks = checkSections(proposal.intake, materials, sections, proposal.inputs_hash)
+  const checks = checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names)
   const last = approvals[0]
   const deciding = decides && proposal.status === "in_review"
   const base = `/proposals/${id}`
@@ -83,10 +83,11 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
 
   if (mine && proposal.status === "draft") {
     // The page reaches the browser with everything passed to the editor, so it gets the names it shows and no others.
+    const clients = await getClients(), others = savedClient(clients, proposal) ? [] : otherAddresses(clients, proposal)
     const writers = new Set([...Object.values(sections), ...versions].map((v) => v.author_id))
     return shell(
       <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} addresses={await addressesInNotes(proposal, materials)} me={me.id}
-        names={Object.fromEntries(Object.values(names).filter((p) => writers.has(p.id)).map((p) => [p.id, p.full_name]))} approvers={await approversFor(proposal.owner_id)}
+        names={Object.fromEntries(Object.values(names).filter((p) => writers.has(p.id)).map((p) => [p.id, p.full_name]))} approvers={await approversFor(proposal.owner_id)} others={others}
         feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by]?.full_name ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
     )
   }
@@ -95,10 +96,12 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const doc = buildDocument(content)
   if (deciding) {
     const points = pointsToCheck(proposal, sections, checks, await addressesInNotes(proposal, materials)), clients = await getClients(), saved = Boolean(savedClient(clients, proposal)), others = otherAddresses(clients, proposal)
+    const owners = Object.fromEntries((await listProposals()).map((p) => [p.id, names[p.owner_id]?.full_name ?? "someone else"]))
+    const same = sameClient(await knownProposals(id), proposal).map((k) => ({ id: k.id, company: k.company, status: k.status, owner: owners[k.id] }))
     return shell(
       <div className="grid items-start gap-6 text-sm lg:gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} className="p-6 sm:p-8" /></div>
-        <ReviewPanel proposal={proposal} materials={materials} points={points} saved={saved} others={others}
+        <div className="min-w-0 overflow-hidden rounded-lg border"><Paper doc={doc} /></div>
+        <ReviewPanel proposal={proposal} materials={materials} points={points} saved={saved} others={others} same={same}
           asked={last?.decision === "changes_requested" ? { name: last.decided_by === me.id ? "You" : names[last.decided_by]?.full_name ?? "An approver", comment: last.comment ?? "", at: last.decided_at } : null} />
       </div>,
       // A new key for each version: a tick for one address must not carry over to another.
@@ -116,7 +119,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           : `Approved by ${approver ?? "an approver"}. This is the version the client gets.`}
         {proposal.status === "draft" && missingFields(proposal.intake).length > 0 && " Some details are still to confirm."}
       </p>
-      <div className="overflow-hidden rounded-lg border"><Paper doc={doc} className="p-6 sm:p-10" /></div>
+      <div className="overflow-hidden rounded-lg border"><Paper doc={doc} /></div>
     </div>
   )
 }

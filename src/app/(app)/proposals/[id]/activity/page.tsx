@@ -7,7 +7,7 @@ import { ProposalShell } from "@/components/proposal/shell"
 import { pageUser } from "@/lib/auth"
 import { getEvents, getProposal, getSections, getSpend, people } from "@/lib/data"
 import { pageNumber } from "@/lib/pages"
-import { onProposal } from "@/lib/permissions"
+import { can, onProposal } from "@/lib/permissions"
 
 export const metadata: Metadata = { title: "Activity" }
 
@@ -25,7 +25,7 @@ export default async function ProposalActivityPage({ params, searchParams }: { p
         <p className="text-muted-foreground text-sm">
           {spend.calls ? `The AI was called ${spend.calls} ${spend.calls === 1 ? "time" : "times"} for this proposal, at a cost of $${spend.cost.toFixed(4)}.` : "The AI has not been called for this proposal yet."}
         </p>
-        <EventList events={events.rows} names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))} />
+        <EventList events={events.rows} technical={can(me, "run_drills")} names={Object.fromEntries(Object.values(names).map((p) => [p.id, p.full_name]))} />
         <Pager page={page} total={events.total} path={path} />
       </div>
     </ProposalShell>

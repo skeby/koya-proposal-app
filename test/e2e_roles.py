@@ -84,7 +84,7 @@ with sync_playwright() as pw:
     sales.fill("#client_needs_summary", "Notes for Kora."); sales.get_by_role("link", name="Clients").click(); sales.wait_for_url("**/clients"); sales.get_by_role("link", name="New proposal for Manager Ltd").click(); toast(sales, "not saved yet"); ok("it never puts one client's name on another client's notes", val("company_name") == "Kora Schools" and val("client_needs_summary") == "Notes for Kora.")
     btn(sales, "Saved clients").click(); sales.wait_for_timeout(300); sales.screenshot(path=S + "77-picker.png"); sales.get_by_placeholder("Search by company, name or email").fill("amara"); sales.wait_for_timeout(200); found = sales.get_by_role("option"); names = found.all_inner_texts(); sales.keyboard.press("Enter")
     ok("the picker finds a client by name and works with the keyboard", len(names) == 1 and "Manager Ltd" in names[0] and val("company_name") == "Manager Ltd" and val("client_name") == "Amara Nwosu" and val("client_needs_summary") == "Notes for Kora.", str(names))
-    sales.fill("#client_email", "someone@else.example"); ok("a changed address is a new client again", sales.get_by_text("A new client. The approver confirms this address.").count() == 1)
+    sales.fill("#client_email", "someone@else.example"); ok("a changed address shows the saved one", sales.get_by_text(re.compile("^Manager Ltd is saved with .*Check that this address is right too")).count() == 1)
 
     # notes never replace a saved client
     sales.reload(); sales.wait_for_timeout(300); btn(sales, "Saved clients").click(); sales.get_by_role("option").filter(has_text="Kora Schools").click(); btn(sales, "Fill from notes").click(); sales.locator("#notes-panel textarea").fill("Call with Bissy Addey of Cora Skools, bissy@cora.example. They need a school portal in 6 weeks for ₦2,000,000."); btn(sales, "Fill in the form").click(); expect(sales.get_by_text(re.compile("filled from your notes")).first).to_be_visible(timeout=30000)
@@ -96,8 +96,8 @@ with sync_playwright() as pw:
 
     # the app never says which model it uses: not on a page, in a page's data, in a script or in the log
     state = lambda **k: json.loads(urllib.request.urlopen(urllib.request.Request("http://localhost:54402/state", data=json.dumps(k).encode() if k else None)).read())
-    broken = new(sales, company_name="Names Ltd"); state(claude="badkey"); btn(sales, "Generate proposal").first.click(); expect(sales.get_by_text("AI key was rejected").first).to_be_visible(timeout=30000); state(claude="ok")
-    admin.goto(B + "/activity"); reason = admin.locator("li").filter(has_text="AI key was rejected").first.inner_text(); ok("a failure keeps its technical reason, without the model or the company", "401" in reason and "[model]" in reason and "[provider]" in reason, reason[:220])
+    broken = new(sales, company_name="Names Ltd"); state(claude="badkey"); btn(sales, "Generate proposal").first.click(); expect(sales.get_by_text("The AI is not available").first).to_be_visible(timeout=30000); state(claude="ok")
+    admin.goto(B + "/activity"); reason = admin.locator("li").filter(has_text="The AI is not available").first.inner_text(); ok("a failure keeps its technical reason, without the model or the company", "401" in reason and "[model]" in reason and "[provider]" in reason, reason[:220])
     names = re.compile(r"claude|anthropic|sonnet|haiku", re.I); told, scripts = [], set()
     for who, p in (("sales", sales), ("approver", approver), ("admin", admin)):
         for path in ["/dashboard", "/proposals", "/proposals/new", "/clients", "/activity", f"/proposals/{first}", f"/proposals/{theirs}", f"/proposals/{theirs}/activity", f"/proposals/{theirs}/inputs", f"/proposals/{broken}/activity"]:

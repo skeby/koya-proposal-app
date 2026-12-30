@@ -1,12 +1,12 @@
-import Link from "next/link"
+import Loading from "@/app/(app)/loading"
 import { SiteHeader } from "@/components/layout/site-header"
 import { DeleteProposal } from "@/components/proposal/delete-proposal"
 import { StatusBadge } from "@/components/status-badge"
+import { Switch, SwitchBody, SwitchLink } from "@/components/switch"
 import { pageUser } from "@/lib/auth"
 import { getDeliveries, people } from "@/lib/data"
 import { can } from "@/lib/permissions"
 import { runIsLive } from "@/lib/proposal/status"
-import { cn } from "@/lib/utils"
 import type { Proposal } from "@/lib/types"
 
 const TABS = [
@@ -25,19 +25,16 @@ export async function ProposalShell({ proposal, tab, actions, children }: {
   // A proposal that went to a client stays, as the record of what they got.
   const deletable = can(me, own ? "write_proposals" : "delete_proposals") && !deliveries.some((d) => d.first_attempt_at) && !runIsLive(proposal)
   return (
-    <>
+    <Switch>
       <SiteHeader title={proposal.company_name} status={<StatusBadge status={proposal.status} />}
         extra={deletable && <DeleteProposal id={proposal.id} company={proposal.company_name} owner={own ? null : names[proposal.owner_id]?.full_name ?? "someone else"} waiting={proposal.status === "in_review"} />}>{actions}</SiteHeader>
       <nav aria-label="Proposal pages" className="flex gap-1 overflow-x-auto border-b px-3 lg:px-5">
         {TABS.map((t) => (
-          <Link key={t.key} href={`/proposals/${proposal.id}${t.path}`} aria-current={t.key === tab ? "page" : undefined}
-            className={cn("border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors",
-              t.key === tab ? "border-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent")}>
-            {t.label}
-          </Link>
+          <SwitchLink key={t.key} href={`/proposals/${proposal.id}${t.path}`} on={t.key === tab} className="border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors"
+            classOn="border-foreground font-medium" classOff="text-muted-foreground hover:text-foreground border-transparent">{t.label}</SwitchLink>
         ))}
       </nav>
-      <div className="flex-1 p-4 lg:p-6">{children}</div>
-    </>
+      <div className="flex-1 p-4 lg:p-6"><SwitchBody fallback={<Loading />}>{children}</SwitchBody></div>
+    </Switch>
   )
 }

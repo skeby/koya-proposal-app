@@ -152,8 +152,8 @@ describe("writing", () => {
   it("refuses a rewrite that returns the wrong section", async () => {
     const id = await draft()
     const run = await call("begin_run", sales, id, "timeline")
-    await refuses(call("save_run", sales, id, run, { pricing: "x" }, null), /different section/)
-    await refuses(call("save_run", sales, id, run, { timeline: "x", pricing: "y" }, null), /different section/)
+    await refuses(call("save_run", sales, id, run, { pricing: "x" }, null), /could not be used/)
+    await refuses(call("save_run", sales, id, run, { timeline: "x", pricing: "y" }, null), /could not be used/)
   })
   it("allows one run at a time, and drops text from a replaced run", async () => {
     const id = await call("create_proposal", sales, intake)
@@ -162,7 +162,7 @@ describe("writing", () => {
     await refuses(call("update_intake", sales, id, { ...intake, company_name: "X" }, 1), /is being written/)
     await db.query("update proposals set run_started_at = now() - interval '5 minutes' where id=$1", [id])
     await call("begin_run", sales, id, "draft")
-    await refuses(call("save_run", sales, id, first, SIX, null), /replaced by a newer one/)
+    await refuses(call("save_run", sales, id, first, SIX, null), /A newer draft was started/)
   })
   it("keeps inputs and sections when a run fails", async () => {
     const id = await draft()
@@ -545,7 +545,7 @@ describe("found by the second review and the first live run", () => {
     await db.query("update proposals set run_started_at = now() - interval '5 minutes', last_error = '{}' where id=$1", [id])
     await submit(id)
     expect(await error()).toEqual({ e: false, r: false })
-    await refuses(call("save_run", sales, id, late, { timeline: "too late" }, null), /replaced by a newer one/)
+    await refuses(call("save_run", sales, id, late, { timeline: "too late" }, null), /A newer draft was started/)
   })
   it("makes the PDF again after a refused send, but never while the send is unclear", async () => {
     await allow()
@@ -873,5 +873,158 @@ describe("deleting a proposal", () => {
     await one.query("commit")
     expect(await gone).toMatch(/kept as a record/)
     one.release(); two.release(); await pool.end()
+  })
+})
+
+describe("text that follows the form", () => {
+  const now = (id: string, section: string) => row("select version, content, source, author_kind, inputs_hash = (select inputs_hash from proposals where id=$1) as fresh, inputs->>'project_scope' scope from current_sections where proposal_id=$1 and section=$2", id, section)
+  const change = async (id: string, values: object, texts: object = {}) => call("update_intake", sales, id, { ...intake, ...values }, await rev(id), texts)
+  it("remembers the form each section was written from, without the client's address", async () => {
+    const id = await draft()
+    const { inputs } = await row("select inputs from current_sections where proposal_id=$1 and section='pricing'", id)
+    expect(inputs).toMatchObject({ company_name: "Palmgrove", project_scope: "SMS", material: "" })
+    expect(inputs).not.toHaveProperty("client_email")
+  })
+  it("saves the form and the new name in the text in one step, and keeps the old text", async () => {
+    const id = await draft()
+    await change(id, { company_name: "Kora" }, { introduction: "Hello Kora", pricing: "e" })
+    expect(await now(id, "introduction")).toEqual({ version: 2, content: "Hello Kora", source: "rename", author_kind: "ai", fresh: true, scope: "SMS" })
+    // The same text is not a new version.
+    expect(await now(id, "pricing")).toMatchObject({ version: 1, fresh: false })
+    expect((await row("select summary from events where type='section.rename'")).summary).toBe("Updated the name in introduction")
+    // From an old page, nothing is saved: not the form, and not the text.
+    await refuses(call("update_intake", sales, id, { ...intake, company_name: "Late" }, 1, { introduction: "Hello Late" }), /changed in another tab/)
+    expect((await now(id, "introduction")).content).toBe("Hello Kora")
+    await submit(id)
+    await refuses(change(id, { company_name: "Zed" }, { introduction: "Hello Zed" }), /.+/)
+  })
+  it("keeps the names the form had, each once", async () => {
+    const id = await draft(), old = async () => (await row("select old_names from proposals where id=$1", id)).old_names
+    expect(await old()).toEqual([])
+    for (const company_name of ["Kora", "Zenith", "Kora", "Zenith"]) await change(id, { company_name })
+    await change(id, { company_name: "Zenith", project_scope: "Email" })
+    expect(await old()).toEqual([{ field: "company_name", was: "Palmgrove" }, { field: "company_name", was: "Zenith" }, { field: "company_name", was: "Kora" }])
+  })
+  it("does not call a section up to date because one word in it changed", async () => {
+    const id = await draft()
+    await change(id, { project_scope: "Email" })
+    await call("edit_section", sales, id, "deliverables", 1, "Another word")
+    expect(await now(id, "deliverables")).toMatchObject({ version: 2, fresh: false, scope: "SMS" })
+    // "It still fits" sends the same text.
+    await call("edit_section", sales, id, "deliverables", 2, "Another word")
+    expect(await now(id, "deliverables")).toMatchObject({ version: 3, fresh: true, scope: "Email" })
+    expect((await row("select summary from events where type='section.edit' order by id desc limit 1")).summary).toBe("Confirmed that deliverables still fits")
+    await call("restore_section", sales, id, "deliverables", 3, 1)
+    expect(await now(id, "deliverables")).toMatchObject({ version: 4, content: "c", fresh: false, scope: "SMS" })
+  })
+  it("stores an answer once when the app asks again after a dropped connection, and not after a newer run", async () => {
+    const id = await draft()
+    const run = await call("begin_run", sales, id, "timeline")
+    await call("save_run", sales, id, run, { timeline: "New" }, null)
+    await call("save_run", sales, id, run, { timeline: "New" }, null)
+    expect(await now(id, "timeline")).toMatchObject({ version: 2, content: "New" })
+    expect((await row("select count(*)::int n from events where type='ai.regenerate'")).n).toBe(1)
+    await refuses(call("save_run", other, id, run, { timeline: "New" }, null), /someone else|does not exist/)
+    await refuses(call("save_run", sales, id, crypto.randomUUID(), { timeline: "Old" }, null), /A newer draft was started/)
+  })
+})
+
+describe("notifications", () => {
+  const mine = async (who: string) => (await as(who, "select kind, note, read_at is null as unread from notifications order by id")) as { kind: string; note: string | null; unread: boolean }[]
+  const kinds = async (who: string) => (await mine(who)).map((n) => n.kind)
+  it("tells everyone who can approve, except the person who wrote it, and shows each person only their own", async () => {
+    await submit(await draft())
+    for (const who of [boss, boss2, manager, admin]) expect(await kinds(who)).toEqual(["submitted"])
+    for (const who of [sales, other, stranger]) expect(await kinds(who)).toEqual([])
+    const own = await call("create_proposal", admin, { ...intake, company_name: "Own" })
+    await call("save_run", admin, own, await call("begin_run", admin, own, "draft"), SIX, null)
+    await call("submit_proposal", admin, own, await rev(own), 0)
+    expect(await kinds(admin)).toEqual(["submitted"])
+    expect(await kinds(boss)).toEqual(["submitted", "submitted"])
+  })
+  it("gives the author the decision with the reason, and clears what the approvers no longer have to do", async () => {
+    const id = await draft()
+    await submit(id)
+    await decide(id, "changes_requested", "The price is missing VAT")
+    expect(await mine(sales)).toEqual([{ kind: "changes_requested", note: "The price is missing VAT", unread: true }])
+    expect(await kinds(boss2)).toEqual([])
+    await submit(id)
+    expect((await mine(sales))[0].unread).toBe(false)
+    await decide(id)
+    expect(await kinds(sales)).toEqual(["changes_requested", "approved"])
+  })
+  it("takes it back when the author does, and when the proposal is deleted", async () => {
+    const id = await draft()
+    await submit(id); await call("withdraw_proposal", sales, id)
+    expect(await kinds(boss)).toEqual([])
+    await submit(id); await call("delete_proposal", sales, id)
+    expect(await kinds(boss)).toEqual([])
+  })
+  it("tells the author about a bounce and about a PDF that failed for someone else", async () => {
+    const a = await approved()
+    await call("begin_send", sales, a.id, a.delivery)
+    await call("finish_send", sales, a.delivery, "sent", "re_9", null, null)
+    await call("record_email_event", "re_9", null, "bounced", "w1", "No such mailbox")
+    await call("record_email_event", "re_9", null, "bounced", "w1", "No such mailbox")
+    expect(await kinds(sales)).toEqual(["approved", "not_delivered"])
+    // An old version that bounces late says nothing about the one that arrived.
+    await call("reopen_proposal", sales, a.id); await submit(a.id); const second = await decide(a.id); await call("set_pdf", second, boss, "y.pdf", null)
+    await call("begin_send", sales, a.id, second); await call("finish_send", sales, second, "sent", "re_10", null, null); await call("record_email_event", "re_10", null, "delivered", "w2", null)
+    await call("record_email_event", "re_9", null, "failed", "w3", "Late")
+    expect((await kinds(sales)).filter((k) => k === "not_delivered")).toHaveLength(1)
+    const b = await draft({ ...intake, company_name: "Two" })
+    await submit(b)
+    await call("set_pdf", await decide(b), boss, null, "It broke")
+    expect((await kinds(sales)).slice(-1)).toEqual(["pdf_failed"])
+  })
+  it("marks only a person's own as read", async () => {
+    await submit(await draft())
+    const { id } = await row("select id from notifications where user_id=$1", boss)
+    await db.query("select read_notifications($1, $2)", [boss2, [id]])
+    expect((await mine(boss))[0].unread).toBe(true)
+    await db.query("select read_notifications($1, $2)", [boss, [id]])
+    expect((await mine(boss))[0].unread).toBe(false)
+  })
+  it("cannot be read, written or switched from a browser", async () => {
+    await submit(await draft())
+    await refuses(as(null, "select * from notifications"), /permission denied/)
+    await refuses(as(boss, "delete from notifications"), /permission denied/)
+    await refuses(as(boss, "update profiles set notify_email='x@y.co'"), /permission denied/)
+    await refuses(as(boss, "select take_notification_emails(gen_random_uuid())"), /permission denied/)
+  })
+  it("emails only an address that was set for it, once, and stops at 40 a day", async () => {
+    const id = await draft()
+    await submit(id)
+    expect(await call("take_notification_emails", id)).toEqual([])
+    await db.query("update profiles set notify_email = 'boss@example.com' where id = $1", [boss])
+    await db.query("update profiles set notify_email = 'two@example.com' where id = $1", [boss2])
+    await call("set_notify_by_email", boss2, false)
+    expect(await call("take_notification_emails", id)).toEqual([expect.objectContaining({ kind: "submitted", to: "boss@example.com", actor: "sales", company: "Palmgrove", proposal_id: id })])
+    expect(await call("take_notification_emails", id)).toEqual([])
+    await call("set_notify_by_email", boss2, true)
+    // The limit counts emails, also for notifications that were taken back since.
+    await db.query("truncate private.notification_emails"); let sent = 0
+    for (let n = 0; n < 24; n++) { await call("withdraw_proposal", sales, id); await submit(id); sent += (await call("take_notification_emails", id)).length }
+    expect(sent).toBe(40)
+    await db.query("update profiles set notify_email = null, notify_by_email = true")
+    await refuses(db.query("update profiles set notify_email = 'not an address' where id = $1", [boss]), /check constraint/)
+  })
+})
+
+describe("the daily check", () => {
+  const late = (id: string) => db.query("update proposals set submitted_at = now() - interval '30 hours' where id=$1", [id])
+  it("reminds approvers of what has waited for more than a day, once a day, and leaves a line in the log", async () => {
+    const [old, fresh] = [await draft(), await draft({ ...intake, company_name: "New one" })]
+    await submit(old); await submit(fresh); await late(old)
+    const first = await call("daily_check"), again = await call("daily_check")
+    expect(first.waiting.map((w: { company: string }) => w.company)).toEqual(["Palmgrove"])
+    // The office is closed at the weekend, and the test runs on any day.
+    const workday = (await row("select extract(isodow from now() at time zone 'Africa/Lagos') < 6 as w")).w
+    expect([first.reminded, again.reminded]).toEqual([workday, false])
+    expect((await row("select count(*)::int n from notifications where kind='reminder' and user_id=$1", boss)).n).toBe(workday ? 1 : 0)
+    expect((await row("select count(*)::int n from notifications where kind='reminder' and user_id=$1", sales)).n).toBe(0)
+    expect((await row("select count(*)::int n, max(summary) s from events where type='daily.check'"))).toEqual({ n: 2, s: "Daily check: 1 proposal has waited for more than a day" })
+    await decide(old)
+    expect((await row("select count(*)::int n from notifications where kind='reminder' and read_at is null")).n).toBe(0)
   })
 })

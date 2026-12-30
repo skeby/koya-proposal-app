@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { Pager } from "@/components/pager"
 import { StatusBadge } from "@/components/status-badge"
+import { SwitchHere } from "@/components/switch"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -112,7 +113,7 @@ export function ProposalList({ rows, writes, everyone }: { rows: Row[]; writes: 
               </li>
             ))}
           </ul>
-          <Pager page={page} total={matching.length} path={path} keep={chosen.key === "all" ? {} : { show: chosen.key }} />
+          <SwitchHere><Pager page={page} total={matching.length} path={path} keep={chosen.key === "all" ? {} : { show: chosen.key }} /></SwitchHere>
         </>
       )}
     </div>

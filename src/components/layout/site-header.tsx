@@ -1,7 +1,8 @@
+import { Bell } from "@/components/notices"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 
-/** The dashboard-01 navbar: sidebar toggle, title, status, then the page's main action. On phones the action gets its own row. */
+/** The dashboard-01 navbar: sidebar toggle, title, status, the page's main action, then the bell. On phones the action gets its own row. */
 export function SiteHeader({ title, status, extra, children }: { title: string; status?: React.ReactNode; /** A small action at the far right, after the page's main action. */ extra?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="bg-background sticky top-0 z-20 flex min-h-(--header-height) shrink-0 items-center border-b md:rounded-t-xl">
@@ -12,6 +13,7 @@ export function SiteHeader({ title, status, extra, children }: { title: string; 
         {status}
         <div className="order-last flex w-full items-center gap-2 max-sm:empty:hidden max-sm:has-[#page-action]:hidden sm:order-none sm:ml-auto sm:w-auto sm:shrink-0">{children}</div>
         {extra}
+        <Bell />
       </div>
     </header>
   )

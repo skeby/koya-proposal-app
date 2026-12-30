@@ -30,7 +30,7 @@ export function DateField({ id, value, today, onChange, className, ...props }: {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto p-0">
-        <Calendar mode="single" required autoFocus selected={picked} defaultMonth={picked ?? toDate(today)} today={toDate(today)}
+        <Calendar mode="single" required autoFocus selected={picked} defaultMonth={picked ?? toDate(today)} today={toDate(today)} disabled={{ after: toDate(today) }}
           onSelect={(date) => { onChange(toText(date)); setOpen(false) }} />
       </PopoverContent>
     </Popover>

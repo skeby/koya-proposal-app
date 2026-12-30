@@ -4,11 +4,12 @@ import { after } from "next/server"
 import { CircleAlertIcon, CircleCheckIcon, ClockIcon, FileTextIcon, MessageSquareIcon, PlusIcon } from "lucide-react"
 import { SiteHeader } from "@/components/layout/site-header"
 import { Ago } from "@/components/time"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { pageUser } from "@/lib/auth"
 import { byStage, newestDeliveries, sentLately, stepFor, type Step } from "@/lib/dashboard"
-import { getAllDeliveries, getDaySpend, getRequestedChanges, listProposals, MOST_ROWS, people } from "@/lib/data"
+import { getAllDeliveries, getDaySpend, getRequestedChanges, lastDailyCheck, listProposals, MOST_ROWS, people } from "@/lib/data"
 import { checkRecentEmails } from "@/lib/email/reports"
 import { DAY_LIMIT } from "@/lib/limits"
 import { can } from "@/lib/permissions"
@@ -29,8 +30,9 @@ export default async function DashboardPage() {
   after(checkRecentEmails)
   // Someone can do both jobs, so the page is put together from what they may do.
   const writes = can(me, "write_proposals"), approves = can(me, "approve_proposals"), everyone = can(me, "see_all_proposals")
-  const [proposals, deliveries, names, comments, spend] = await Promise.all([
-    listProposals(), getAllDeliveries(), people(), writes ? getRequestedChanges() : {} as Record<string, string>, everyone ? getDaySpend() : null,
+  const runs = can(me, "run_drills")
+  const [proposals, deliveries, names, comments, spend, checked] = await Promise.all([
+    listProposals(), getAllDeliveries(), people(), writes ? getRequestedChanges() : {} as Record<string, string>, everyone ? getDaySpend() : null, runs ? lastDailyCheck() : null,
   ])
   const newest = newestDeliveries(deliveries)
 
@@ -73,6 +75,8 @@ export default async function DashboardPage() {
     { label: "Sent in the last 30 days", value: String(sent.sent), note: sent.sent ? `${sent.delivered} confirmed as delivered` : "None yet" },
     ...(spend ? [{ label: "AI cost, last 24 hours", value: `$${spend.cost.toFixed(2)}`, note: `Of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls` }] : []),
   ]
+  // It runs once a day, and the plan it runs on may start it up to an hour late.
+  const unchecked = runs && (!checked || Date.now() - Date.parse(checked) > 26 * 3_600_000)
   const stages = byStage(proposals)
   const most = Math.max(...stages.map((s) => s.count))
 
@@ -80,6 +84,10 @@ export default async function DashboardPage() {
     <>
       {header}
       <div className="grid flex-1 content-start gap-10 p-4 lg:p-6">
+        {unchecked && (
+          <Alert><ClockIcon /><AlertTitle>The daily check {checked ? <>last ran <Ago at={checked} /></> : "has not run yet"}</AlertTitle>
+            <AlertDescription>Approvers are not reminded of proposals that wait for more than a day until it runs.</AlertDescription></Alert>
+        )}
         <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-8", stats.length === 4 ? "xl:grid-cols-4" : "sm:grid-cols-3")}>
           {stats.map((s, i) => (
             <div key={s.label} className={cn("flex flex-col gap-1", i > 0 && (stats.length === 4 ? "even:border-l even:pl-6 xl:border-l xl:pl-6" : "max-sm:even:border-l max-sm:even:pl-6 sm:border-l sm:pl-6"))}>

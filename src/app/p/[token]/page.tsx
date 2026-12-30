@@ -15,13 +15,10 @@ export default async function ClientPage({ params }: { params: Promise<{ token: 
   if (!page) notFound()
   return (
     <div className="paper min-h-svh">
-      <main className="mx-auto max-w-2xl px-5 py-10 sm:py-16">
-        <div className="mb-10 flex items-center justify-between gap-4 text-sm">
-          <span className="font-semibold">Koya Talent</span>
-          {page.pdf_path && <a href={`/p/${token}/pdf`} className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 hover:bg-neutral-50"><DownloadIcon className="size-4" aria-hidden />Download PDF</a>}
-        </div>
-        {page.newer && <p className="mb-10 rounded-md border px-4 py-3 text-sm">We have sent you a newer version of this proposal. Please use the link in our latest email.</p>}
-        <Paper doc={buildDocument(page.content)} />
+      <main className="mx-auto max-w-[47.5rem] sm:px-5 sm:py-10 print:p-0">
+        {page.newer && <p className="m-5 rounded-md border px-4 py-3 text-sm sm:mx-0 sm:mt-0">We have sent you a newer version of this proposal. Please use the link in our latest email.</p>}
+        <Paper doc={buildDocument(page.content)} className="overflow-hidden sm:rounded-xl print:rounded-none"
+          action={page.pdf_path && <a href={`/p/${token}/pdf`} className="bg-background flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-neutral-50 print:hidden"><DownloadIcon className="size-4" aria-hidden />Download PDF</a>} />
       </main>
     </div>
   )

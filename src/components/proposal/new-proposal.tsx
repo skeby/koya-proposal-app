@@ -17,6 +17,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { useWide } from "@/hooks/use-wide"
 import type { Fill, Filled, Left } from "@/lib/notes/fill"
 import { EMPTY_INTAKE, FIELDS, isBlank, type FieldKey } from "@/lib/proposal/fields"
+import type { Known } from "@/lib/clients"
 import type { Client, Intake } from "@/lib/types"
 
 /** A made-up client, so the app can be tried without typing eleven fields. */
@@ -36,8 +37,8 @@ type Kept = { notes: Notes; done: Done | null; open: boolean }
 
 const detailsOf = (c: Client): Partial<Intake> => ({ client_name: c.client_name, client_email: c.email, company_name: c.company_name })
 
-export function NewProposal({ me, salesperson, today, clients, picked }: {
-  me: string; salesperson: string; today: string; clients: Client[]
+export function NewProposal({ me, salesperson, today, clients, known, picked }: {
+  me: string; salesperson: string; today: string; clients: Client[]; known: Known[]
   /** The client whose "New proposal" button was pressed. */
   picked: Client | null
 }) {
@@ -152,7 +153,8 @@ export function NewProposal({ me, salesperson, today, clients, picked }: {
             </div>
           )}
           <div className="flex-1 [&>form]:h-full">
-            <IntakeForm isNew intake={intake} onDiscard={() => change({ done: null })} today={today} clients={clients} hints={hints}
+            <IntakeForm isNew intake={intake} onDiscard={() => change({ notes: NO_NOTES, done: null })} known={known}
+              extra={hasNotes ? "the notes and files in Fill from notes" : undefined} extraSaved={notes.keepWith} today={today} clients={clients} hints={hints}
               picker={clients.length > 0 && <ClientPicker clients={clients} onPick={(c) => intake.merge(detailsOf(c))} />} hold={filling.busy ? "Reading your notes. You can save when the form is filled." : undefined}
               save={async (values) => {
                 const result = await createProposal(values, notes.keepWith ? pieces().map((p, i) => ({ ...p, name: i === 0 && notes.text.trim() ? p.name : `${p.name} (text)` })) : [])

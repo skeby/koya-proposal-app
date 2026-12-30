@@ -22,6 +22,8 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - A proposal that was sent is never deleted.
 - Approval belongs to one exact version. Any edit returns the proposal to Draft.
 - Regenerating a section never changes the other sections.
+- Notifications are made by the database from the log (`private.notify`), never by a page.
+- Error text on a page is for people who are not technical: what happened, whether their work is safe, what to do. The technical reason goes in `detail.raw`, which only admins see.
 - Write the delivery row before sending. Reuse its idempotency key on every retry.
 - Every failure records its step and reason, shows in the app, and can be retried. A logged failure is not a handled one.
 
@@ -31,7 +33,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - The sidebar holds pages only. Actions such as New proposal go in the navbar.
 - Signed-in pages use the full width. Only the proposal itself and the client page have a fixed width.
 - Editor content: section list with status in the middle, live preview on the right.
-- Client page: one plain readable column.
+- Proposal: grey cover panel, section titles beside the text, cards for named lists, dark panels for timeline and price. The page and the PDF draw the same structure (`src/lib/proposal/document.ts`) and must look the same.
 - The look to match is `../koya-ops-report/src/index.css`.
 
 ## Writing

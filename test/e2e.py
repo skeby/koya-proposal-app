@@ -28,6 +28,7 @@ with sync_playwright() as pw:
     s.screenshot(path=S + "02-empty.png")
     toast = lambda p, t: expect(p.locator("[data-sonner-toast]").filter(has_text=re.compile(t)).first).to_be_visible(timeout=30000)
     btn = lambda p, n: p.get_by_role("button", name=n, exact=True)
+    def discard(p): btn(p, "Discard").first.click(); d = p.get_by_role("alertdialog"); d.get_by_role("button", name="Discard").click(); expect(d).to_have_count(0)
 
     def new(**over):
         s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click()
@@ -49,13 +50,13 @@ with sync_playwright() as pw:
     btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.wait_for_timeout(400); generate(); ok("the saved price is the one printed", "₦9,900,000" in s.locator("article.paper").inner_text())
     s.locator("#section-timeline > button").click(); s.fill("#text-timeline", "We begin in the clinic you choose."); s.get_by_role("link", name="Inputs").click(); s.wait_for_url("**/inputs"); s.get_by_role("link", name="Proposal", exact=True).click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"))
     ok("unsaved section text survives a visit to Inputs", "We begin in the clinic you choose." in s.locator("article.paper").inner_text() and s.get_by_text("(unsaved changes)").count() == 1)
-    s.locator("#section-timeline > button").click(); btn(s, "Discard").click()
+    s.locator("#section-timeline > button").click(); discard(s)
 
     # 1 normal
     pid = new(); s.screenshot(path=S + "04-inputs.png", full_page=True)
     generate(); expect(btn(s, "Send for approval")).to_be_visible(); s.wait_for_timeout(600)
     doc = s.locator("article.paper"); t = doc.inner_text()
-    ok("1 normal: six sections, exact price, timeline, names and date", all(x in t for x in ["1. Introduction", "6. Next steps", "₦3,200,000, paid in two halves: 50% at the start and 50% at handover.", "6 weeks from signing", "Amara Nwosu", "Proposal for Palmgrove Dental"]))
+    ok("1 normal: six sections, exact price, timeline, names and date", all(x in t for x in ["Introduction", "Next steps", "₦3,200,000, paid in two halves: 50% at the start and 50% at handover.", "6 weeks from signing", "Amara Nwosu", "Proposal for Palmgrove Dental"]))
     s.screenshot(path=S + "05-editor.png")
     ok("sidebar folds to icons in a proposal", s.locator("[data-slot=sidebar][data-state=collapsed]").count() == 1)
 
@@ -67,7 +68,7 @@ with sync_playwright() as pw:
     s.fill("#text-timeline", "We will finish in 4 weeks."); s.wait_for_timeout(200)
     ok("preview follows typing", "We will finish in 4 weeks." in doc.inner_text()); ok("a figure not in the inputs is flagged while typing", s.get_by_text("“4 weeks”. This length of time is not in the inputs.").count() == 1)
     s.screenshot(path=S + "06-editing.png")
-    btn(s, "Discard").click(); s.fill("#text-timeline", "We test in one clinic first."); btn(s, "Save").click(); toast(s, "Timeline saved")
+    discard(s); s.fill("#text-timeline", "We test in one clinic first."); btn(s, "Save").click(); toast(s, "Timeline saved")
     btn(s, "Regenerate").click(); expect(s.get_by_text("edits made by hand")).to_be_visible(); ok("regenerating over a manual edit warns first"); btn(s, "Cancel").click()
     s.get_by_role("button", name=re.compile("History")).click(); s.wait_for_timeout(400); s.screenshot(path=S + "07-history.png")
     s.get_by_role("listitem").filter(has_text="Version 1").get_by_role("button", name="Restore").click(); toast(s, "Version 1 restored"); ok("old text can be restored")
@@ -95,7 +96,7 @@ with sync_playwright() as pw:
         d.get_by_role("button", name="Approve").click()
     submit(); a.goto(f"{B}/proposals/{pid}"); expect(panel.get_by_role("heading", name="What it was written from")).to_be_visible(); ok("the second time, the approver sees what they asked for", panel.get_by_text("Mention the training session earlier.").count() == 1 and panel.get_by_text("You,").count() == 1); a.wait_for_timeout(400); a.screenshot(path=S + "12-review-again.png")
     a.set_viewport_size({"width": 390, "height": 844}); a.goto(f"{B}/proposals/{pid}"); a.wait_for_timeout(400); a.screenshot(path=S + "m-review.png")
-    ok("on a phone, what to check comes before the proposal and the source after it", panel.get_by_role("heading", name="Before you approve").bounding_box()["y"] < a.get_by_role("heading", name="1. Introduction").bounding_box()["y"] < panel.get_by_role("heading", name="What it was written from").bounding_box()["y"])
+    ok("on a phone, what to check comes before the proposal and the source after it", panel.get_by_role("heading", name="Before you approve").bounding_box()["y"] < a.get_by_role("heading", name="Introduction").bounding_box()["y"] < panel.get_by_role("heading", name="What it was written from").bounding_box()["y"])
     ok("the approver can decide on a phone", a.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0 and a.get_by_role("heading", name="Palmgrove Dental", exact=True).bounding_box()["width"] > 60 and btn(a, "Approve").is_visible() and btn(a, "Toggle Sidebar").is_visible())
     a.set_viewport_size({"width": 1440, "height": 900})
     # 7 pdf failure
@@ -117,7 +118,7 @@ with sync_playwright() as pw:
     def send(label="Send to client"):
         btn(s, label).first.click(); s.get_by_role("alertdialog").get_by_role("button", name=label).click()
     s.goto(f"{B}/proposals/{pid}/email"); s.wait_for_timeout(300); s.screenshot(path=S + "16-ready.png"); n = len(state()["emails"])
-    send(); expect(s.get_by_text("Resend refused the email (failure drill)").first).to_be_visible(); s.reload(); s.wait_for_timeout(300); s.screenshot(path=S + "17-email-failed.png")
+    send(); expect(s.get_by_text("The email was refused (failure drill)").first).to_be_visible(); s.reload(); s.wait_for_timeout(300); s.screenshot(path=S + "17-email-failed.png")
     clients = lambda: [e for e in state()["emails"] if e["to"] == "delivered@resend.dev" or e["to"] == ["delivered@resend.dev"]]
     ok("7 email refused: nothing sent, reason shown, Send again offered", len(clients()) == 0 and btn(s, "Send again").count() == 1)
     ok("an alert email went to the person running the app", any("Email failed for Palmgrove Dental" in e["subject"] for e in state()["emails"]))
@@ -129,7 +130,7 @@ with sync_playwright() as pw:
     ok("7 logging failure: the email went out once and the page says so", len(clients()) == 1)
     print("waiting for the unfinished send to settle", flush=True); expect(btn(s, "Finish sending").first).to_be_enabled(timeout=60000); send("Finish sending")
     expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); s.wait_for_timeout(500); s.screenshot(path=S + "19-sent.png")
-    expect(s.get_by_text("Checking with Resend")).to_be_visible(); state(lookup="restricted"); s.reload(); expect(s.get_by_text("its Resend key can only send")).to_be_visible(); ok("a sending-only key is explained, not hidden")
+    expect(s.get_by_text("Checking that it was delivered")).to_be_visible(); state(lookup="restricted"); s.reload(); expect(s.get_by_text("cannot be confirmed here")).to_be_visible(); ok("a sending-only key is explained, not hidden")
     state(lookup="delivered"); s.reload(); expect(s.get_by_text(re.compile("Delivered (just now|.*ago)"))).to_be_visible(); state(lookup="sent"); s.screenshot(path=S + "34-delivered.png"); ok("the page confirms the delivery by asking Resend")
     mail = clients(); ok("finishing it logs the send without a second email", len(mail) == 1)
     link = re.search(r"http\S+/p/[0-9a-f]{64}", mail[0]["text"]).group(0)
@@ -164,7 +165,7 @@ with sync_playwright() as pw:
     for name, why in (("scan.pdf", "No readable text was found"), ("locked.pdf", "password-protected")): idle(); s.set_input_files("input[type=file]", f"test/files/{name}"); expect(s.get_by_text(why).first).to_be_visible()
     s.reload(); ok("3 Word and PDF files are read, a scan and a locked PDF are refused", s.get_by_text("notes.docx").count() >= 1 and s.get_by_text("notes.pdf").count() >= 1 and s.get_by_text("scan.pdf").count() == 0)
     s.goto(f"{B}/proposals/{f}/inputs"); s.fill("#estimated_pricing", "₦2,900,000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{f}")
-    ok("after an input change, the price updates and old sections are marked", "₦2,900,000" in s.locator("article").inner_text() and s.get_by_text("Written before the inputs changed").count() == 1 and s.get_by_text("Inputs changed · AI").count() == 6)
+    ok("after an input change, the price updates and old sections are marked", "₦2,900,000" in s.locator("article").inner_text() and s.get_by_text("Changed since the text was written").count() == 1 and s.get_by_text("Price changed").count() == 1)
 
     # the input check fails, or finds nothing to ask
     g = new(company_name="No Check Ltd"); state(claude="nocheck"); generate(); state(claude="ok"); expect(s.get_by_text("The input check has not run on these inputs")).to_be_visible(); s.screenshot(path=S + "31-no-check.png")
@@ -177,7 +178,7 @@ with sync_playwright() as pw:
     ok("a run that was cut off is shown in the list and on the page", listed == 1 and s.get_by_text("stopped before it finished").count() == 1 and btn(s, "Try again").count() == 1)
 
     # 7 Claude failures
-    for mode, words in [("overloaded", "The AI is having problems"), ("cutoff", "was cut off"), ("refusal", "declined to write"), ("shape", "wrong shape"), ("badkey", "key was rejected")]:
+    for mode, words in [("overloaded", "The AI is having problems"), ("cutoff", "too long to finish"), ("refusal", "would not write this"), ("shape", "could not be used"), ("badkey", "The AI is not available")]:
         g = new(company_name=f"Fail {mode}"); state(claude=mode); btn(s, "Generate proposal").first.click(); expect(s.get_by_text(words).first).to_be_visible(timeout=60000); state(claude="ok")
         s.goto(f"{B}/proposals/{g}"); shown = s.get_by_text("The last run failed").count() == 1
         if mode == "overloaded": s.screenshot(path=S + "27-claude-failed.png")
@@ -187,14 +188,14 @@ with sync_playwright() as pw:
     ok("invented figures and claims must be checked before approval", locked and d.get_by_text("45%").count() >= 1 and d.get_by_text("guarantee").count() >= 1 and d.get_by_role("button", name="Send for approval").is_enabled()); btn(s, "Cancel").click()
 
     # lost answer: retry must not send twice
-    g = new(company_name="Lost Ltd"); generate(); submit(); approve(g); toast(a, "Approved"); s.goto(f"{B}/proposals/{g}/email"); n = len(clients()); state(resend="lost"); send(); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=30000); state(resend="ok")
+    g = new(company_name="Lost Ltd"); generate(); submit(); approve(g); toast(a, "Approved"); s.goto(f"{B}/proposals/{g}/email"); n = len(clients()); state(resend="lost"); send(); expect(s.get_by_text("We cannot tell yet whether").first).to_be_visible(timeout=30000); state(resend="ok")
     s.reload(); send("Finish sending"); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); ok("a lost answer from Resend, then a retry, sends one email", len(clients()) == n + 1)
     # stale preview: approval replaced in another tab
     z = new(company_name="Stale Ltd"); generate(); submit(); approve(z); toast(a, "Approved"); s.goto(f"{B}/proposals/{z}/email"); expect(btn(s, "Send to client")).to_be_enabled(); n2 = len(clients())
     s3 = wait_until_loaded(s.context.new_page()); s3.goto(f"{B}/proposals/{z}/email"); btn(s3, "Edit proposal").click(); s3.get_by_role("alertdialog").get_by_role("button", name="Edit proposal").click(); s3.wait_for_url(re.compile(z + "$")); submit(s3); approve(z); a.wait_for_timeout(1500); s3.close()
     send(); expect(s.get_by_text("changed since you opened the preview").first).to_be_visible(); s.goto(f"{B}/proposals/{z}/activity"); ok("Send is refused, and logged, when the preview is out of date", len(clients()) == n2 and s.get_by_text("Not sent: the email changed").count() == 1)
     # an unfinished send too old to retry
-    s.goto(f"{B}/proposals/{z}/email"); state(resend="down"); send(); expect(s.get_by_text("did not confirm").first).to_be_visible(timeout=30000); state(resend="ok"); sql(f"update deliveries set first_attempt_at=now()-interval '2 days', last_attempt_at=now()-interval '2 days' where proposal_id='{z}' and outcome='unknown'")
+    s.goto(f"{B}/proposals/{z}/email"); state(resend="down"); send(); expect(s.get_by_text("We cannot tell yet whether").first).to_be_visible(timeout=30000); state(resend="ok"); sql(f"update deliveries set first_attempt_at=now()-interval '2 days', last_attempt_at=now()-interval '2 days' where proposal_id='{z}' and outcome='unknown'")
     s.reload(); expect(btn(s, "It went out")).to_be_visible(); s.wait_for_timeout(300); s.screenshot(path=S + "32-too-old.png"); btn(s, "It went out").click(); s.get_by_role("alertdialog").get_by_role("button", name="Mark as sent").click(); toast(s, "Marked as sent"); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(); ok("an old unfinished send can be marked as sent")
     s2 = wait_until_loaded(s.context.new_page()); s2.goto(f"{B}/proposals/{g}/email"); btn(s2, "New version").click(); s2.get_by_role("alertdialog").get_by_role("button", name="Start new version").click(); s2.wait_for_url(re.compile(g + "$")); ok("a sent proposal can start a new version", s2.get_by_text("Draft").count() >= 1)
     old = [e for e in clients()][-1]["text"]; ok("the link already sent keeps working", c.request.get(re.search(r"http\S+/p/[0-9a-f]{64}", old).group(0)).ok)

@@ -5,8 +5,13 @@ import type { Event } from "@/lib/types"
 
 const text = (v: unknown) => (typeof v === "string" && v ? v : null)
 
-/** The log. Errors show the step and the raw reason, so a failure can be traced from here. */
-export function EventList({ events, names, companies, empty = "Nothing has happened yet." }: { events: Event[]; names: Record<string, string>; companies?: Record<string, string>; empty?: string }) {
+const STEP: Record<string, string> = { ai: "AI", pdf: "PDF", email: "email", approval: "approval", logging: "saving the record", saving: "saving", checks: "checks before sending", alert: "alert", "input check": "input check" }
+
+/**
+ * The log. Everyone sees which step failed and a reference to quote. The technical reason is only for those who run
+ * the app (`technical`), because it means nothing to anyone else.
+ */
+export function EventList({ events, names, companies, technical = false, empty = "Nothing has happened yet." }: { events: Event[]; names: Record<string, string>; companies?: Record<string, string>; technical?: boolean; empty?: string }) {
   if (!events.length) return <p className="text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm">{empty}</p>
   return (
     <ol className="divide-y rounded-lg border text-sm">
@@ -24,9 +29,10 @@ export function EventList({ events, names, companies, empty = "Nothing has happe
               {companies && !e.proposal_id && text(e.detail.company) && <p className="text-muted-foreground">{text(e.detail.company)} (deleted)</p>}
               {comment && <p className="text-muted-foreground whitespace-pre-line">“{comment}”</p>}
               {fields && <p className="text-muted-foreground">{fields}</p>}
-              {error && (step || raw) && <p className="text-muted-foreground mt-1 font-mono text-xs">{step && `step: ${step}`}{step && raw && ", "}{raw && `detail: ${raw}`}</p>}
+              {error && <p className="text-muted-foreground mt-1 text-xs">{step && `Step: ${STEP[step] ?? step}. `}Reference: {e.id}</p>}
+              {error && technical && raw && <p className="text-muted-foreground mt-1 font-mono text-xs">{raw}</p>}
             </div>
-            <p className="text-muted-foreground text-xs sm:text-right">{e.actor_id ? names[e.actor_id] ?? "Someone" : "Resend"}<br /><When at={e.created_at} /></p>
+            <p className="text-muted-foreground text-xs sm:text-right">{e.actor_id ? names[e.actor_id] ?? "Someone" : e.type.startsWith("email.") ? "Email service" : "The app"}<br /><When at={e.created_at} /></p>
           </li>
         )
       })}

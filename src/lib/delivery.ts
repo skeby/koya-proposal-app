@@ -3,6 +3,7 @@ import { after } from "next/server"
 import { appUrl, env } from "@/lib/env"
 import { getApprovals, getDelivery, getProposal, ownerEmail } from "@/lib/data"
 import { emailFingerprint, renderClientEmail, type ClientEmail } from "@/lib/email/render"
+import { postAlert } from "@/lib/alert-channel"
 import { sendAlert, sendClientEmail } from "@/lib/email/send"
 import { AppError } from "@/lib/errors"
 import { buildDocument } from "@/lib/proposal/document"
@@ -16,23 +17,25 @@ export const clientLink = (token: string) => `${appUrl()}/p/${token}`
 const alerted = new Map<string, number>()
 
 /**
- * Emails whoever runs the app, after the response has gone out. If that fails too, Activity says so.
- * Someone pressing Retry again and again sends one alert in ten minutes, because alerts and client emails
- * share Resend's daily limit. Every failure is still in Activity.
+ * Tells whoever runs the app, by email and in the team's channel if one is set, after the response has gone out.
+ * If neither gets through, Activity says so. Someone pressing Retry again and again sends one alert in ten minutes,
+ * because alerts and client emails share Resend's daily limit. Every failure is still in Activity.
  */
-export function alertFailure(proposal: Pick<Proposal, "id" | "company_name">, actor: string | null, step: string, message: string) {
-  const key = `${proposal.id} ${step}`, now = Date.now()
+export function alertFailure(about: { id: string | null; company_name: string }, actor: string | null, step: string, message: string, raw = "") {
+  const key = `${about.id} ${step}`, now = Date.now()
   if (now - (alerted.get(key) ?? 0) < 10 * 60_000) return
   alerted.set(key, now)
   after(async () => {
-    const problem = await sendAlert({ company: proposal.company_name, step, message, link: `${appUrl()}/proposals/${proposal.id}` })
-    if (problem) {
-      alerted.delete(key)
-      await rpc("log_note", {
-        p_id: proposal.id, p_actor: actor, p_type: "alert.failed", p_summary: "The alert email about this failure could not be sent",
-        p_detail: { step: "alert", raw: problem.slice(0, 500) }, p_level: "error",
-      }).catch((e) => console.error("[alert log]", e))
-    }
+    const alert = { company: about.company_name, step, message, detail: raw.slice(0, 500), link: about.id ? `${appUrl()}/proposals/${about.id}/activity` : `${appUrl()}/activity?show=failures` }
+    const [email, channel] = await Promise.all([sendAlert(alert), postAlert(alert)])
+    const missed = [email && `email: ${email}`, channel && process.env.ALERT_WEBHOOK_URL && `channel: ${channel}`].filter(Boolean)
+    if (!missed.length) return
+    const nobody = email !== null && channel !== null
+    if (nobody) alerted.delete(key)
+    await rpc("log_note", {
+      p_id: about.id, p_actor: actor, p_type: "alert.failed", p_summary: nobody ? "The alert about this failure could not be sent" : `The alert about this failure went out, but not ${email ? "by email" : "to the channel"}`,
+      p_detail: { step: "alert", raw: missed.join("; ").slice(0, 500) }, p_level: "error",
+    }).catch((e) => console.error("[alert log]", e))
   })
 }
 
@@ -51,7 +54,7 @@ export async function guarded<T>(proposal: Pick<Proposal, "id" | "company_name">
       p_id: proposal.id, p_actor: actor, p_type: `${name.toLowerCase()}.error`, p_summary: failed,
       p_detail: { step: name.toLowerCase(), raw: raw.slice(0, 500) }, p_level: "error",
     }).catch((e) => console.error("[log]", e))
-    alertFailure(proposal, actor, name, failed)
+    alertFailure(proposal, actor, name, failed, raw)
     throw new AppError(failed)
   }
 }
@@ -74,7 +77,7 @@ export async function createPdf(proposal: Proposal, approval: Approval, delivery
     // If this cannot be saved either, the Email page still says that the PDF is not ready.
     await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: null, p_error: raw }).catch((e) => console.error("[pdf log]", e))
     const message = "The PDF could not be created, so the proposal cannot be sent yet. The approval is kept. Try the PDF again."
-    alertFailure(proposal, actor, "PDF", message)
+    alertFailure(proposal, actor, "PDF", message, raw)
     return message
   }
 }
@@ -120,7 +123,7 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
   const failed = async (outcome: "rejected" | "unknown", message: string, raw: string): Promise<never> => {
     // If this cannot be saved either, the "unknown" record stays and a retry is still safe.
     await finish(outcome, null, message, raw).catch((e) => console.error("[finish send]", e))
-    alertFailure(proposal, actor, "Email", message)
+    alertFailure(proposal, actor, "Email", message, raw)
     throw new AppError(message)
   }
 
@@ -130,7 +133,7 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
     return failed("rejected", "The saved PDF could not be opened, so nothing was sent. Create the PDF again, then retry.", file.error?.message ?? "no file")
   }
   if (await rpc<boolean>("take_drill", { p_step: "email" })) {
-    return failed("rejected", "Resend refused the email (failure drill), so nothing was sent. Retry when ready.", "failure drill")
+    return failed("rejected", "The email was refused (failure drill), so nothing was sent. The approval is kept. Try again when you are ready.", "failure drill")
   }
 
   const result = await sendClientEmail(email, Buffer.from(await file.data.arrayBuffer()), start.key!)
@@ -144,7 +147,7 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
     // unfinished send, and a retry with the same key logs it without a second email.
     console.error("[log after send]", error)
     const message = "The email went out, but saving the record failed. Wait a minute, then choose Finish sending. The client will not get a second email."
-    alertFailure(proposal, actor, "Logging", message)
+    alertFailure(proposal, actor, "Logging", message, String(error))
     throw new AppError(message)
   }
 }

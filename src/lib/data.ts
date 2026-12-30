@@ -2,13 +2,15 @@ import "server-only"
 import { cache } from "react"
 import { notFound } from "next/navigation"
 import { getMe } from "@/lib/auth"
+import { sameCompany, type Known } from "@/lib/clients"
 import { clientEmails } from "@/lib/notes/copy"
 import { PAGE_SIZE } from "@/lib/pages"
 import { can } from "@/lib/permissions"
 import { adminClient } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
 import { sectionText, type CurrentSections } from "@/lib/proposal/review"
-import type { Approval, Client, Content, Delivery, Event, Material, Profile, Proposal, ProposalRow, Role, SectionVersion } from "@/lib/types"
+import { wording, type Notice } from "@/lib/notifications"
+import type { Approval, Client, Content, Delivery, Event, Material, Notification, Profile, Proposal, ProposalRow, Role, SectionVersion } from "@/lib/types"
 
 type Reply<T> = { data: T | null; error: { message: string } | null }
 function must<T>({ data, error }: Reply<T>): T {
@@ -77,6 +79,21 @@ export const listProposals = cache(async (): Promise<ProposalRow[]> => {
   return ([...must(open), ...must(sent)] as ProposalRow[]).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 })
 
+/** The proposals this person can see, in short, to point out that a client has one already. */
+export async function knownProposals(except?: string): Promise<Known[]> {
+  return (await listProposals()).filter((p) => p.id !== except).map((p) => ({ id: p.id, company: p.company_name, email: p.client_email, status: p.status, updated: p.updated_at }))
+}
+
+/**
+ * Whether a colleague has a proposal for the same company and address. A salesperson cannot see it, so this only says
+ * that there is one. It is asked for a saved proposal, never while typing, so it cannot be used to search for clients.
+ */
+export async function colleagueHasOne(p: Pick<Proposal, "id" | "owner_id" | "client_email" | "company_name">): Promise<boolean> {
+  if (!(await getMe())) return false
+  const rows = must(await adminClient().from("proposals").select("id,owner_id,company_name").eq("client_email", p.client_email)) as Pick<Proposal, "id" | "owner_id" | "company_name">[]
+  return rows.some((r) => r.owner_id !== p.owner_id && sameCompany(r.company_name, p.company_name))
+}
+
 export async function getMaterials(id: string): Promise<Material[]> {
   const db = await userClient()
   return must(await db.from("materials").select("id,kind,name,size_bytes,content,created_at")
@@ -135,6 +152,37 @@ export async function getDaySpend(): Promise<{ calls: number; cost: number }> {
   const db = await userClient()
   const rows = must(await db.from("ai_calls").select("cost_usd").gt("created_at", new Date(Date.now() - 86_400_000).toISOString())) as { cost_usd: number }[]
   return { calls: rows.length, cost: rows.reduce((n, r) => n + Number(r.cost_usd), 0) }
+}
+
+const SHOWN_NOTICES = 20
+/** This person's newest notifications, the unread ones first, and the newest log entry they can see, which tells an open page that something changed. */
+export async function getPulse(): Promise<{ notices: Notice[]; latest: number; email: { on: boolean } | null }> {
+  const me = await getMe()
+  if (!me) return { notices: [], latest: 0, email: null }
+  const db = await userClient()
+  const [mine, last, names, profile] = await Promise.all([
+    db.from("notifications").select("id,proposal_id,kind,actor_id,note,created_at,read_at").order("id", { ascending: false }).limit(SHOWN_NOTICES),
+    db.from("events").select("id").order("id", { ascending: false }).limit(1), people(),
+    db.from("profiles").select("notify_email,notify_by_email").eq("id", me.id).maybeSingle(),
+  ])
+  const rows = must(mine) as Notification[], ids = [...new Set(rows.map((n) => n.proposal_id))]
+  // Asked very often, so only the names that are needed are read. The row rules apply here too.
+  const companies = new Map(ids.length ? (must(await db.from("proposals").select("id,company_name").in("id", ids)) as { id: string; company_name: string }[]).map((p) => [p.id, p.company_name]) : [])
+  const settings = must(profile) as { notify_email: string | null; notify_by_email: boolean } | null
+  return {
+    notices: rows.filter((n) => companies.has(n.proposal_id)).map((n) => ({
+      id: n.id, at: n.created_at, unread: !n.read_at,
+      ...wording({ ...n, company: companies.get(n.proposal_id)!, actor: n.actor_id ? names[n.actor_id]?.full_name ?? null : null }),
+    })),
+    latest: (must(last) as { id: number }[])[0]?.id ?? 0,
+    email: settings?.notify_email ? { on: settings.notify_by_email } : null,
+  }
+}
+
+/** When the daily check last ran, or null if it never did. Everyone who sees the whole log can read it. */
+export async function lastDailyCheck(): Promise<string | null> {
+  const db = await userClient()
+  return (must(await db.from("events").select("created_at").eq("type", "daily.check").order("id", { ascending: false }).limit(1)) as { created_at: string }[])[0]?.created_at ?? null
 }
 
 /** One page of the log, newest first, and how many entries there are. Null if there is no such page. */

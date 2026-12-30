@@ -7,7 +7,8 @@ import { withoutNames, type Limit, type Model } from "./models"
 /** A call that gave nothing usable. `message` is for the screen, `raw` for the log. Neither names the model. */
 export class AIError extends Error {
   readonly raw: string
-  constructor(message: string, raw: string) {
+  /** `stuck`: trying again cannot help until someone fixes the app. */
+  constructor(message: string, raw: string, readonly stuck = false) {
     super(message)
     this.raw = withoutNames(raw)
   }
@@ -15,31 +16,31 @@ export class AIError extends Error {
 
 /** Set by a failure drill: the call is made to fail before it leaves the app. */
 export const drillError = () =>
-  new AIError("The AI could not be reached (failure drill). Your inputs are saved. Try again.", "failure drill")
+  new AIError("The AI could not be reached (failure drill). Your work is saved. Try again.", "failure drill")
 
 const tookTooLong = (error: unknown) => error instanceof APIConnectionTimeoutError || error instanceof APIUserAbortError
 
+/** For a wrong, expired or unpaid key, or a model that is gone. Someone has to fix it, so nobody is told to try again. */
+const UNAVAILABLE = "The AI is not available, and trying again will not help yet. Your work is saved. Ask whoever runs the app to look at it."
+
 function explain(error: unknown): AIError {
   const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-  if (tookTooLong(error)) return new AIError("The AI took too long to answer. Your inputs are saved. Try again in a minute.", raw)
-  if (error instanceof APIConnectionError) {
-    return new AIError("The AI could not be reached. Your inputs are saved. Try again in a minute.", raw)
-  }
+  if (tookTooLong(error)) return new AIError("The AI took too long to answer. Your work is saved. Try again in a minute.", raw)
+  if (error instanceof APIConnectionError) return new AIError("The AI could not be reached. Your work is saved. Try again in a minute.", raw)
   if (error instanceof APIError) {
-    if (error.status === 401 || error.status === 403) {
-      return new AIError("The app's AI key was rejected. Whoever runs the app needs to check it.", raw)
-    }
-    if (error.status === 429) return new AIError("The AI is busy (rate limit). Try again in a minute.", raw)
-    if (error.status >= 500) return new AIError("The AI is having problems right now. Your inputs are saved. Try again in a few minutes.", raw)
-    return new AIError("The AI did not accept the request. The details are in Activity.", raw)
+    const { status } = error
+    if (status === 401 || status === 402 || status === 403 || status === 404 || /credit|billing/i.test(error.message)) return new AIError(UNAVAILABLE, raw, true)
+    if (status === 429) return new AIError("The AI is busy. Your work is saved. Try again in a minute.", raw)
+    if (status >= 500) return new AIError("The AI is having problems right now. Your work is saved. Try again in a few minutes.", raw)
+    return new AIError("The AI could not work with this. Your work is saved. Shorten the notes or files, then try again.", raw)
   }
-  return new AIError("The AI's answer could not be used. Try again.", raw)
+  return new AIError(UNUSABLE, raw)
 }
 
+export const UNUSABLE = "The AI's answer could not be used, so nothing was changed. Try again."
 const STOPPED: Record<string, string> = {
-  max_tokens: "The AI's answer was cut off, so nothing was saved. Shorten the inputs or try again.",
-  refusal: "The AI declined to write this. Check the inputs and material for anything unusual.",
-  schema_enforcement_failed: "The AI's answer came back in the wrong shape, so nothing was saved. Try again.",
+  max_tokens: "The AI's answer was too long to finish, so nothing was changed. Shorten the notes or files, then try again.",
+  refusal: "The AI would not write this, so nothing was changed. Look for anything unusual in the inputs and files.",
 }
 
 /** How a call went, for the log. `message` is what the person saw, `raw` is the technical reason. */
@@ -50,6 +51,8 @@ type Ask = {
   record: (outcome: Outcome) => Promise<unknown>
   /** When a call needs longer than its model usually gets. */
   limit?: Limit
+  /** Puts back what was hidden from the AI. */
+  show: (answer: unknown) => unknown
   purpose: string
   model: Model
   system: string
@@ -107,14 +110,14 @@ export async function askAI(ask: Ask): Promise<unknown> {
     usage = { input: answer.usage.input_tokens, output: answer.usage.output_tokens }
     const reason = answer.stop_reason as string
     if (reason !== "end_turn") {
-      throw new AIError(STOPPED[reason] ?? "The AI stopped early, so nothing was saved. Try again.", `stop_reason: ${reason}`)
+      throw new AIError(STOPPED[reason] ?? UNUSABLE, `stop_reason: ${reason}`)
     }
     const text = answer.content.filter((b) => b.type === "text").at(-1)?.text ?? ""
     let parsed: unknown
     try {
-      parsed = JSON.parse(text)
+      parsed = ask.show(JSON.parse(text))
     } catch {
-      throw new AIError(STOPPED.schema_enforcement_failed, `not JSON: ${text.slice(0, 200)}`)
+      throw new AIError(UNUSABLE, `not JSON: ${text.slice(0, 200)}`)
     }
     await log(null)
     return parsed

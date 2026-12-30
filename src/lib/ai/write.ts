@@ -3,7 +3,7 @@ import { z } from "zod"
 import { cleanText, plainWords, SECTION_KEYS, type SectionKey } from "@/lib/proposal/fields"
 import { onlyMissing } from "@/lib/proposal/review"
 import type { InputCheck, Intake, Material, Sections } from "@/lib/types"
-import { askAI, AIError, forProposal } from "./client"
+import { askAI, AIError, forProposal, UNUSABLE } from "./client"
 import { CHECKER, WRITER } from "./models"
 import { checkPrompt, draftPrompt, sectionPrompt } from "./prompts"
 
@@ -15,12 +15,12 @@ const tidy = (s: string) => cleanText(s).replace(/\s*—\s*/g, ", ")
 /** The answer format is fixed, but its content is still checked before it is saved. */
 function readSections(raw: unknown, keys: readonly SectionKey[]): Sections {
   const parsed = z.object(Object.fromEntries(keys.map((k) => [k, z.string()]))).safeParse(raw)
-  if (!parsed.success) throw new AIError("The AI's answer was missing a section, so nothing was saved. Try again.", parsed.error.message)
+  if (!parsed.success) throw new AIError(UNUSABLE, parsed.error.message)
   const out: Sections = {}
   for (const key of keys) {
     const value = tidy((parsed.data as Record<string, string>)[key])
-    if (value.length < 20) throw new AIError("The AI left a section empty, so nothing was saved. Try again.", `short section: ${key}`)
-    if (value.length > 12_000) throw new AIError("The AI's answer was far too long, so nothing was saved. Try again.", `long section: ${key}`)
+    if (value.length < 20) throw new AIError(UNUSABLE, `short section: ${key}`)
+    if (value.length > 12_000) throw new AIError(UNUSABLE, `long section: ${key}`)
     out[key] = value
   }
   return out

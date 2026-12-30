@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 29 December 2026: 160 database, text, notes, dashboard, PDF and file tests, 243 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 255 database, text, notes, alert, dashboard, PDF and file tests, 282 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -332,11 +332,57 @@ The pages said "Claude is writing", "Ready · Claude" and "Claude cost", about 4
 
 Two new code tests and two new browser checks cover it. One goes through ten pages as three people, with every script those pages load. With one old label put back on purpose, it failed, as it should.
 
+## Feedback from the retro and from using the app, 30 December
+
+The app was used as a salesperson, an approver and an admin, and compared with what the Week 2 retro asked of everyone. A second agent then tried to break it. Two of its finds were serious:
+
+- **Notes from one client could reach the next one.** Discard emptied the form but kept the pasted notes, which were then saved with the next proposal and used in its text. Discard now asks first and clears both.
+- **A price typed into "Ask the AI to rewrite" was not flagged.** The check counted the request as something we were given, so ₦999,000 could reach a client whose form said something else. It is now flagged for the salesperson and the approver.
+
+What changed, and what broke on the way:
+
+| What | Failed first | Fix |
+| --- | --- | --- |
+| Changing the company name left the old one in the text | A first version with hidden tags also turned "Kora Pay" into the new name, and made an approved proposal impossible to send | No tags. Code swaps the name in plain text, leaves other companies alone, and flags an old name that is still there |
+| "-3 weeks" and "-500" were marked Ready | They were accepted anywhere | Refused in the form. Unusual ones, such as a price without a currency, are marked on the section and listed for the approver |
+| Error messages for people who are not technical | A rejected key said "key was rejected" and offered Try again, which cannot help. The check failed, and then a draft was started that failed the same way | Plain words, one attempt, and the technical reason only for admins. A failed fill from notes now alerts the team too. Before, nobody was told |
+| Phone numbers and addresses hidden from the AI | The first version never put them back, so "add my number to Next steps" would have printed "[phone number]". One with a comma after it was not hidden | Numbered labels, which code replaces with the original in the answer. A label that is left over is flagged |
+| Notifications | Marking one as read while the page was still loading made React draw the page twice | It counts as read after a second on the page |
+| Changing tabs | A page that was just left was asked for again, and some tabs waited with nothing on the screen | Remembered for 30 seconds, and a skeleton after a tenth of a second. A change by someone else empties the memory |
+| The new PDF design | In 60 PDFs with a slightly longer text each time, a title stayed alone at the bottom of a page in 7, and the signature stood alone on the last page in 10 | Both stay with their text. None in 60 now, and a test repeats it |
+
+Older checks also failed because they looked for the old words, and one because it expected that a sales manager is not told about a new proposal. Sales managers can approve, so they are.
+
+### The second review of these changes
+
+The same agent then got the finished build and was asked to break it. It found twelve faults, all in the new code. All are fixed, and each has a test that fails without the fix.
+
+| What it found | Fix |
+| --- | --- |
+| Changing the name and the scope in one save hid that the scope had changed, so two sections said "Ready" with the old scope in them | The form is always compared field by field |
+| A contact called Sunday turned "Friday, Saturday, Sunday" into "Friday, Saturday, Bola", and a company called Access changed "Access to your calendar" | Days, months and ordinary words are left alone unless it is clearly the name, and are flagged |
+| An old name could come back unseen after a second change, after "It still fits", or from the notes in a rewrite | The proposal keeps every name it has had, and the text is checked against all of them |
+| Two long names were printed over each other on the PDF's cover | Each has its own share of the width. A very long word in a company name gets smaller letters |
+| "**Early payment:** -10%" lost its minus sign in the new cards, and "example.com" got a capital | Only a colon or a spaced dash is taken away, and only an ordinary word gets a capital |
+| The limit of 40 notification emails a day did not hold, because taken back ones were not counted | Counted apart from the notifications |
+| A late bounce of an old version said that the client did not get the new one | Only a bounce that changes the proposal's state is reported |
+| The data behind the Email page held ids and a technical reason, though the screen did not | Only what is shown is passed to the browser |
+| Phone numbers with other separators, or two after each other, still reached the AI | More forms are recognised. Not every form can be, so this is a precaution and not a promise |
+| An approver's half-typed comment disappeared when someone else decided first | It is given back, with a button to copy it |
+| An approver who had read "waiting for your decision" kept it after someone else decided | It is taken away |
+| The notes on the order of the migrations could be misread | 0013, 0014 and 0015 are run in that order, before the code goes live. The review ran the old code on the new database: writing, editing, approving and sending all worked |
+
+Fifteen rules were then broken on purpose, one at a time. The tests noticed fourteen. The one they missed, a title left alone at the end of a page in the PDF, had a test that was too kind. It now moves the text down line by line over a whole page, and fails as it should.
+
+This round added 95 code tests and 39 browser checks, in `test/inputs.test.ts`, `test/alerts.test.ts`, the older files and `test/e2e_feedback.py`.
+
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.
 - Scripts in the page are not limited by the Content-Security-Policy yet.
 - Someone who has a shared password could change it through Supabase's own address. Accounts should belong to one person.
+- Notifications in the browser need an open tab. With every tab closed, only the email arrives.
+- An open page notices someone else's change within 20 seconds, not at once. Decisions and sends are checked on the server, so an old page can show an old state but not act on it.
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
 - Scans are refused. Reading them would need a separate text recognition step.
 - Some combined Yoruba tone marks, such as ọ̀, sit slightly off in the PDF, and Arabic vowel signs are left out of it. Hebrew, Korean, Hindi, Amharic and other scripts do not print there. The app says so before approval, and the web page shows them.

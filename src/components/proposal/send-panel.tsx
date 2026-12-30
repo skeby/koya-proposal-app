@@ -12,12 +12,13 @@ import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import type { Delivery, Status } from "@/lib/types"
+import type { ShownDelivery } from "@/lib/proposal/shown"
+import type { Status } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Props = {
   id: string; status: Status; mine: boolean; decides: boolean; managesClients: boolean; approvedBy: string | null
-  delivery: Delivery | null; to: string; saved: boolean; missing: string[]; seen: string | null; link: string | null
+  delivery: ShownDelivery | null; to: string; saved: boolean; missing: string[]; seen: string | null; link: string | null
   /** Words the PDF cannot print, because its font has no such letters. */
   holes: string[]
   /** Milliseconds until an unfinished send may be finished, and whether it is too old for that. Worked out on the server, because this computer's clock may be wrong. */
@@ -52,7 +53,7 @@ export function SendPanel(p: Props) {
   }, [p.wait])
 
   const tooOld = p.tooOld
-  const ready = Boolean(live && p.mine && !sent && p.saved && d.pdf_path && p.missing.length === 0 && settled)
+  const ready = Boolean(live && p.mine && !sent && p.saved && d.pdf === "ready" && p.missing.length === 0 && settled)
   const label = unfinished || unknown ? "Finish sending" : p.status === "delivery_failed" ? "Send again" : "Send to client"
   const send = (close: () => void) =>
     run(() => sendToClient(p.id, d!.id, p.seen!), { success: `Sent to ${p.to}`, quiet: true, then: close, failed: close })
@@ -61,14 +62,14 @@ export function SendPanel(p: Props) {
     <div className="grid content-start gap-6">
       {sent && d && (
         <Alert>{d.complained_at ? <CircleAlertIcon className="text-warning" /> : <CircleCheckIcon className="text-success" />}<AlertTitle>{d.complained_at ? `${d.to_email} marked it as spam` : `Sent to ${d.to_email}`}</AlertTitle>
-          <AlertDescription><p>Sent <Ago at={d.sent_at!} />. {d.complained_at ? <>It arrived, but the client marked it as spam <Ago at={d.complained_at} />. Talk to them before you email again.</> : d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : d.resend_id ? <DeliveryWatch proposal={p.id} delivery={d.id} /> : "Marked as sent by hand, so delivery cannot be confirmed here."}</p></AlertDescription></Alert>
+          <AlertDescription><p>Sent <Ago at={d.sent_at!} />. {d.complained_at ? <>It arrived, but the client marked it as spam <Ago at={d.complained_at} />. Talk to them before you email again.</> : d.delivered_at ? <>Delivered <Ago at={d.delivered_at} />.</> : d.traceable ? <DeliveryWatch proposal={p.id} delivery={d.id} /> : "Marked as sent by hand, so delivery cannot be confirmed here."}</p></AlertDescription></Alert>
       )}
       {(error || p.status === "delivery_failed" || unfinished) && !sent && (
         <Alert variant="destructive"><CircleAlertIcon />
           <AlertTitle>{unfinished ? "This send is unfinished" : unknown ? "It is not clear whether the email went out" : p.status === "delivery_failed" ? (d?.outcome === "bounced" ? "The client did not get the email" : "The email was not sent") : "Not sent"}</AlertTitle>
           <AlertDescription>
-            <p>{error ?? (tooOld ? "Resend never confirmed the last attempt." : d?.error) ?? (unfinished ? "The app stopped before it could save the result." : "Open Activity for the reason.")}</p>
-            {unfinished && !tooOld && !error && <p>Finishing it is safe. If the email already went out, Resend will not send it twice.</p>}
+            <p>{error ?? (tooOld ? "We never heard whether the last attempt went out." : d?.error) ?? (unfinished ? "The app stopped before it could save the result." : "Open Activity for the reason.")}</p>
+            {unfinished && !tooOld && !error && <p>Finishing it is safe. If the email already went out, the client does not get it twice.</p>}
             {d?.outcome === "bounced" && <p>Check the address with the client. To change it, choose Edit proposal; the new version needs approval.</p>}
           </AlertDescription></Alert>
       )}
@@ -81,10 +82,10 @@ export function SendPanel(p: Props) {
             {p.saved ? `${p.to} belongs to a saved client` : !live ? `New client. The approver confirms ${p.to}`
               : <>{p.to} was removed from the clients, so nothing can be sent. {p.managesClients ? <Link href="/clients" className="underline underline-offset-4">Add them again</Link> : "Ask someone who manages clients to add them again."}</>}
           </Check>
-          <Check ok={live ? (d.pdf_path ? true : d.pdf_error ? false : null) : null}>
+          <Check ok={live ? (d.pdf === "ready" ? true : d.pdf === "failed" ? false : null) : null}>
             {!live ? "The PDF is made on approval" : <>
-              {d.pdf_path ? <>PDF ready. <a href={`/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open it</a></> : d.pdf_error ? "The PDF could not be created. " : "The PDF is not ready. "}
-              {(!d.pdf_path || d.outcome === "rejected") && <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy} onClick={() => run(() => retryPdf(p.id), { success: "PDF created" })}>{busy && <Spinner />}Create the PDF again</Button>}</>}
+              {d.pdf === "ready" ? <>PDF ready. <a href={`/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open it</a></> : d.pdf === "failed" ? "The PDF could not be created. " : "The PDF is not ready. "}
+              {(d.pdf !== "ready" || d.outcome === "rejected") && <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy} onClick={() => run(() => retryPdf(p.id), { success: "PDF created" })}>{busy && <Spinner />}Create the PDF again</Button>}</>}
           </Check>
           {p.holes.length > 0 && <Check ok={false}>The PDF cannot print {p.holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{p.holes.length > 5 && " and more"}, so the client would see gaps there. The web page shows them correctly. Write them in another way if the PDF matters.</Check>}
           <Check ok={p.missing.length === 0}>{p.missing.length ? `The email is missing: ${p.missing.join(", ")}` : "Every detail in the email is filled in"}</Check>
@@ -95,13 +96,13 @@ export function SendPanel(p: Props) {
         <div className="grid gap-2">
           {tooOld ? (
             <div className="grid gap-3">
-              <p className="text-sm">This attempt is more than 23 hours old, so the app cannot retry it safely. Look for the email to {p.to} in Resend, then choose what you found. If it did not go out, you can send it again or edit it.</p>
+              <p className="text-sm">This attempt is more than 23 hours old, so the app cannot retry it safely. Ask whoever runs the app whether the email to {p.to} went out, then choose. If it did not go out, you can send it again or edit it.</p>
               <div className="flex flex-wrap gap-2">
-                <Confirm busy={busy} title="Mark it as sent?" action="Mark as sent" description={`Use this if Resend shows that the email to ${p.to} went out. Nothing is sent again.`}
+                <Confirm busy={busy} title="Mark it as sent?" action="Mark as sent" description={`Use this if you know that the email to ${p.to} went out. Nothing is sent again.`}
                   trigger={<Button disabled={busy}><CircleCheckIcon />It went out</Button>}
                   onConfirm={(close) => run(() => settleSend(p.id, d!.id, true), { success: "Marked as sent", then: close, failed: close })} />
                 <Confirm busy={busy} title="Mark it as not sent?" action="It did not go out"
-                  description={`Use this only if Resend has no email to ${p.to}. If it did go out and you send it again, they get it twice. Nothing is sent now.`}
+                  description={`Use this only if you know that no email went to ${p.to}. If it did go out and you send it again, they get it twice. Nothing is sent now.`}
                   trigger={<Button variant="outline" disabled={busy}><CircleAlertIcon />It did not go out</Button>}
                   onConfirm={(close) => run(() => settleSend(p.id, d!.id, false), { success: "Marked as not sent", then: close, failed: close })} />
               </div>

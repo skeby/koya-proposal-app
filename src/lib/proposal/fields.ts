@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { refuse } from "./terms"
 
 /** The 11 intake fields from Koya's form, in order. `gap` names what is missing in the proposal. */
 export const FIELDS = [
@@ -61,8 +62,13 @@ const oneLine = (max: number, label: string) =>
     .pipe(z.string().max(max, `${label} can be up to ${max} characters.`))
 
 const byKey = Object.fromEntries(FIELDS.map((f) => [f.key, f])) as Record<FieldKey, (typeof FIELDS)[number]>
+/** What can never be right is refused with its reason, next to the field and again on the server. */
+const sound = (k: FieldKey) => (value: string, ctx: z.RefinementCtx) => {
+  const reason = refuse(k, value)
+  if (reason) ctx.addIssue({ code: "custom", message: reason })
+}
 const line = (k: FieldKey) => oneLine(byKey[k].max, byKey[k].label)
-const area = (k: FieldKey) => text(byKey[k].max, byKey[k].label)
+const area = (k: FieldKey) => text(byKey[k].max, byKey[k].label).superRefine(sound(k))
 
 /** One whole address and nothing around it: no comma from a list, no "<...>", no full stop at the end. */
 export const EMAIL = /^[^\s@<>()[\]\\,;:"\p{C}]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}\p{N}-]*[\p{L}]$/u
@@ -72,13 +78,13 @@ const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00
 
 /** Client name, email and company are required to save. Everything else can wait. */
 export const intakeSchema = z.object({
-  client_name: line("client_name").pipe(z.string().min(1, "Enter the client's name.")),
+  client_name: line("client_name").pipe(z.string().min(1, "Enter the client's name.").superRefine(sound("client_name"))),
   client_email: line("client_email").pipe(
-    z.string().min(1, "Enter the client's email.").regex(EMAIL, "Enter a full email address, such as ada@example.com.")
+    z.string().min(1, "Enter the client's email.").regex(EMAIL, "Enter a full email address, such as ada@example.com.").superRefine(sound("client_email"))
   ),
-  company_name: line("company_name").pipe(z.string().min(1, "Enter the company name.")),
-  date_of_call: line("date_of_call").pipe(z.string().refine((d) => d === "" || isDate(d), "Choose a date.")),
-  salesperson_name: line("salesperson_name"),
+  company_name: line("company_name").pipe(z.string().min(1, "Enter the company name.").superRefine(sound("company_name"))),
+  date_of_call: line("date_of_call").pipe(z.string().refine((d) => d === "" || isDate(d), "Choose a date.").superRefine(sound("date_of_call"))),
+  salesperson_name: line("salesperson_name").superRefine(sound("salesperson_name")),
   client_needs_summary: area("client_needs_summary"),
   project_scope: area("project_scope"),
   goals_and_objectives: area("goals_and_objectives"),

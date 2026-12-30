@@ -1,6 +1,7 @@
 -- The app says "AI" and never names the model, so another one can take over without changing what people read.
 -- Which model answered each call stays in ai_calls, which only whoever runs the app can read, in Supabase.
--- Run this after the code that expects it is live. In between, a failure drill for the AI cannot be switched on.
+-- Run 0013, 0014 and 0015 in that order, just before the code that expects them goes live. In between, the old pages show a person's name
+-- on text the AI wrote, and a failure drill for the AI cannot be switched on. Nothing is lost.
 
 -- ---------- what is stored ----------
 

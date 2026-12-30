@@ -2,6 +2,7 @@ import "server-only"
 import { Resend } from "resend"
 import { alertFailure } from "@/lib/delivery"
 import { env } from "@/lib/env"
+import { notifyLater } from "@/lib/notify"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { within } from "@/lib/within"
 
@@ -25,7 +26,8 @@ export async function recordReport({ emailId, type, reportId, key = null, reason
   if (result === "recorded" && BAD.has(type)) {
     const { data } = await adminClient().from("deliveries").select("proposal_id").eq("resend_id", emailId).maybeSingle()
     const found = data && (await adminClient().from("proposals").select("id,company_name").eq("id", data.proposal_id).maybeSingle()).data
-    if (found) alertFailure(found, null, "Email delivery", `The client did not get the email. ${reason ?? ""}`.trim())
+    if (found) notifyLater(found.id)
+    if (found) alertFailure(found, null, "Email delivery", "The client did not get the email. Check the address with them.", reason ?? "")
   }
   return result
 }

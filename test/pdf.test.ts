@@ -35,6 +35,39 @@ describe("the PDF", () => {
     expect(text).not.toContain("□")
     expect(pdf.length).toBeLessThan(100_000)
   })
+  it("draws a list of named items as cards, with a capital and without the colon", () => {
+    const cards = (deliverables: string) => buildDocument({ intake, sections: { ...sections, deliverables } }).sections[2].blocks[0]
+    expect(cards("- **Stock view:** you see it all.\n- **App** – iPhone and **web**")).toEqual({ type: "cards", items: [
+      { name: "Stock view", runs: [{ text: "You see it all." }] }, { name: "App", runs: [{ text: "iPhone and " }, { text: "web", bold: true }] },
+    ] })
+    expect(cards("- **Early payment:** -10% on the total\n- **Your page:** example.com, as now")).toMatchObject({ type: "cards", items: [{ runs: [{ text: "-10% on the total" }] }, { runs: [{ text: "example.com, as now" }] }] })
+    for (const plain of ["- **Acme** will test it\n- **Acme** will pay", "- **One:** only one item", "- **One:** has a text\n- Two does not", "- **One**\n- **Two**"]) expect(cards(plain).type).toBe("list")
+  })
+  it("keeps the names on the cover apart, and a very long word on the page", async () => {
+    const { getDocumentProxy } = await import("unpdf")
+    const names = { client_name: "Amara Nwosu and Dr. Chidi Okeke, Practice Managers", salesperson_name: "Oluwafunmilayo Adebayo-Williams" }
+    for (const company_name of ["Acme", "Internationalcommunicationsgroup1", "A".repeat(80)]) {
+      const page = await (await getDocumentProxy(new Uint8Array(await renderPdf(buildDocument({ intake: { ...intake, ...names, company_name }, sections }))))).getPage(1)
+      const items = (await page.getTextContent()).items.flatMap((x) => ("str" in x && x.str.trim() ? [{ text: x.str, x: x.transform[4], y: x.transform[5], end: x.transform[4] + x.width }] : []))
+      for (const i of items) {
+        expect(i.end, i.text).toBeLessThan(560)
+        for (const o of items) if (o !== i && Math.abs(o.y - i.y) < 3 && o.x > i.x) expect(o.x, `${i.text} | ${o.text}`).toBeGreaterThanOrEqual(i.end - 1)
+      }
+    }
+  })
+  it("never leaves a title or the signature alone on a page", async () => {
+    const { getDocumentProxy } = await import("unpdf")
+    // Forty lines are a whole page, so every title passes the end of one.
+    for (let lines = 0; lines < 40; lines++) {
+      const text = { ...sections, introduction: "This sentence is about as long as one line of the finished page. ".repeat(4 + lines), next_steps: `${"Reply when you are ready to begin. ".repeat(3)}\n\nWe look forward to it.` }
+      const pdf = await getDocumentProxy(new Uint8Array(await renderPdf(buildDocument({ intake, sections: text }))))
+      const pages = await Promise.all(Array.from({ length: pdf.numPages }, async (_, i) => (await (await pdf.getPage(i + 1)).getTextContent()).items.map((x) => ("str" in x ? x.str : "")).join(" ").replace(/\s+/g, " ")))
+      const at = (part: string) => pages.findIndex((p) => p.includes(part))
+      expect(at("Next steps"), `${lines} lines more`).toBe(at("Reply when you are"))
+      expect(at("Warm regards"), `${lines} lines more`).toBe(at("We look forward"))
+      for (const [title, start] of [["Timeline", "Estimated timeline"], ["Pricing", "Estimated price"]]) expect(at(`${title} `), title).toBe(at(start))
+    }
+  }, 30_000)
   it("breaks a long address without adding a hyphen to it", async () => {
     const address = `https://example.com/${"abcdefghij".repeat(12)}`
     const text = await readFileText("proposal.pdf", new Uint8Array(await renderPdf(buildDocument({ intake, sections: { ...sections, introduction: `Your page, as it is now: ${address}` } }))))

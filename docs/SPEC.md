@@ -19,8 +19,11 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Filling the form from notes | A button on New proposal opens a panel beside the form. The salesperson pastes anything or adds files, and Claude sorts it into the form. Nothing is saved until they save the form | Typing eleven fields after a call is slow. Keeping the notes beside the form makes checking quick |
 | Video and audio | Not accepted. People paste the transcript that Zoom, Meet, Teams or Granola already makes | Claude's API takes no audio, so this needs a second paid service, large uploads and background jobs. The brief does not ask for it |
 | Naming the model | The app says "AI" to everyone: on its pages, in the log, in messages and in the data it sends to the browser. Text the AI wrote is still marked, so people can tell it from a person's. The models are named in one file, `src/lib/ai/models.ts`, and which one answered is kept in `ai_calls`, for whoever runs the app | Another model can take over without changing what people read, and staff do not need to know which one it is |
+| Text that follows the form | When a name changes, code swaps it in the text in the same step. When anything else changes, each section says what changed since it was written, and only the sections that are about it. The person rewrites the section or confirms that it still fits | A name can be swapped safely. A changed scope cannot: the sentences around it were written for the old one. Tags in the text were tried and dropped: they hit other names such as "Kora Pay", and a private name would still be in the notes |
+| Keeping pages quick | A page someone just left is remembered for 30 seconds, tabs and filters answer at once with a skeleton, and every open page asks every 20 seconds whether anything changed | A second cache in the browser (TanStack Query) would need its own copy of every read and of who may see it. The one in Next.js already has the pages |
+| Notifications | Made by the database from the log, in the same step as the decision. Shown under the bell, by the browser while a tab is open, and by email to an address that is set for it | Nothing can be decided without its notification, and no page has to remember to send one. A sign-in address is not always a mailbox |
 | Templates | Koya's proposal and email templates stay in the code. Editable ones are later work | The brief offers them as references. Approval covers the form and sections, not the email wording, so editable wording would first need a change to approval |
-| Client page design | A plain version of the [Qwilr proposal page](https://templates.qwilr.com/qZZ9AHQRruOL): title, client, date, sections in one readable column, PDF download; no stock photos or decoration | The client only needs to read it |
+| Proposal design | A grey cover panel with the title and the names, each section title beside its text, deliverables as small cards, timeline and price in dark panels. No stock photos or decoration. The page and the PDF look the same | It has to feel like a proposal, not a web page, and the two things a client looks for, when and how much, stand out |
 
 ## How a proposal moves
 
@@ -53,7 +56,7 @@ Everyone can see the clients. Below, "writes", "approves" and so on mean anyone 
 Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashboard-01): sidebar on the left, navbar across the top.
 
 - **Sidebar:** Dashboard, Proposals, Clients and Activity for everyone, and Team for admins. It holds pages only; New proposal is a button in the navbar. Proposals shows a count of what is waiting for that person. Account menu at the bottom, with the theme (light, dark or the same as the device) and sign out.
-- **Navbar:** sidebar toggle, page title or client name, status and the page's main action.
+- **Navbar:** sidebar toggle, page title or client name, status, the page's main action and the bell with notifications.
 - **Editor:** the sidebar starts collapsed to icons so the section list and preview have room. Below desktop width, the preview becomes a tab.
 - **Phones:** the sidebar opens as a drawer.
 - **Without the layout:** sign-in, a card in the middle of the page as in the operations report, and the client page.
@@ -83,15 +86,16 @@ Claude writes the prose. Names, dates, timeline and price come from the form and
 
 | Table | Holds |
 | --- | --- |
-| profiles | User, name, role |
+| profiles | User, name, role, and where their notifications are emailed |
 | roles | Name and permissions of each role |
 | proposals | Intake fields, status, owner, current version |
 | materials | Pasted text or file, extracted text, extraction status |
-| section\_versions | One row per section per change: text, author (AI or person), instruction used |
+| section\_versions | One row per section per change: text, author (AI or person), instruction used, and the form it was written from |
 | approvals | Version approved or returned, by whom, when, comment |
 | clients | Name, company, email in lowercase, who saved them and when. One address can belong to several companies |
 | deliveries | Frozen version, PDF, private link, email ID, status, attempts |
 | events | Activity log, including every error |
+| notifications | Who should hear about what, made from the log. Each person reads only their own |
 | ai_calls | Each Claude call: model, tokens, cost, result. Signed-in people can read what it cost, not the model or the error |
 | failure_drills | Steps an admin has set to fail once |
 
@@ -123,8 +127,13 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | File too large, or very long material | Size limit before upload; long text is refused with its length, not cut without notice | Must |
 | Instructions hidden in an uploaded file | Material is passed as data, Claude has no tools, and code still controls price, recipient and approval | Must |
 | Price as a range, in naira or in several currencies | Kept exactly as typed; no conversion or arithmetic by Claude | Must |
-| Date of call in the future | Warning, not a block | Must |
-| Second proposal for the same client and company | Shows the existing one before creating another | Later |
+| Date of call in the future | Refused, and those days cannot be picked. A date more than a year ago is pointed out | Must |
+| A price or timeline that cannot be right, such as -500 or -3 weeks | Refused, with the reason under the field | Must |
+| A price or timeline that looks unusual: no currency, no unit, badly placed commas, zero, a phone number | Pointed out in the form, marked on its section instead of "Ready", and listed for the salesperson and the approver | Must |
+| Second proposal for the same client | The form links to the one that exists, and does not block a new project. If it belongs to a colleague, the page says only that there is one | Must |
+| Discard | Asks first, and clears the notes and files too, so they cannot end up with the next client | Must |
+| A name changes after the text was written | Swapped everywhere in the text, "Ltd" and "'s" included, and the old text stays in the history. A different company such as "Kora Pay", or a word such as "Sunday" that may only look like the name, is left alone and flagged | Must |
+| Scope, needs, services, timeline, price or files change after the text was written | The sections about it say so, for example "Scope changed". Rewrite, edit, or It still fits | Must |
 
 ### Filling from notes
 
@@ -165,6 +174,10 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | One section is regenerated | Only that section gets a new version; the rest are untouched and the old text can be restored | Must |
 | Regenerating over a manual edit | Warns first and keeps the edit as a version | Must |
 | Double click on Generate | One run at a time per proposal | Must |
+| A price or promise typed into "Ask the AI to rewrite" | Flagged as coming from the request and not from the form | Must |
+| The key is wrong or out of credit, or the model is gone | Said once, before a draft is started: trying again will not help yet, and who to ask. The team is alerted with the technical reason | Must |
+| The text is written, but the connection drops while saving it | Saved again up to three times. The database stores the same answer once | Must |
+| Email addresses and phone numbers in the notes | Those in a usual form are replaced by labels before anything is sent to the AI, and put back in its answer. Code finds the client's address by itself | Must |
 | A private price in the notes, such as how low we would go | An amount that is in the notes but not in the form is flagged and must be ticked | Must |
 | Someone saves a newer version while text is being typed | Both texts are kept and the person chooses | Must |
 | Someone runs up the API bill | Sign-in required, a daily limit per user and for the app, and cost logged on each call | Must |
@@ -182,7 +195,9 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | The decision cannot be saved, for example because the database is down | The dialog says so and stays open with the comment and tick. The proposal stays in review, the reason is in Activity, an alert goes out, and the same button tries again | Must |
 | Approver never responds | The list shows how long it has waited, and the proposal names who can approve it | Must |
 | Nobody else can approve | The app says so, before and after sending for approval, instead of naming nobody | Must |
-| Reminder email to the approver | Sent after a set number of hours | Later |
+| Reminder to the approver | A check runs every working morning. What has waited for more than a day is under the bell of everyone who can approve, and in one email if they have an address set | Must |
+| The daily check does not run | The dashboard tells whoever runs the app | Must |
+| Someone approves or asks for changes while the salesperson has the page open | The page says so, with the reason, and unlocks by itself | Must |
 
 ### Delivery and logging
 
@@ -198,8 +213,9 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | A newer version is sent, but the client opens the old link | The old page says that a newer version was sent, so an old price is not taken for the current one | Must |
 | Someone presses Retry again and again while a service is down | Every failure is logged, but only one alert goes out in ten minutes, so alerts cannot use up the emails clients need | Must |
 | Client link is guessed or shared | Long random link, hidden from search engines, and can be switched off | Must |
-| Nobody notices a failure | Alert email to the person who runs the app (`ALERT_EMAIL`), and the failure is on the dashboard and in the list of the salesperson and of everyone who oversees proposals | Must |
-| The alert email fails too | The failure still shows in the app, which does not depend on email | Must |
+| Nobody notices a failure | Alert email to the person who runs the app (`ALERT_EMAIL`), a message in the team's Slack or Discord channel (`ALERT_WEBHOOK_URL`), and the failure is on the dashboard and in the list of the salesperson and of everyone who oversees proposals | Must |
+| The alert email fails too | The channel does not go through the email service, so it still gets the message. If that fails as well, the failure still shows in the app | Must |
+| Someone who is not technical reads an error | It says what happened, whether their work is safe and what to do, without codes or names of services. Activity gives everyone the step and a reference, and only admins the technical reason | Must |
 
 ### Clients
 
@@ -207,7 +223,7 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | --- | --- | --- |
 | The address in the notes is not the one in the form | Both are shown to the salesperson before approval and to the approver, and have to be ticked | Must |
 | First proposal for a client | Approve stays off until the approver ticks that this address may be emailed. That saves the client | Must |
-| A new address for a company that is already saved | The approver is told which address is saved, in case this one is a typing mistake | Must |
+| A new address for a company that is already saved | The saved address is shown beside it in the form, before approval and to the approver, in case this one is a typing mistake | Must |
 | The same address for two companies | Two clients. Removing one leaves the other | Must |
 | Capital letters or spaces in an address or company | Ignored when comparing | Must |
 | Client removed after approval | Send is refused, because the clients are read at the moment of sending | Must |
@@ -245,7 +261,7 @@ The form closes on Friday at 23:59, but the pod presentation is at 18:00, so the
 
 1. **Monday 28 December:** spec and design confirmed; app built, reviewed twice by a second agent and deployed; Week 2 retro at 18:00; first live run with Claude and Resend passed; review fixes, filling from notes and the dashboard built.
 2. **Tuesday 29 December:** those deployed; sample notes run live; Sonnet and Haiku compared on three sample proposals; all seven tests, four failure drills and sign-out passed live.
-3. **Wednesday 30 December:** seven tests again only if the app changes; evidence and one-pager started; office hours at 18:30.
+3. **Wednesday 30 December:** changes from the retro and from using the app as three people: text that follows the form, form rules, plain errors, notifications, the daily check, quicker pages and the proposal design; office hours at 18:30.
 4. **Thursday 31 December:** evidence table and draft one-pager; office hours at 18:00. No more changes to the app after the evening.
 5. **Friday 1 January:** one-pager (one page), video with one failure shown live and future improvements, reflection sheet, link check in a private window, then present at 18:00 and submit.
 

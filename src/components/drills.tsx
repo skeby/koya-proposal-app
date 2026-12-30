@@ -12,7 +12,7 @@ const DRILLS = [
   { step: "ai", title: "The AI cannot be reached", note: "The next draft or rewrite fails." },
   { step: "approval", title: "The decision cannot be saved", note: "The next approval or request for changes fails." },
   { step: "pdf", title: "The PDF cannot be created", note: "The next approval or PDF retry fails." },
-  { step: "email", title: "Resend refuses the email", note: "The next send fails before anything goes out." },
+  { step: "email", title: "The email is refused", note: "The next send fails before anything goes out." },
   { step: "logging", title: "Saving the record fails", note: "The next email goes out, but the app cannot log it." },
 ]
 

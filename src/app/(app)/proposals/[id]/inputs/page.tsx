@@ -1,12 +1,14 @@
 import type { Metadata } from "next"
+import { CircleAlertIcon } from "lucide-react"
 import { SavedInputs } from "@/components/proposal/intake-form"
 import { Materials } from "@/components/proposal/materials"
 import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { pageUser } from "@/lib/auth"
-import { getClients, getMaterials, getProposal, getSections } from "@/lib/data"
+import { colleagueHasOne, getClients, getMaterials, getProposal, getSections, knownProposals } from "@/lib/data"
 import { onProposal } from "@/lib/permissions"
-import { runIsLive } from "@/lib/proposal/status"
+import { runIsLive, runProblem } from "@/lib/proposal/status"
 import { today } from "@/lib/today"
 
 export const metadata: Metadata = { title: "Inputs" }
@@ -14,8 +16,9 @@ export const metadata: Metadata = { title: "Inputs" }
 export default async function InputsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [materials, clients, sections] = await Promise.all([getMaterials(id), getClients(), getSections(id)])
+  const [materials, clients, sections, known, shared] = await Promise.all([getMaterials(id), getClients(), getSections(id), knownProposals(id), colleagueHasOne(proposal)])
   const { mine, decides } = onProposal(me, proposal)
+  const problem = runProblem(proposal)
   const readOnly = !mine || proposal.status !== "draft" || runIsLive(proposal)
   return (
     <ProposalShell proposal={proposal} tab="inputs"
@@ -25,9 +28,16 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
           {proposal.status === "in_review" ? "These inputs are locked while the approver reads the proposal. Withdraw it to make changes." : "These inputs belong to the approved version. Choose Edit proposal to change them; it will need approval again."}
         </p>
       )}
+      {mine && problem && (
+        <Alert variant="destructive" className="mb-6"><CircleAlertIcon /><AlertTitle>The last run failed</AlertTitle><AlertDescription>{problem}</AlertDescription></Alert>
+      )}
+      {mine && shared && proposal.status !== "sent" && (
+        <Alert className="border-warning mb-6"><CircleAlertIcon className="text-warning" /><AlertTitle>A colleague also has a proposal for this client</AlertTitle>
+          <AlertDescription>It has the same company and email address. Speak to your approver before you send a second one.</AlertDescription></Alert>
+      )}
       <div className="grid gap-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <SavedInputs key={JSON.stringify(proposal.intake)} proposal={{ id, revision: proposal.revision, intake: proposal.intake }}
-          today={today()} clients={clients} readOnly={readOnly} />
+          today={today()} clients={clients} readOnly={readOnly} known={known} />
         <Materials id={id} items={materials} readOnly={readOnly} />
       </div>
     </ProposalShell>
