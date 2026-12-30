@@ -57,8 +57,13 @@ where p.status = 'in_review' and a.id <> p.owner_id and private.has(a.id, 'appro
 -- Null for another currency or a line that is not in that form. src/lib/proposal/price.ts writes it.
 create function private.naira(p_line text) returns numeric
 language sql immutable set search_path = '' as $$
-  select greatest(replace(m[1], ',', '')::numeric, replace(m[2], ',', '')::numeric)
-  from regexp_match(btrim(p_line), '^(?:₦|NGN |N)(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)(?: to ₦(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?))?(?=$|:|,(?!\d)| (?!to |and |-|k |m |thousand|million|billion))') m
+  select amount from (
+    select greatest(replace(m[1], ',', '')::numeric, replace(m[2], ',', '')::numeric) as amount
+    from regexp_match(btrim(p_line), '^(?:₦|NGN |N)(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)(?: to ₦(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?))?(?=$|:|,(?!\d)| (?!to |and |-|k |m |thousand|million|billion))') m
+  ) price
+  -- "₦1,000,000, plus ₦9,000,000 at the end": a higher amount in the terms means that the price cannot be trusted to be the total.
+  where not exists (select from regexp_matches(p_line, '(\d[\d,]*(?:\.\d+)?)(\s?(?:m|mn|million|b|bn|billion)\M)?', 'gi') n
+    where n[2] is not null or replace(n[1], ',', '')::numeric > amount)
 $$;
 
 -- The stages of the flow that this price goes through. A price that is not in naira goes through all of them, because nothing is converted.

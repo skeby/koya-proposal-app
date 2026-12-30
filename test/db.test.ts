@@ -1154,6 +1154,9 @@ describe("the approval flow", () => {
       ["₦0", all.slice(0, 1)], ["NGN 6,000,000, half upfront", all.slice(0, 2)], ["N6,000,000: half to start", all.slice(0, 2)],
       // Nothing is converted, and what cannot be read is not waved through.
       ["$500", all], ["GHS 5,000 to GHS 6,000", all], ["₦1.6m", all], ["To be agreed", all],
+      // A higher amount in the terms is no way past a stage. A lower one, a percentage and a number of months are fine.
+      ["₦1,000,000, plus ₦9,000,000 at the end", all], ["₦1,000,000, plus 9m at the end", all], ["₦1,000,000, and 9000000 later", all],
+      ["₦1,000,000, ₦400,000 to start and 60% after 6 months", all.slice(0, 1)],
     ] as const) {
       const id = await priced(price), plan = await call("approval_plan", id)
       expect([price, plan.stages.map((s: Stage) => s.name), plan.enough]).toEqual([price, names, true])

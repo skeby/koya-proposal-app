@@ -207,7 +207,7 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Someone approves their own proposal | Refused by the server for every role, admins too, not only hidden in the page | Must |
 | Someone's role changes or is taken away | Every read and every change asks the database what the role allows now | Must |
 | The proposal is large and one approval is not enough | An admin adds a stage from a set price. For a range, the higher amount counts. Exactly the amount counts too | Must |
-| The price is in another currency, or cannot be read | It goes through every stage, because nothing is converted | Must |
+| The price is in another currency, cannot be read, or has a higher amount in its payment terms | It goes through every stage. Nothing is converted, and the terms are no way past a stage | Must |
 | The price is for a month or a year | The stages go by that one amount. The salesperson and the approver are told | Must |
 | A flow that no proposal could finish, because a stage has nobody or two stages have only one person between them | Refused when it is saved, and again when a proposal is sent | Must |
 | No stage for a price | Cannot happen: the first stage always covers every proposal | Must |
