@@ -16,9 +16,10 @@ import { notifyLater } from "@/lib/notify"
 import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
 import { checkedText, readFileText } from "@/lib/materials"
 import { buildFill, type Fill, type Source } from "@/lib/notes/fill"
-import { cleanText, intakeSchema, SECTION_KEYS, SECTION_TITLE, type SectionKey } from "@/lib/proposal/fields"
+import { cleanText, FIELDS, intakeSchema, SECTION_KEYS, SECTION_TITLE, type SectionKey } from "@/lib/proposal/fields"
 import { renameIn } from "@/lib/proposal/names"
 import { checkSections, pointsToCheck, sectionText } from "@/lib/proposal/review"
+import { refuse } from "@/lib/proposal/terms"
 import { safePath } from "@/lib/safe-path"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
@@ -333,6 +334,11 @@ export async function submitForApproval(id: string, revision: number, checked: n
   return attempt(async () => {
     const me = await actionUser("write_proposals")
     const [proposal, materials, sections] = await Promise.all([getProposal(id), getMaterials(id), getSections(id)])
+    // A value saved before a rule existed is caught here.
+    for (const f of FIELDS) {
+      const wrong = refuse(f.key, proposal.intake[f.key] ?? "")
+      if (wrong) throw new AppError(`${f.label}: ${wrong} Correct it in Inputs first.`)
+    }
     const toCheck = pointsToCheck(proposal, sections, checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names), await addressesInNotes(proposal, materials)).length
     if (toCheck !== checked) throw new AppError("The list of things to check has changed. Reload the page and look at it again.")
     await guarded(proposal, me.id, "Approval", "The proposal could not be sent for approval. Nothing was changed. Try again.", () =>

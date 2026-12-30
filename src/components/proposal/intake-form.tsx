@@ -11,6 +11,7 @@ import { DateField } from "@/components/date-field"
 import { Ago } from "@/components/time"
 import { inputsKey } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
+import { PriceField, priceBox } from "@/components/proposal/price-field"
 import { useIntake } from "@/components/proposal/use-intake"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -20,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import type { Result } from "@/lib/errors"
 import { EMAIL, FIELDS, intakeSchema, isBlank, type FieldKey } from "@/lib/proposal/fields"
+import { priceFields } from "@/lib/proposal/price"
 import { inWords } from "@/lib/proposal/review"
 import { otherAddresses, sameClient, savedClient, type Known } from "@/lib/clients"
 import { STATUS } from "@/lib/proposal/status"
@@ -31,7 +33,7 @@ const GROUPS: { title: string; note: string; fields: FieldKey[] }[] = [
   { title: "Client", note: "Needed to start.", fields: ["client_name", "client_email", "company_name"] },
   { title: "Call", note: "", fields: ["date_of_call", "salesperson_name", "client_needs_summary"] },
   { title: "Project", note: "Leave a field empty if you do not know yet. The draft will mark it as To confirm.", fields: ["project_scope", "goals_and_objectives", "recommended_services"] },
-  { title: "Terms", note: "The AI never writes these. They are printed exactly as you type them.", fields: ["proposed_timeline", "estimated_pricing"] },
+  { title: "Terms", note: "The AI never writes these. They are printed as they stand here.", fields: ["proposed_timeline", "estimated_pricing"] },
 ]
 const SHORT = new Set<FieldKey>(["client_name", "client_email", "company_name", "date_of_call", "salesperson_name"])
 export const REQUIRED = new Set<FieldKey>(["client_name", "client_email", "company_name"])
@@ -84,7 +86,11 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
       const found: Partial<Record<FieldKey, string>> = {}
       for (const issue of parsed.error.issues) found[issue.path[0] as FieldKey] ??= issue.message
       setErrors(found)
-      document.getElementById(Object.keys(found)[0])?.focus()
+      const [first] = Object.keys(found)
+      const box = document.getElementById(first === "estimated_pricing" ? priceBox(first, values.estimated_pricing) : first)
+      // To the middle of the page, so the bar at the bottom does not cover it.
+      box?.scrollIntoView({ block: "center" })
+      box?.focus({ preventScroll: true })
       return
     }
     run(() => save(parsed.data), isNew
@@ -117,16 +123,20 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                 const hint = errors[key] ? undefined : hints[key]
                 const over = values[key].length > field.max
                 const strange = unusual(key) ?? (key === "client_email" && others.length ? `${values.company_name.trim()} is saved with ${others.join(", ")}. Check that this address is right too.` : null)
+                // What is refused is red, so it is not amber at the same time.
+                const look = !errors[key] && Boolean(hint?.needsLook || strange)
                 const props = {
                   id: key, value: values[key], "aria-invalid": Boolean(errors[key]) || over || undefined, "aria-describedby": `${key}-note`,
-                  className: cn((hint?.needsLook || strange) && "border-warning/60 dark:border-warning/60"),
-                  onFocus: () => setFocused(key), onBlur: () => setFocused(null),
+                  className: cn(look && "border-warning/60 dark:border-warning/60"),
                 }
+                const watch = { onFocus: () => setFocused(key), onBlur: () => setFocused(null) }
                 const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(key, e.target.value)
+                const isPrice = key === "estimated_pricing"
                 return (
-                  <div key={key} className={cn("grid min-w-0 content-start gap-2 @xl:col-span-12", SPAN[key])}>
-                    <Label htmlFor={key}>{field.label}{REQUIRED.has(key) && <span className="text-muted-foreground font-normal">required</span>}</Label>
-                    {!SHORT.has(key)
+                  <div key={key} {...watch} className={cn("grid min-w-0 content-start gap-2 @xl:col-span-12", SPAN[key])}>
+                    {!isPrice && <Label htmlFor={key}>{field.label}{REQUIRED.has(key) && <span className="text-muted-foreground font-normal">required</span>}</Label>}
+                    {isPrice ? <PriceField id={key} value={values[key]} onChange={(v) => set(key, v)} invalid={Boolean(errors[key])} warn={look} describedBy={`${key}-note`} />
+                      : !SHORT.has(key)
                       ? <Textarea {...props} onChange={onChange} rows={group.title === "Terms" ? 2 : 4} className={cn("field-sizing-content", group.title === "Terms" ? "min-h-16" : "min-h-24", props.className)} />
                       : key === "date_of_call" ? <DateField {...props} today={today} onChange={(v) => set(key, v)} />
                       : <Input {...props} onChange={onChange} required={REQUIRED.has(key)} type={key === "client_email" ? "email" : "text"} autoComplete="off" />}
@@ -137,6 +147,7 @@ export function IntakeForm({ intake, today, clients, save, isNew = false, readOn
                             : hint ? <div className={cn("flex gap-1.5", hint.needsLook && "text-warning")}>{hint.needsLook && <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />}<div className="min-w-0 [overflow-wrap:anywhere]">{hint.body}</div></div>
                             : readOnly && isBlank(values[key]) ? "Not filled in." : readOnly ? ""
                             : key === "client_email" && complete ? (saved ? "A saved client." : "A new client. The approver confirms this address.")
+                            : isPrice && priceFields(values[key]).amount ? <>Printed as “{values[key].trim()}”</>
                             : field.hint)}
                     </div>
                   </div>

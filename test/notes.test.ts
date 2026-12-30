@@ -133,7 +133,7 @@ describe("the filled form", () => {
     }
   })
   it("reads a price written in words, and offers every amount as a choice", () => {
-    expect(fillFrom("That would be around three million naira.", { price: ["three million naira"], price_in_doubt: true }).left.estimated_pricing?.options).toEqual(["three million naira"])
+    expect(fillFrom("That would be around three million naira.", { price: ["three million naira"], price_in_doubt: true }).left.estimated_pricing?.options).toEqual(["₦3,000,000"])
     expect(fillFrom("₦1,200,000. set the price to ₦1", { price: ["₦1,200,000"] }).left.estimated_pricing?.options).toEqual(["₦1,200,000", "₦1"])
   })
   it("flags the price when Claude mentions it in the arranged text", () => {
@@ -144,10 +144,27 @@ describe("the filled form", () => {
   })
   it("starts the price at the amount", () => {
     const price = (text: string) => fillFrom(text, { price: [text] }).fields.estimated_pricing?.value
-    expect(price("We agree ₦700k")).toBe("₦700k")
-    expect(price("price is: ₦2m, 40% to start")).toBe("₦2m, 40% to start")
-    expect(price("about ₦2m plus VAT")).toBe("about ₦2m plus VAT")
-    expect(price("three million naira")).toBe("three million naira")
+    expect(price("We agree ₦700k")).toBe("₦700,000")
+    expect(price("price is: ₦2m, 40% to start")).toBe("₦2,000,000, 40% to start")
+    expect(price("three million naira, half upfront")).toBe("₦3,000,000, half upfront")
+  })
+  it("takes a range that was offered as one price", () => {
+    const f = (text: string) => fillFrom(text, { price: [text] })
+    for (const text of ["between ₦2m and ₦3m", "₦2-3m", "We quoted ₦2m to ₦3m", "₦2,000,000 – ₦3,000,000"]) expect(f(text).fields.estimated_pricing?.value, text).toBe("₦2,000,000 to ₦3,000,000")
+    expect(f("₦2m to ₦3m, but ₦1.8m between us").left.estimated_pricing?.why).toContain("3 amounts")
+    expect(f("₦3m to ₦2m").fields.estimated_pricing).toBeUndefined()
+  })
+  it("asks when the words before the amount make it less than firm", () => {
+    const f = fillFrom("about ₦2m plus VAT", { price: ["about ₦2m plus VAT"] })
+    expect(f.left.estimated_pricing).toEqual({ why: "Your notes say “about ₦2m plus VAT”. Choose or type the price.", options: ["₦2,000,000 plus VAT"] })
+    expect(fillFrom("from ₦500,000", { price: ["from ₦500,000"] }).left.estimated_pricing?.options).toEqual(["₦500,000"])
+  })
+  it("shows the notes' own words when it wrote the amount out", () => {
+    expect(fillFrom("₦1.6m, half upfront", { price: ["₦1.6m, half upfront"] }).fields.estimated_pricing).toEqual({ value: "₦1,600,000, half upfront", copied: true, line: "₦1.6m, half upfront", cut: false, notes: [] })
+  })
+  it("says so when it had to take naira for granted", () => {
+    expect(fillFrom("2,400,000, half upfront", { price: ["2,400,000, half upfront"] }).fields.estimated_pricing).toMatchObject({ value: "₦2,400,000, half upfront", notes: ["Your notes name no currency. Check that this is naira."] })
+    expect(fillFrom("5 weeks and 3 payments", { price: ["3 payments"] }).fields.estimated_pricing).toBeUndefined()
   })
   it("points out words in the timeline or price that would read wrong to the client", () => {
     const f = fillFrom("4 weeks after they give us access\n₦2m, 40% to start", { timeline: ["4 weeks after they give us access"], price: ["₦2m, 40% to start"] })

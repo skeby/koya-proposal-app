@@ -99,15 +99,17 @@ export function almostEmail(notes: string): string | null {
     ?? /(?:^|\s)([\w.+-]+@[\w-]*)(?![\w.-]*\.\w)/.exec(notes)?.[1] ?? null
 }
 
+export type Amount = { text: string; value: number; currency: string | null }
+
 /** The different amounts of money in the notes. Large bare numbers count too, but not phone numbers. */
-export function amountsIn(notes: string): { text: string; value: number }[] {
-  const seen = new Map<number, string>()
+export function amountsIn(notes: string): Amount[] {
+  const seen = new Map<number, Amount>()
   for (const f of figuresIn(notes)) {
     const bare = /^\d+$/.test(f.text)
     if (!f.money && (f.kind !== null || f.value < 10_000 || (bare && (f.text.startsWith("0") || f.text.length >= 9)))) continue
-    if (!seen.has(f.value)) seen.set(f.value, f.text)
+    if (!seen.has(f.value)) seen.set(f.value, { text: f.text, value: f.value, currency: f.money ? f.kind : null })
   }
-  return [...seen].map(([value, text]) => ({ text, value }))
+  return [...seen.values()]
 }
 
 /** "ifeoma okafor" becomes "Ifeoma Okafor". Anything typed with a capital is left alone. */

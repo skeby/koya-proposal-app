@@ -32,7 +32,7 @@ with sync_playwright() as pw:
 
     def new(**over):
         s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click()
-        for k, v in over.items(): s.fill("#" + k, v)
+        for k, v in over.items(): s.fill("#" + k, v); k == "estimated_pricing" and s.fill("#estimated_pricing-terms", "")
         btn(s, "Save and continue").click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); return s.url.split("/")[-2]
     def generate(p=s):
         btn(p, "Generate proposal").first.click(); p.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"), timeout=30000)
@@ -44,9 +44,9 @@ with sync_playwright() as pw:
     # typing is not lost
     k = new(company_name="Typing Ltd"); s.fill("#estimated_pricing", "₦9,900,000")
     btn(s, "Paste text").click(); s.fill("#paste-text", "Notes from the call: the Lekki clinic goes first, and Dr Bello runs the pilot."); btn(s, "Add notes").click(); toast(s, "Notes added"); s.wait_for_timeout(400)
-    ok("adding material keeps a price that was typed but not saved", s.input_value("#estimated_pricing") == "₦9,900,000")
+    ok("adding material keeps a price that was typed but not saved", s.input_value("#estimated_pricing") == "9,900,000")
     btn(s, "Generate proposal").first.click(); toast(s, "not saved"); ok("Claude does not start from unsaved inputs", "/inputs" in s.url)
-    s.get_by_role("link", name="Activity").last.click(); s.wait_for_url("**/activity"); s.get_by_role("link", name="Inputs").click(); s.wait_for_url("**/inputs"); ok("unsaved inputs survive a visit to another page", s.input_value("#estimated_pricing") == "₦9,900,000")
+    s.get_by_role("link", name="Activity").last.click(); s.wait_for_url("**/activity"); s.get_by_role("link", name="Inputs").click(); s.wait_for_url("**/inputs"); ok("unsaved inputs survive a visit to another page", s.input_value("#estimated_pricing") == "9,900,000")
     btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.wait_for_timeout(400); generate(); ok("the saved price is the one printed", "₦9,900,000" in s.locator("article.paper").inner_text())
     s.locator("#section-timeline > button").click(); s.fill("#text-timeline", "We begin in the clinic you choose."); s.get_by_role("link", name="Inputs").click(); s.wait_for_url("**/inputs"); s.get_by_role("link", name="Proposal", exact=True).click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"))
     ok("unsaved section text survives a visit to Inputs", "We begin in the clinic you choose." in s.locator("article.paper").inner_text() and s.get_by_text("(unsaved changes)").count() == 1)

@@ -33,12 +33,12 @@ with sync_playwright() as pw:
     val = lambda k: s.input_value("#" + k)
     def new(**over):
         s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click()
-        for k, v in over.items(): s.fill("#" + k, v)
+        for k, v in over.items(): s.fill("#" + k, v); k == "estimated_pricing" and s.fill("#estimated_pricing-terms", "")
         btn(s, "Save and continue").click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); return s.url.split("/")[-2]
     def generate(): btn(s, "Generate proposal").first.click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"), timeout=30000); expect(btn(s, "Send for approval")).to_be_visible(timeout=30000)
     def inputs(i, **over):
         s.goto(f"{B}/proposals/{i}/inputs")
-        for k, v in over.items(): s.fill("#" + k, v)
+        for k, v in over.items(): s.fill("#" + k, v); k == "estimated_pricing" and s.fill("#estimated_pricing-terms", "")
         btn(s, "Save changes").click(); toast(s, "Inputs saved")
     def submit():
         btn(s, "Send for approval").click()
@@ -95,10 +95,14 @@ with sync_playwright() as pw:
     ok("a price typed into a rewrite request is flagged, for the approver too", s.get_by_text("came from a rewrite request").count() >= 1); s.screenshot(path=S + "f03-price-from-request.png")
 
     # ---------- what the form accepts ----------
-    s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click(); s.fill("#proposed_timeline", "-3 weeks"); s.fill("#estimated_pricing", "-500"); btn(s, "Save and continue").click(); s.wait_for_timeout(400)
-    ok("a negative timeline and price are refused, each with its reason", "/new" in s.url and s.locator("[aria-invalid=true]").count() == 2, str([s.inner_text("#proposed_timeline-note"), s.inner_text("#estimated_pricing-note")])); s.locator("#estimated_pricing").scroll_into_view_if_needed(); s.screenshot(path=S + "f04-negative.png")
-    s.fill("#estimated_pricing", "3,200,000"); s.fill("#proposed_timeline", "6"); s.locator("#project_scope").focus(); s.wait_for_timeout(200)
-    ok("a price without a currency and a timeline without a unit are pointed out before saving", s.locator("#estimated_pricing-note .text-warning").count() == 1 and s.locator("#proposed_timeline-note .text-warning").count() == 1)
+    s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click(); s.fill("#proposed_timeline", "-3 weeks"); price = s.locator("#estimated_pricing"); up = s.locator("#estimated_pricing-upTo"); terms = s.locator("#estimated_pricing-terms")
+    for wrong in ("-500", "abc", "1.2.3"): price.fill(wrong); ok(f"the price box does not take {wrong}, and says why", val("estimated_pricing") == "3,200,000" and s.get_by_text("Only numbers here").count() == 1)
+    price.fill(""); price.press_sequentially("1600000"); typed = val("estimated_pricing"); price.press("Home"); price.press("ArrowRight"); price.press("2"); ok("commas are added while typing, also in the middle of the amount", typed == "1,600,000" and val("estimated_pricing") == "12,600,000" and price.evaluate("e => e.selectionStart") == 2, val("estimated_pricing"))
+    price.fill("$5,000, half now"); terms.fill(""); price.fill("$5,000, half now"); ok("a whole price pasted into the box is sorted into the others", [val("estimated_pricing"), val("estimated_pricing-terms"), s.inner_text("#estimated_pricing-currency").strip()] == ["5,000", "half now", "$ USD"])
+    s.locator("#estimated_pricing-currency").click(); s.get_by_role("option", name="Naira").click(); price.fill("2m"); up.fill("1,000,000"); btn(s, "Save and continue").click(); s.wait_for_timeout(400)
+    ok("a negative timeline and a range that runs backwards are refused, each with its reason", "/new" in s.url and s.locator("[aria-invalid=true]").count() == 2, str([s.inner_text("#proposed_timeline-note"), s.inner_text("#estimated_pricing-note")])); up.scroll_into_view_if_needed(); s.screenshot(path=S + "f04-negative.png")
+    s.fill("#estimated_pricing-upTo", ""); terms.fill("two payments of ₦8,000,000"); s.fill("#proposed_timeline", "6"); s.locator("#project_scope").focus(); s.wait_for_timeout(200)
+    ok("payment terms that do not fit the price and a timeline without a unit are pointed out before saving", s.locator("#estimated_pricing-note .text-warning").count() == 1 and s.locator("#proposed_timeline-note .text-warning").count() == 1)
     s.locator("#date_of_call").click(); s.wait_for_timeout(300); tomorrow = sql("select to_char((now() at time zone 'Africa/Lagos')::date + 1, 'FMMM/FMDD/YYYY')")
     ahead = s.locator(f"[data-day='{tomorrow}']"); ok("a day that has not come yet cannot be picked", ahead.count() == 0 or ahead.first.is_disabled(), f"{tomorrow}: {ahead.count()}"); s.screenshot(path=S + "f05-dates.png"); s.keyboard.press("Escape")
     btn(s, "Discard").click(); s.wait_for_timeout(200); s.screenshot(path=S + "f06-discard.png"); btn(s, "Cancel").click(); expect(dialog(s)).to_have_count(0); kept = val("client_name") != ""; btn(s, "Discard").click(); dialog(s).get_by_role("button", name="Discard").click(); s.wait_for_timeout(300)
@@ -108,6 +112,16 @@ with sync_playwright() as pw:
     s.goto(f"{B}/proposals/{i}"); submit(); a.goto(f"{B}/proposals/{i}"); approve(); inputs_email = sql(f"select client_email from proposals where id='{i}'")
     j = new(company_name="Kora Clinics", client_name="Amara Nwosu"); s.fill("#client_email", "someone.else@kora.example"); s.locator("#project_scope").focus(); s.wait_for_timeout(300)
     ok("a changed address shows the saved one next to it", inputs_email in s.inner_text("#client_email-note"), s.inner_text("#client_email-note")); s.screenshot(path=S + "f08-address.png")
+
+    # ---------- the price in its boxes ----------
+    i = new(company_name="Range Ltd"); s.fill("#estimated_pricing", "2000000"); s.fill("#estimated_pricing-upTo", "3000000"); s.fill("#estimated_pricing-terms", "half upfront"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); generate()
+    ok("a range is printed with both amounts and the terms", "₦2,000,000 to ₦3,000,000, half upfront" in s.locator("article.paper").inner_text())
+    sql(f"update proposals set intake = intake || '{{\"estimated_pricing\": \"N2.4m, half upfront\"}}' where id = '{i}'"); sql(f"update section_versions set inputs = inputs || '{{\"estimated_pricing\": \"N2.4m, half upfront\"}}' where proposal_id = '{i}'")
+    s.goto(f"{B}/proposals/{i}/inputs"); ok("a price from before the boxes is read into them", [val("estimated_pricing"), val("estimated_pricing-terms")] == ["2,400,000", "half upfront"])
+    s.fill("#goals_and_objectives", "Fewer missed visits in every clinic."); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{i}")
+    ok("saving it again writes the amount out, and does not call the price changed", "₦2,400,000, half upfront" in s.locator("article.paper").inner_text() and s.get_by_text(re.compile("Goals changed")).count() >= 1 and s.get_by_text(re.compile("[Pp]rice changed|and price")).count() == 0)
+    sql(f"update proposals set intake = intake || '{{\"estimated_pricing\": \"To be agreed\"}}' where id = '{i}'"); s.reload(); btn(s, "Send for approval").click(); d = dialog(s); [b.check() for b in d.get_by_role("checkbox").all()]; d.get_by_role("button", name="Send for approval").click(); s.wait_for_timeout(1500)
+    ok("a price without an amount cannot go for approval", s.get_by_text("Correct it in Inputs first").count() >= 1 and sql(f"select status from proposals where id = '{i}'") == "draft"); s.screenshot(path=S + "f07-no-amount.png")
 
     # ---------- errors in plain words ----------
     k = new(company_name="Broken Key Ltd"); state(claude="badkey"); btn(s, "Generate proposal").first.click(); expect(s.get_by_text("The AI is not available").first).to_be_visible(timeout=30000); s.wait_for_timeout(600); s.screenshot(path=S + "f09-bad-key.png")

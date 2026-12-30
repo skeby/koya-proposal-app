@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 261 database, text, notes, alert, dashboard, PDF and file tests, 303 browser checks and 8 webhook checks, all passing.
+Results on the current version, 30 December 2026: 385 database, text, notes, price, alert, dashboard, PDF and file tests, 314 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -403,6 +403,26 @@ Added on 30 December, after using the live app:
 | Amber was too bright, above all as an outline | A softer amber, and thinner outlines. Contrast with the background is 9.5 in dark and 5.4 in light; 4.5 is the least for text |
 | One round sign with "!" stood for warnings, errors and a failed email | A triangle for something to check, an octagon with a cross for a failure, as in the messages in the corner |
 | A handshake for clients and small envelopes for sent and failed could not be read at their size (seen in a screenshot) | A contact card, a paper plane and the octagon |
+
+### The price in four boxes, and stricter fields
+
+Added on 30 December. The price was one free text field, so a range, a price per month and a typing mistake all looked the same to the app. Every rule for it had to guess the amount from words.
+
+| What came up | What changed |
+| --- | --- |
+| The price could be any text | Currency, price, "up to" and payment terms, each with its own checks. They are saved as one line in a fixed form that code can read back exactly, so the proposal, the PDF and old proposals did not have to change |
+| The payment terms can contradict the price | An amount in them that is higher, or in another currency, is pointed out to the salesperson and the approver |
+| A few zeros too many or too few were not noticed | Pointed out, with limits for each currency |
+| One letter was enough for the needs, scope, goals and services | Refused. One or two words are pointed out |
+| "600 weeks" or a start date that has passed was not noticed | Pointed out |
+| A value saved before a rule existed could still go for approval | Checked again at that moment |
+| "₦5,000 or $4" was first read as ₦5,000, and "₦2,400,00" as a price (found by the new tests) | Both are left for a person |
+| After a refused save, the box to correct could be behind the bar at the bottom (seen in a screenshot) | The page moves it to the middle |
+| The box that was refused had an amber outline instead of a red one (seen in a screenshot) | Red wins over amber |
+| A test had the date 18 January 2027 in it, and would have failed from that day on | A date far away |
+| 15 older code tests failed | They expected free text to be accepted. They now expect the opposite |
+
+This round added 124 code tests, most of them one line of a table of prices in `test/price.test.ts`, and 11 browser checks. The prices of the 16 proposals on the live app were also run through the new rules: all are read correctly, and none is refused or marked.
 
 ## Known limits
 

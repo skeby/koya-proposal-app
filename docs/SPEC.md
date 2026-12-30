@@ -131,10 +131,13 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Scanned PDF, password-protected or empty file | Says no text could be read and asks for a paste; never silently ignores the file | Must |
 | File too large, or very long material | Size limit before upload; long text is refused with its length, not cut without notice | Must |
 | Instructions hidden in an uploaded file | Material is passed as data, Claude has no tools, and code still controls price, recipient and approval | Must |
-| Price as a range, in naira or in several currencies | Kept exactly as typed; no conversion or arithmetic by Claude | Must |
+| The price is unclear because it is free text | Four boxes: currency, price, an optional "up to" for a range, and payment terms. The amount boxes take only numbers. Code writes them as one line, such as "₦2,000,000 to ₦3,000,000, half upfront", which is what is saved and printed | Must |
+| A price typed or pasted in another way, such as "1.6m", "N1,600,000" or "₦1.6m, half upfront" | Written out in full and sorted into the boxes. What cannot be read is not taken, with the reason | Must |
+| A price in another currency | Chosen from a list of eight. Nothing is converted | Must |
+| A price saved before there were boxes | Read into the boxes when the form opens. Saving it again writes the amount out and does not call the price changed. A sent proposal stays as it is | Must |
 | Date of call in the future | Refused, and those days cannot be picked. A date more than a year ago is pointed out | Must |
-| A price or timeline that cannot be right, such as -500 or -3 weeks | Refused, with the reason under the field | Must |
-| A price or timeline that looks unusual: no currency, no unit, badly placed commas, zero, a phone number | Pointed out in the form, marked on its section instead of "Ready", and listed for the salesperson and the approver | Must |
+| A price or timeline that cannot be right, such as -500, -3 weeks, an "up to" below the price, or payment terms without an amount | Refused, with the reason under the field, again on the server, and once more when it is sent for approval | Must |
+| A price or timeline that looks unusual: zero, a few zeros too many or too few, payment terms with a higher amount or another currency, no unit, more than three years, a date that has passed | Pointed out in the form, marked on its section instead of "Ready", and listed for the salesperson and the approver | Must |
 | Second proposal for the same client | The form links to the one that exists, and does not block a new project. If it belongs to a colleague, the page says only that there is one | Must |
 | Discard | Asks first, and clears the notes and files too, so they cannot end up with the next client | Must |
 | A name changes after the text was written | Swapped everywhere in the text, "Ltd" and "'s" included, and the old text stays in the history. A different company such as "Kora Pay", or a word such as "Sunday" that may only look like the name, is left alone and flagged | Must |
@@ -147,6 +150,10 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Client name, email or company not in the notes | The field stays empty, is marked, and blocks saving. Other fields can wait | Must |
 | Two clients, addresses or amounts | None is chosen. The choices are shown under the field, one click each | Must |
 | A price that was only discussed, or words left out such as "before VAT" | Left empty, or filled with the line it came from and a request to check it | Must |
+| A range in the notes, such as "between ₦2m and ₦3m" | One price: it fills both amounts. Two separate prices are still offered as a choice | Must |
+| Words that make a price less than firm, such as "about ₦2m" or "from ₦500,000" | Not filled in. The amount is offered as a choice | Must |
+| A price without a currency in the notes | Taken as naira, with a request to check it | Must |
+| Needs, scope or goals of one or two words | Pointed out, because the AI writes from them. A single letter is refused | Must |
 | Claude changes a name, price or timeline | It is not found in the notes, so it never reaches the form | Must |
 | Our own name, company or email address in the notes | Never used as the client's | Must |
 | An address that is not complete, such as "ada at example dot com" | Shown, but not turned into an address | Must |

@@ -2,6 +2,7 @@ import { findUnsupported, type Warning } from "./claims"
 import { formatDate } from "./document"
 import { FIELD_LABEL, SECTION_KEYS, SECTION_TITLE, type FieldKey, type SectionKey } from "./fields"
 import { oldNamesIn } from "./names"
+import { tidyPrice } from "./price"
 import { odd } from "./terms"
 import { cannotPrint } from "@/lib/pdf/letters"
 import type { Intake, Material, OldName, Proposal, Sections, SectionVersion } from "@/lib/types"
@@ -40,7 +41,9 @@ function changedSince(key: SectionKey, version: SectionVersion, intake: Intake, 
   const was = version.inputs
   // For text from before the form was kept with it, only whether something changed is known.
   if (!was) return version.inputs_hash === inputsHash ? [] : ["inputs"]
-  const fields = ABOUT[key].filter((f) => (was[f] ?? "") !== intake[f]).map((f) => SHORT[f] ?? FIELD_LABEL[f].toLowerCase())
+  // "N2.4m" saved again as "₦2,400,000" is the same price.
+  const same = (f: FieldKey) => (was[f] ?? "") === intake[f] || (f === "estimated_pricing" && tidyPrice(was[f] ?? "") === tidyPrice(intake[f]))
+  const fields = ABOUT[key].filter((f) => !same(f)).map((f) => SHORT[f] ?? FIELD_LABEL[f].toLowerCase())
   return key !== "next_steps" && was.material !== undefined && was.material !== fileList(materials) ? [...fields, "supporting material"] : fields
 }
 

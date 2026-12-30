@@ -24,7 +24,7 @@ with sync_playwright() as pw:
     dialog = lambda p: p.get_by_role("alertdialog")
     def new(**over):
         s.goto(B + "/proposals/new"); btn(s, "Fill with a made-up client").click()
-        for k, v in over.items(): s.fill("#" + k, v)
+        for k, v in over.items(): s.fill("#" + k, v); k == "estimated_pricing" and s.fill("#estimated_pricing-terms", "")
         btn(s, "Save and continue").click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}/inputs")); return s.url.split("/")[-2]
     def generate(): btn(s, "Generate proposal").first.click(); s.wait_for_url(re.compile(r"/proposals/[0-9a-f-]{36}$"), timeout=30000); expect(btn(s, "Send for approval")).to_be_visible(timeout=30000)
     def submit():
@@ -114,7 +114,7 @@ with sync_playwright() as pw:
     def fill(): btn(s, "Fill in the form").click(); expect(s.get_by_text(re.compile("filled from your notes")).first).to_be_visible(timeout=30000); s.wait_for_timeout(200)
     s.goto(B + "/proposals/new"); s.wait_for_timeout(300); s.screenshot(path=S + "50-new.png"); ok("the form is what opens, with the notes closed", s.locator("#notes").count() == 0 and s.locator("#client_name").is_visible())
     panel(fresh=False); btn(s, "Use example notes").click(); s.wait_for_timeout(300); s.screenshot(path=S + "51-notes-open.png"); fill(); s.screenshot(path=S + "52-filled.png"); s.screenshot(path=S + "52-filled-full.png", full_page=True)
-    ok("notes fill the form, and the price and timeline are the notes' own words", val("client_name") == "Ifeoma Okafor" and val("company_name") == "Adire House" and val("estimated_pricing") == "₦2,400,000, half upfront and half when it goes live" and val("proposed_timeline") == "5 weeks, starting mid January")
+    ok("notes fill the form, and the price and timeline are the notes' own words", val("client_name") == "Ifeoma Okafor" and val("company_name") == "Adire House" and val("estimated_pricing") == "2,400,000" and val("estimated_pricing-terms") == "half upfront and half when it goes live" and val("proposed_timeline") == "5 weeks, starting mid January")
     note = lambda k: s.locator(f"#{k}-note").inner_text()
     ok("a required field that is not in the notes is named, marked and still blocks saving", "Needed to save" in note("client_email") and s.get_by_text("Needs you:").count() == 1 and "To confirm" in note("goals_and_objectives"))
     btn(s, "Save and continue").click(); s.wait_for_timeout(300); ok("saving without it is refused in place", s.url.endswith("/proposals/new") and "Enter the client's email." in note("client_email"))
@@ -129,6 +129,8 @@ with sync_playwright() as pw:
     btn(s, "ben@two.com").click(); ok("one click takes a choice", val("client_email") == "ben@two.com" and btn(s, "ada@one.com").count() == 0)
     ok("yesterday is worked out by the app", s.locator("#date_of_call").inner_text().strip() != "" and s.locator("#date_of_call").inner_text() != sql("select to_char(now() at time zone 'Africa/Lagos', 'FMDD FMMonth YYYY')"))
     discard(s); s.wait_for_timeout(200); ok("Discard clears the form and the notes, so they cannot end up with the next client", val("client_email") == "" and (s.locator("#notes").count() == 0 or s.input_value("#notes") == ""))
+    panel("Call with Ifeoma Okafor, Adire House\norders are slow\n₦2,000,000 to ₦3m, half upfront"); fill(); ok("a range in the notes fills both amounts, and shows the notes' own words", [val("estimated_pricing"), val("estimated_pricing-upTo"), val("estimated_pricing-terms")] == ["2,000,000", "3,000,000", "half upfront"] and "₦2,000,000 to ₦3m, half upfront" in note("estimated_pricing"), note("estimated_pricing"))
+    btn(s, "Undo").click(); s.wait_for_timeout(200); ok("Undo empties all four price boxes", val("estimated_pricing") + val("estimated_pricing-upTo") + val("estimated_pricing-terms") == "")
     state(claude="wrongprice"); panel("Call with Ifeoma Okafor, Adire House\norders are slow\n₦2,400,000 agreed"); fill(); state(claude="ok"); ok("a price Claude got wrong never reaches the form", val("estimated_pricing") == "" and "9,999,999" not in s.inner_text("#content") and btn(s, "₦2,400,000").count() == 1)
     btn(s, "Undo").click(); s.fill("#notes", "Mix the flour with two eggs and bake for an hour"); btn(s, "Fill in the form").click(); expect(s.get_by_text("does not look like notes about a client project")).to_be_visible(); ok("text about something else fills nothing", val("client_name") == "")
     panel("Too short"); btn(s, "Undo").click() if btn(s, "Undo").count() else None; btn(s, "Fill in the form").click(); expect(s.get_by_text("not enough text here")).to_be_visible(); ok("a few words are refused without calling Claude")
@@ -142,7 +144,7 @@ with sync_playwright() as pw:
     vtt = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nTunde: Call with Ifeoma Okafor, Adire House\n\n2\n00:00:05.000 --> 00:00:09.000\nIfeoma: orders are slow, ifeoma@adire.example"
     panel(""); s.set_input_files("input[type=file]", [{"name": "call.vtt", "mimeType": "text/vtt", "buffer": vtt.encode()}, {"name": "x.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\n" + bytes(500)}, {"name": "brief.txt", "mimeType": "text/plain", "buffer": "Adire House wants all orders in one place within 5 weeks for ₦2,400,000.".encode()}])
     expect(s.get_by_text("not a PDF, Word")).to_be_visible(); expect(s.get_by_text("brief.txt")).to_be_visible(); s.wait_for_timeout(200); s.screenshot(path=S + "55-files.png"); fill()
-    ok("files and a transcript fill the form, and one bad file does not stop the others", val("client_email") == "ifeoma@adire.example" and val("estimated_pricing").startswith("₦2,400,000") and s.get_by_text("call.vtt").count() == 1)
+    ok("files and a transcript fill the form, and one bad file does not stop the others", val("client_email") == "ifeoma@adire.example" and val("estimated_pricing") == "2,400,000" and s.get_by_text("call.vtt").count() == 1)
     # while Claude reads
     s.reload(); state(claudeDelay=4000); panel("Call with Ifeoma Okafor, Adire House, this morning\norders are slow\n₦2,400,000", fresh=False); btn(s, "Fill in the form").click(); s.wait_for_timeout(500); waits = btn(s, "Save and continue").is_disabled(); s.fill("#company_name", "Typed meanwhile"); s.get_by_role("button", name="Close the notes").click()
     expect(s.get_by_text(re.compile("filled from your notes"))).to_be_visible(timeout=20000); ok("closed while Claude reads, it still fills the form, and not over what I typed meanwhile", waits and val("company_name") == "Typed meanwhile" and val("client_name") == "Ifeoma Okafor"); s.screenshot(path=S + "56-closed-summary.png")

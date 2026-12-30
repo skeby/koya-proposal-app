@@ -62,24 +62,29 @@ describe("a name that changes in the form", () => {
 
 describe("what a field refuses", () => {
   const no: [keyof Intake, string[]][] = [
-    ["estimated_pricing", ["-500", "- 500", "-₦500,000", "NGN -500", "₦ -2,000", "−500", ".", "-", "-5k"]],
+    ["estimated_pricing", ["-500", "- 500", "-₦500,000", "NGN -500", "₦ -2,000", "−500", ".", "-", "-5k", "5000", "2,400,000 half now", "₦2,400,00", "abc", "08031234567", "TBD", "To be agreed after discovery", "Free pilot", "₦, half upfront", "₦3,000,000 to ₦2,000,000", "₦5 to $6", "₦200,000,000,000", "₦5,000, --"]],
     ["proposed_timeline", ["-3 weeks", "-3", "0 weeks", "0", "zero days", "-2 working days", "..."]],
     ["client_name", [".", "123", "ada@x.com", "<b>Ada</b>"]], ["salesperson_name", ["42", "<i>x</i>"]], ["company_name", ["-", "...", "<script>"]],
     ["client_email", ["ada..o@x.com", ".ada@x.com", "ada.@x.com"]], ["date_of_call", ["2999-01-01", "0001-01-01"]],
-    ["client_needs_summary", [".", "123", "--"]], ["project_scope", ["?"]], ["goals_and_objectives", ["1"]], ["recommended_services", ["-\n-"]],
+    ["client_needs_summary", [".", "123", "--", "x"]], ["project_scope", ["?", "a.", "9 b"]], ["goals_and_objectives", ["1"]], ["recommended_services", ["-\n-"]],
   ]
   it.each(no)("%s: %j", (key, values) => { for (const v of values) expect([v, refuse(key, v)]).toEqual([v, expect.any(String)]) })
   const yes: [keyof Intake, string[]][] = [
-    ["estimated_pricing", ["₦2,850,000, half upfront", "₦500k-₦700k", "₦1,200,000 -50% upfront", "-₦1m on signing\n-₦1m on delivery", "- ₦500,000 for setup", "To be agreed after discovery", "Free pilot, then ₦200k a month", "N750k", "=N=500,000", "Naira 500,000", "five hundred thousand naira", "5000 US dollars", "0", ""]],
+    ["estimated_pricing", ["₦2,850,000, half upfront", "₦500k-₦700k", "₦1,200,000 -50% upfront", "₦0, free pilot", "N750k", "=N=500,000", "Naira 500,000", "5000 US dollars", ""]],
     ["proposed_timeline", ["6 weeks from signing", "ASAP", "Before Easter", "Ongoing", "By end of March", "- 3 weeks build\n- 1 week test", "Six weeks", "3-4 weeks", "10 weeks", ""]],
     ["client_name", ["Ada Obi", "O'Brien", "Adéọlá", "محمد", "김민수", "J."]], ["company_name", ["360", "7-Eleven", "A&B Co.", "Müller"]],
-    ["client_email", ["ada.obi@x.co", "a@b.ng"]], ["project_scope", ["A website", "网站"]],
+    ["client_email", ["ada.obi@x.co", "a@b.ng"]], ["project_scope", ["A website", "网站"]], ["recommended_services", ["SEO"]],
   ]
   it.each(yes)("%s takes %j", (key, values) => { for (const v of values) expect([v, refuse(key, v)]).toEqual([v, null]) })
   it("is checked in the form's own rules, so the server refuses it too", () => {
     const good = { ...EMPTY_INTAKE, client_name: "Ada", client_email: "ada@x.com", company_name: "X" }
     expect(intakeSchema.safeParse(good).success).toBe(true)
     expect(intakeSchema.safeParse({ ...good, estimated_pricing: "-500", proposed_timeline: "-3 weeks" }).error!.issues.map((i) => i.path[0])).toEqual(["proposed_timeline", "estimated_pricing"])
+  })
+  it("saves the price in one fixed form, whatever arrives", () => {
+    const good = { ...EMPTY_INTAKE, client_name: "Ada", client_email: "ada@x.com", company_name: "X" }
+    const saved = (estimated_pricing: string) => intakeSchema.parse({ ...good, estimated_pricing }).estimated_pricing
+    expect(["N1.6m, half upfront", "₦1,600,000, half upfront ", "₦1600000", "$5,000.5", "₦5.", "₦", "KES ", ""].map(saved)).toEqual(["₦1,600,000, half upfront", "₦1,600,000, half upfront", "₦1,600,000", "$5,000.50", "₦5", "", "", ""])
   })
   it("knows today in Lagos, where the day starts an hour before UTC", () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-30T23:30:00Z") })
@@ -90,14 +95,17 @@ describe("what a field refuses", () => {
 
 describe("what is only unusual", () => {
   it.each<[keyof Intake, string, string | null]>([
-    ["estimated_pricing", "5000", "currency"], ["estimated_pricing", "2,400,000 half now", "currency"], ["estimated_pricing", "₦2,400,00", "commas"], ["estimated_pricing", "₦0", "zero"],
-    ["estimated_pricing", "abc", "no amount"], ["estimated_pricing", "08031234567", "phone"], ["estimated_pricing", "TBD", "placeholder"], ["estimated_pricing", "Total ₦-500 due", "minus"],
+    ["estimated_pricing", "₦0", "zero"], ["estimated_pricing", "₦1,600", "very small"], ["estimated_pricing", "$20", "very small"], ["estimated_pricing", "₦8,031,234,567", "very large"], ["estimated_pricing", "₦2,000,000 to ₦30,000,000", "ten times"],
+    ["estimated_pricing", "₦1,600,000, TBD", "placeholder"], ["estimated_pricing", "₦1,600,000, less ₦-500", "minus"], ["estimated_pricing", "₦1,600,000, ₦500,00 upfront", "commas"], ["estimated_pricing", "₦1,600,000, 150% upfront", "above 100"],
+    ["estimated_pricing", "₦1,600,000, two payments of ₦8,000,000", "₦8,000,000, which is more"], ["estimated_pricing", "₦1,600,000, then 2,000,000 at the end", "2,000,000, which is more"], ["estimated_pricing", "₦1,600,000, plus $50 a month", "currency of the price"],
+    ["estimated_pricing", "₦1,600,000, plus ₦300,000 a year for hosting", null], ["estimated_pricing", "₦2,000,000 to ₦3,000,000, half upfront", null], ["estimated_pricing", "₦1,600,000, before March 2027", null],
     ["estimated_pricing", "₦2,850,000, half upfront and half when it goes live", null], ["estimated_pricing", "N2,850,000", null], ["estimated_pricing", "₦500k-₦700k", null], ["estimated_pricing", "Naira 500,000", null],
-    ["estimated_pricing", "=N=500,000", null], ["estimated_pricing", "N 500,000", null], ["estimated_pricing", "five hundred thousand naira", null], ["estimated_pricing", "5000 US dollars", null], ["estimated_pricing", "₦1.2m", null],
-    ["estimated_pricing", "To be agreed after discovery", null], ["estimated_pricing", "Free pilot, then ₦200k a month", null], ["estimated_pricing", "₦1,200,000 -50% upfront", null], ["estimated_pricing", "-₦1m on signing\n-₦1m on delivery", null], ["estimated_pricing", "Free pilot", null],
-    ["proposed_timeline", "3", "days, weeks"], ["proposed_timeline", "3-4", "days, weeks"], ["proposed_timeline", "6 weeks, starting 18 January 2027", null], ["proposed_timeline", "ASAP", null], ["proposed_timeline", "- 3 weeks build\n- 1 week test", null],
+    ["estimated_pricing", "=N=500,000", null], ["estimated_pricing", "N 500,000", null], ["estimated_pricing", "5000 US dollars", null], ["estimated_pricing", "₦1.2m", null],
+    ["estimated_pricing", "₦1,200,000 -50% upfront", null], ["proposed_timeline", "600 weeks", "three years"], ["proposed_timeline", "from 3 March 2025, 6 weeks", "already passed"], ["proposed_timeline", "done by 03/03/2025", "already passed"], ["proposed_timeline", "March 3rd, 2025", "already passed"],
+    ["proposed_timeline", "3", "days, weeks"], ["proposed_timeline", "3-4", "days, weeks"], ["proposed_timeline", "6 weeks, starting 18 January 2099", null], ["proposed_timeline", "18 months", null], ["proposed_timeline", "ASAP", null], ["proposed_timeline", "- 3 weeks build\n- 1 week test", null],
     ["client_email", "ada@gmial.com", "ada@gmail.com"], ["client_email", "ada@gmail.con", "ada@gmail.com"], ["client_email", "ada@shop.con", "ada@shop.com"], ["client_email", "ada@x.co", null],
-    ["project_scope", "[insert scope]", "placeholder"], ["project_scope", "A test of the till", null], ["company_name", "N/A", "placeholder"],
+    ["project_scope", "[insert scope]", "placeholder"], ["project_scope", "A test of the till", null], ["company_name", "N/A", "placeholder"], ["project_scope", "None", "placeholder"], ["goals_and_objectives", "aaaa", "placeholder"], ["company_name", "AAA", null],
+    ["project_scope", "A website", "very short"], ["client_needs_summary", "New site", "very short"], ["goals_and_objectives", "No stock gaps", null], ["project_scope", "网站和预约系统", null], ["recommended_services", "SEO", null],
   ])("%s %j: %s", (key, value, says) => {
     if (says === null) expect(odd(key, value)).toBeNull()
     else expect(odd(key, value)).toContain(says)
@@ -127,6 +135,10 @@ describe("what changed since a section was written", () => {
     expect(changed({ project_scope: "An app" })).toEqual({ proposed_solution: ["scope"], deliverables: ["scope"], timeline: ["scope"], pricing: ["scope"] })
     expect(changed({ estimated_pricing: "₦200,000" })).toEqual({ pricing: ["price"] })
     expect(changed({ client_needs_summary: "Orders go missing." })).toEqual({ introduction: ["client needs"], proposed_solution: ["client needs"] })
+  })
+  it("marks nothing when the same price is only written another way", () => {
+    expect(changed({ estimated_pricing: "₦100,000" }, { ...was, estimated_pricing: "N100k" })).toEqual({})
+    expect(changed({ estimated_pricing: "₦100,000 to ₦200,000" })).toEqual({ pricing: ["price"] })
   })
   it("marks nothing for a name, which the app updates itself", () => {
     expect(changed({ company_name: "Beacon Stores", client_name: "Femi Ojo" })).toEqual({})

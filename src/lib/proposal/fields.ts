@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { tidyPrice } from "./price"
 import { refuse } from "./terms"
 
 /** The 11 intake fields from Koya's form, in order. `gap` names what is missing in the proposal. */
@@ -13,7 +14,7 @@ export const FIELDS = [
   { key: "goals_and_objectives", label: "Goals", max: 3000, hint: "What the client wants to be true afterwards." },
   { key: "recommended_services", label: "Services or deliverables", max: 3000, hint: "One per line works well." },
   { key: "proposed_timeline", label: "Timeline", max: 600, hint: "Printed exactly as you type it." },
-  { key: "estimated_pricing", label: "Price", max: 600, hint: "Printed exactly as you type it, with the currency." },
+  { key: "estimated_pricing", label: "Price", max: 600, hint: "Leave “Up to” empty for a fixed price." },
 ] as const
 
 export type FieldKey = (typeof FIELDS)[number]["key"]
@@ -90,7 +91,8 @@ export const intakeSchema = z.object({
   goals_and_objectives: area("goals_and_objectives"),
   recommended_services: area("recommended_services"),
   proposed_timeline: area("proposed_timeline"),
-  estimated_pricing: area("estimated_pricing"),
+  // One line in a fixed form, whatever arrives, so the amount in it can always be read.
+  estimated_pricing: z.string().transform((s) => tidyPrice(cleanText(s))).pipe(text(byKey.estimated_pricing.max, "Price")).superRefine(sound("estimated_pricing")),
 })
 
 export const EMPTY_INTAKE = Object.fromEntries(FIELDS.map((f) => [f.key, ""])) as Record<FieldKey, string>

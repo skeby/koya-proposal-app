@@ -8,9 +8,9 @@ Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
 
 ## How it works
 
-1. **Inputs.** The salesperson fills in the form, chooses a saved client to start with, or chooses **Fill from notes** and pastes whatever they have: notes, an email, a call transcript, or files (PDF, Word, text, .vtt or .srt, up to 4 MB). Claude Haiku 5.5 sorts it into the form and the salesperson checks it. Names, price and timeline are copied from the notes by code, word for word, and anything unclear is left empty with the choices shown.
+1. **Inputs.** The salesperson fills in the form, chooses a saved client to start with, or chooses **Fill from notes** and pastes whatever they have: notes, an email, a call transcript, or files (PDF, Word, text, .vtt or .srt, up to 4 MB). Claude Haiku 5.5 sorts it into the form and the salesperson checks it. Names, price and timeline are copied from the notes by code, with an amount such as "₦1.6m" written out as ₦1,600,000, and anything unclear is left empty with the choices shown.
 2. **Check.** Claude Haiku 5.5 looks for gaps, disagreements between the form and the files, and hidden instructions.
-3. **Draft.** Claude Sonnet 5.6 writes the six sections. The app itself prints names, dates, the timeline and the price, exactly as typed.
+3. **Draft.** Claude Sonnet 5.6 writes the six sections. The app itself prints names, dates, the timeline and the price from the form.
 4. **Edit.** Each section can be edited, regenerated on its own, or restored from its history. If a name changes in the form, the text follows. If the scope, the price or anything else changes, the sections about it say so. Numbers, dates and common promises that are not in the inputs are flagged for a person to check. The check compares words and numbers, so it does not replace reading the text.
 5. **Approve.** Someone else reads the proposal beside the notes it was written from, then approves it or asks for changes. The first time a client is approved, the approver confirms their address and the client is saved. Nobody can approve their own proposal, and any edit removes the approval.
 6. **Send.** The email goes only to saved clients. Every step and failure is in the activity log.

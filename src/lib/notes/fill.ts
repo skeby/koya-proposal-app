@@ -1,6 +1,7 @@
 import { figuresIn, findUnsupported } from "@/lib/proposal/claims"
 import { cleanText, FIELDS, type FieldKey } from "@/lib/proposal/fields"
-import { almostEmail, amountsIn, clientEmails, findInNotes, type Found, fromAmount, leavesOut, nameCase } from "./copy"
+import { priceProblem, readPrice, writePrice } from "@/lib/proposal/price"
+import { almostEmail, type Amount, amountsIn, clientEmails, findInNotes, type Found, fromAmount, leavesOut, nameCase } from "./copy"
 import { readDate } from "./dates"
 
 export type Source = { name: string; text: string }
@@ -30,6 +31,17 @@ export type Fill = { about: boolean; instructions: boolean; fields: Partial<Reco
 const NOT_THERE = "Not in your notes."
 const MAX = Object.fromEntries(FIELDS.map((f) => [f.key, f.max])) as Record<FieldKey, number>
 const same = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ")
+
+/** An amount from the notes as the form writes it: "₦1.6m" is "₦1,600,000". Without a currency it is taken as naira. */
+const asPrice = (a: Amount) => { const p = readPrice(`${a.currency ?? "NGN"} ${a.value}`); return p ? writePrice(p) : a.text }
+
+/** The price in the notes' words, sorted into currency, amount, "up to" and terms. Null if it is not clear. */
+function sorted(copied: string, inside: Amount[]) {
+  // "Three million naira, half upfront" is read with its amount in digits.
+  const [first] = inside, digits = first && !/\d/.test(first.text) && copied.startsWith(first.text) ? `${first.currency ?? "NGN"} ${first.value}${copied.slice(first.text.length)}` : copied
+  const price = readPrice(digits, "NGN")
+  return price && !priceProblem(price) ? price : null
+}
 
 export function buildFill(r: Reading, sources: Source[], ctx: { today: string; salesperson: string; ours: string[] }): Fill {
   const notes = sources.map((s) => s.text).join("\n\n")
@@ -87,13 +99,22 @@ export function buildFill(r: Reading, sources: Source[], ctx: { today: string; s
   else {
     const copied = price.length && price.every(Boolean) ? fromAmount(price.map((p) => p!.text).join(", ")) : ""
     const inside = amountsIn(copied)
-    // "Three million naira" is a price too. Words with no amount in them are not.
-    const value = /\d/.test(copied) || inside.length ? copied : null
-    const options = [...(value ? [value] : []), ...amounts.filter((a) => !inside.some((i) => i.value === a.value)).map((a) => a.text)]
-    if (!value) leave("estimated_pricing", options.length ? "Your notes mention money, but not clearly the price. Choose or type it." : "Your notes mention a price, but it could not be copied word for word. Type it.", options)
-    else if (amounts.length > 1) leave("estimated_pricing", `Your notes mention ${amounts.length} amounts. Choose the price for the client.`, options)
+    const p = sorted(copied, inside)
+    // With loose words in front, such as "about ₦2m", the amount is only offered as a choice.
+    const start = inside[0] ? copied.indexOf(inside[0].text) : -1
+    const near = p ?? (start > 0 ? sorted(copied.slice(start), inside) : null)
+    const others = amounts.filter((a) => !inside.some((i) => i.value === a.value))
+    const options = [...new Set([...(near ? [writePrice(near)] : []), ...(near ? others : amounts).map(asPrice)])]
+    // The two ends of a range are one price. An amount in the terms could be one that was only meant for us, so a person looks.
+    const one = amounts.length <= 1 || Boolean(p?.upTo && !others.length && !amountsIn(p.terms).length)
+    if (!inside.length && !p) leave("estimated_pricing", options.length ? "Your notes mention money, but not clearly the price. Choose or type it." : "Your notes mention a price, but it could not be copied word for word. Type it.", options)
+    else if (!one) leave("estimated_pricing", `Your notes mention ${amounts.length} amounts. Choose the price for the client.`, options)
     else if (r.price_in_doubt) leave("estimated_pricing", `Your notes discuss a price but do not say it is the one to offer: “${from(price).line}”`, options)
-    else put("estimated_pricing", value, true, { ...from(price), extra: wording(value) })
+    else if (!p) leave("estimated_pricing", `Your notes say “${copied.slice(0, 120)}”. Choose or type the price.`, options)
+    else {
+      const guessed = inside.every((i) => !i.currency) ? ["Your notes name no currency. Check that this is naira."] : []
+      put("estimated_pricing", writePrice(p), true, { ...from(price), extra: [...guessed, ...wording(p.terms)] })
+    }
   }
 
   for (const key of ["client_needs_summary", "project_scope", "goals_and_objectives", "recommended_services"] as const) {
