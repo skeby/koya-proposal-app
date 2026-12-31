@@ -46,7 +46,7 @@ export function ReviewPanel({ proposal, materials, points, saved, others, same, 
         {asks && <Note><p>The app asked {asks} to decide this. You can decide it too.</p></Note>}
         {oldPrice && <Note><p>The price changed since someone last decided on this. It was {oldPrice}.</p></Note>}
         {recurring && <Note><p>This price may be for one part, such as a month or a branch. The approval stages went by the amount as it is written.</p></Note>}
-        {!check && <Note><p>The input check has not run on these inputs. Compare the proposal with the material yourself.</p></Note>}
+        {!check && <Note><p>The form and the notes have not been compared. Compare the proposal with the notes yourself.</p></Note>}
         {points.length > 0
           ? <Note><p>The salesperson ticked these as checked. Look at them again yourself.</p><ul className="list-disc space-y-1 pl-4">{points.map((p, i) => <li key={i}>{p}</li>)}</ul></Note>
           : check && <Note ok><p>No points to check. Every figure in the text comes from the form or the notes.</p></Note>}

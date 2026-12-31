@@ -119,7 +119,7 @@ export default async function DashboardPage() {
                     <dd aria-hidden className="bg-muted col-span-2 h-2 overflow-hidden rounded-full"><span className="bg-foreground/85 block h-full rounded-r-full" style={{ width: `${((seconds ?? 0) / Math.max(took.write ?? 0, took.approve ?? 0, took.send ?? 0, 1)) * 100}%` }} /></dd></div>
                 ))}
               </dl>
-              <p className="text-muted-foreground">{took.n === 1 ? "From the one proposal that was sent." : `The middle of ${took.n.toLocaleString("en")} proposals: half were faster, half slower.`}</p>
+              <p className="text-muted-foreground">Based on {took.n.toLocaleString("en")} {took.n === 1 ? "proposal" : "proposals"}.</p>
             </div>
           )}
         </Card>

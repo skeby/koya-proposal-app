@@ -45,7 +45,7 @@ export function FillSummary({ summary, onGo }: { summary: Summary; onGo: (key: F
       <Line>{summary.filled === 1 ? "1 field" : `${summary.filled} fields`} filled from your notes. Read them before you save.</Line>
       {summary.look.length > 0 && <Line bad>Needs you: {names(summary.look, true)}</Line>}
       {summary.kept.length > 0 && <p className="text-muted-foreground pl-6">Left as you typed: {names(summary.kept, false)}</p>}
-      {summary.instructions && <Line bad>The notes contain text that reads like hidden commands. It was ignored. Check where it came from.</Line>}
+      {summary.instructions && <Line bad>Some of the text looks like instructions, not notes. It was ignored. Check where it came from.</Line>}
     </div>
   )
 }
@@ -74,7 +74,7 @@ export function NotesPanel({ notes, onNotes, filling, error, summary, onFill, on
     setProblems([])
     const failed: string[] = []
     for (const [i, file] of files.entries()) {
-      if (i >= room) { failed.push(`"${file.name}" was not added. Up to 5 pieces fit: your notes and 4 files.`); continue }
+      if (i >= room) { failed.push(`"${file.name}" was not added. You can add up to 4 files.`); continue }
       if (file.size > MAX_FILE_BYTES) { failed.push(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 4 MB. Paste the part that matters instead.`); continue }
       setReading(file.name)
       const form = new FormData()
@@ -101,7 +101,7 @@ export function NotesPanel({ notes, onNotes, filling, error, summary, onFill, on
         {error && <Alert variant="destructive"><OctagonXIcon /><AlertDescription>{error}</AlertDescription></Alert>}
         <Label htmlFor="notes" className="sr-only">Notes from the call</Label>
         <Textarea id="notes" value={notes.text} disabled={filling} onChange={(e) => type(e.target.value)} placeholder="Paste your notes, an email or a call transcript" className="min-h-48 flex-1 resize-none leading-relaxed" />
-        {cleaned && <p className="text-muted-foreground -mt-2 text-xs">The time codes were removed from this transcript.</p>}
+        {cleaned && <p className="text-muted-foreground -mt-2 text-xs">The times were taken out of this transcript.</p>}
         {(notes.files.length > 0 || reading) && (
           <ul className="grid gap-2">
             {notes.files.map((f, i) => (
@@ -119,7 +119,7 @@ export function NotesPanel({ notes, onNotes, filling, error, summary, onFill, on
         <div className="grid justify-items-start gap-2">
           <input ref={picker} type="file" multiple className="sr-only" tabIndex={-1} aria-label="Choose files" accept={FILE_TYPES} onChange={(e) => add([...(e.target.files ?? [])])} />
           <Button type="button" variant="outline" size="sm" disabled={filling || Boolean(reading) || room <= 0} onClick={() => picker.current?.click()}><UploadIcon />Add a file</Button>
-          <p className="text-muted-foreground text-xs">PDF, Word, text or a call transcript (.vtt, .srt), up to 4 MB each. For a recording, paste the transcript from Zoom, Meet, Teams or Granola.</p>
+          <p className="text-muted-foreground text-xs">PDF, Word, text or a call transcript, up to 4 MB each. For a recording, paste the transcript from Zoom, Meet, Teams or Granola.</p>
         </div>
       </div>
       <div className="grid gap-3 border-t px-5 py-4">

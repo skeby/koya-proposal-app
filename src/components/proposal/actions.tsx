@@ -62,8 +62,8 @@ export function EditButton({ proposal }: { proposal: Proposal }) {
   return (
     <Confirm busy={busy} error={error} title={sent ? "Start a new version?" : "Edit this proposal?"} action={sent ? "Start new version" : "Edit proposal"}
       description={sent
-        ? "The version already sent stays as it is, and its link keeps working. Once you send the new version, the old page says that there is a newer one. The new version needs approval before you can send it."
-        : "Editing removes the approval. The proposal goes back to Draft and needs approval again before you can send it."}
+        ? "The client keeps the version they have until you send the new one. The new version needs approval first."
+        : "This removes the approval. The proposal needs approval again before you can send it."}
       trigger={<Button size="sm" variant="outline">{sent ? <CopyPlusIcon /> : <PencilLineIcon />}{sent ? "New version" : "Edit proposal"}</Button>}
       onConfirm={(close) => run(() => reopenProposal(proposal.id), { then: () => { close(); router.push(`/proposals/${proposal.id}`) } })} />
   )

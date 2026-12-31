@@ -122,7 +122,7 @@ function Offer() {
   const accept = async () => {
     await turnOnBrowserNotices()
     setShown(false)
-    if (browserPermission() === "denied") toast.info("Your browser blocks notifications now", { description: "You can allow them in its site settings, beside the address bar." })
+    if (browserPermission() === "denied") toast.info("Notifications are blocked", { description: "You can allow them in your browser settings." })
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2 pr-2 pl-4 text-sm">

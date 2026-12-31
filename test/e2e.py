@@ -168,7 +168,7 @@ with sync_playwright() as pw:
     ok("after an input change, the price updates and old sections are marked", "₦2,900,000" in s.locator("article").inner_text() and s.get_by_text("Changed since the text was written").count() == 1 and s.get_by_text("Price changed").count() == 1)
 
     # the input check fails, or finds nothing to ask
-    g = new(company_name="No Check Ltd"); state(claude="nocheck"); generate(); state(claude="ok"); expect(s.get_by_text("The input check has not run on these inputs")).to_be_visible(); s.screenshot(path=S + "31-no-check.png")
+    g = new(company_name="No Check Ltd"); state(claude="nocheck"); generate(); state(claude="ok"); expect(s.get_by_text("The form and the notes have not been compared yet")).to_be_visible(); s.screenshot(path=S + "31-no-check.png")
     ok("a failed input check is not shown as all clear", s.get_by_text("Nothing is missing").count() == 0)
     btn(s, "Check the inputs").click(); toast(s, "Inputs checked"); expect(s.get_by_text("Nothing is missing")).to_be_visible(); ok("the check can be run on its own")
     v = new(client_needs_summary="They want an app", company_name="Silent Ltd"); state(claude="noquestions"); generate(); state(claude="ok"); expect(s.get_by_text("too thin to write from")).to_be_visible(); ok("thin notes always come with questions", s.get_by_text("How will you know it worked?").count() == 1)

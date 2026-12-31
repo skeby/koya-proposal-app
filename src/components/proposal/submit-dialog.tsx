@@ -34,8 +34,8 @@ export function SubmitDialog({ proposal, missing, points, unsaved, plan, others 
           : missing.length ? <>Still to confirm: {missing.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")}. <Link className="text-foreground underline underline-offset-4" href={`/proposals/${proposal.id}/inputs#${missing[0]}`}>Fill these in</Link> first.</>
           : !plan.enough ? (plan.stages.length > 1 ? `This proposal goes through ${plan.stages.length} stages, each with a different person, and there are not enough people who can approve it. Ask whoever runs the app.`
             : "Nobody else can approve this proposal at the moment. Ask whoever runs the app.")
-          : plan.stages.length > 1 ? `It goes through ${plan.stages.length} stages, one after the other. It is locked until the last one, but you can withdraw it.`
-          : `${first.people.length > 1 ? `The app asks one person to approve this exact version: ${anyOf(first.people)}.` : `${first.people[0]} is asked to approve this exact version.`} It is locked until they decide, but you can withdraw it.`
+          : plan.stages.length > 1 ? `It goes through ${plan.stages.length} stages, one after the other. You cannot edit it in the meantime, but you can withdraw it.`
+          : `${anyOf(first.people)} will be asked to approve it. You cannot edit it until they decide, but you can withdraw it.`
       }
       onConfirm={(close) => run(() => submitForApproval(proposal.id, proposal.revision, points.length, plan.version), { success: "Sent for approval", then: close })}>
       {!blocked && plan.stages.length > 1 && (

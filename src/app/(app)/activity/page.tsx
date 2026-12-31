@@ -29,8 +29,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     <>
       <SiteHeader title="Activity">{drills && <Drills on={on} />}</SiteHeader>
       <Switch><div className="grid flex-1 content-start gap-4 p-4 lg:p-6">
-        <p className="text-muted-foreground text-sm">{can(me, "see_all_proposals") ? "Every change to all proposals and clients, newest first." : "Every change to your proposals, newest first."} Times are in Lagos.
-          {spend && ` Writing cost $${spend.cost.toFixed(2)} in the last 24 hours, of the $${DAY_LIMIT.dollars.toFixed(2)} limit, with ${spend.calls} of ${DAY_LIMIT.calls} calls.`}</p>
+        <p className="text-muted-foreground text-sm">{can(me, "see_all_proposals") ? "Every change to proposals and clients." : "Every change to your proposals."}
+          {spend && ` Writing cost $${spend.cost.toFixed(2)} in the last 24 hours. The daily limit is $${DAY_LIMIT.dollars.toFixed(2)}.`}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <SearchBox text={text} path="/activity" keep={failures ? { show: "failures" } : {}} label="Search the activity" placeholder="Search by client, person or what happened" />
           <p role="status" className="text-muted-foreground text-sm empty:hidden">{text && `${events.total.toLocaleString("en")} found`}</p>

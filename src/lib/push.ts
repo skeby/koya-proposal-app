@@ -74,7 +74,7 @@ export async function sendPushes(proposal: string, due: Due[]): Promise<void> {
   })))
   if (gone.length) await rpc("drop_push", { p_ids: gone })
   if (problems.length) await rpc("log_note", {
-    p_id: proposal, p_actor: null, p_type: "notification.failed", p_summary: "A push notification about this proposal could not be sent to a colleague. The app shows it to them.",
+    p_id: proposal, p_actor: null, p_type: "notification.failed", p_summary: "A notification about this proposal could not be sent to a colleague. They still see it in the app.",
     p_detail: { step: "push", raw: problems.join("; ").slice(0, 500) }, p_level: "error",
   })
 }

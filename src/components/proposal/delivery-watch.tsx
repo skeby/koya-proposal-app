@@ -30,7 +30,7 @@ export function DeliveryWatch({ proposal, delivery }: { proposal: string; delive
       {state === "waiting" ? "Checking that it was delivered…"
         : state === "no_access" ? "Sent. Whether it was delivered cannot be confirmed here."
         : state === "failed" ? "The delivery could not be confirmed yet. Reload the page to check again."
-        : "Not confirmed as delivered yet. Some mail servers take a while, so check again later."}
+        : "Not confirmed as delivered yet. This can take a while, so check again later."}
     </span>
   )
 }

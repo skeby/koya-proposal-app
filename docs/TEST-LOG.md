@@ -522,6 +522,8 @@ The message is encrypted by the app, opened by the stand-in the way a browser do
 
 After it: 472 code tests and 440 browser checks, all passing.
 
+Texts that explained the inside of the app were then shortened, such as how a notification reaches a closed browser, how many calls a draft took or that the email comes from a template. A text says what happens and what to do. How it works is in the spec.
+
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.

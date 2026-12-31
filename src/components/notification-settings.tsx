@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { setNotifyByEmail } from "@/app/actions"
-import { browserNoticesOn, browserPermission, onNoticesChange, pushOn, turnOffBrowserNotices, turnOnBrowserNotices } from "@/components/browser-notices"
+import { browserNoticesOn, browserPermission, onNoticesChange, turnOffBrowserNotices, turnOnBrowserNotices } from "@/components/browser-notices"
 import { useAction } from "@/components/use-action"
 import { Switch } from "@/components/ui/switch"
 
@@ -24,7 +24,7 @@ function Row({ title, id, note, control, children }: { title: string; id?: strin
 export function NotificationSettings(props: { email: string; on: boolean }) {
   return (
     <ul className="divide-y rounded-lg border">
-      <Row title="In-app notifications" note="Listed under the bell at the top of every page." control={<span className="text-muted-foreground text-sm">Always on</span>} />
+      <Row title="In-app notifications" note="Shown under the bell." control={<span className="text-muted-foreground text-sm">Always on</span>} />
       <BrowserRow />
       <EmailRow {...props} />
     </ul>
@@ -33,16 +33,16 @@ export function NotificationSettings(props: { email: string; on: boolean }) {
 
 /** Only the browser knows the answer, so the server cannot draw this switch. */
 function BrowserRow() {
-  const [state, setState] = useState<{ permission: string; on: boolean; closed: boolean } | null>(null)
-  const look = () => setState({ permission: browserPermission(), on: browserNoticesOn(), closed: pushOn() })
+  const [state, setState] = useState<{ permission: string; on: boolean } | null>(null)
+  const look = () => setState({ permission: browserPermission(), on: browserNoticesOn() })
   useEffect(() => { look(); return onNoticesChange(look) }, [])
   const flip = async (on: boolean) => {
     if (on) await turnOnBrowserNotices(); else await turnOffBrowserNotices()
     look()
   }
-  const note = state?.permission === "missing" ? /iphone|ipad/i.test(navigator.userAgent) ? "On an iPhone or iPad, first add the app to your Home Screen (Share, Add to Home Screen) and open it from there." : "This browser cannot show notifications."
-    : state?.permission === "denied" ? "This browser blocks notifications from the app. Allow them in the site settings, beside the address bar, then reload the page."
-    : `Shown on this device ${state?.on && !state.closed ? "while the app is open and you are doing something else. This browser cannot get them while it is closed" : "when you are doing something else, also while the app is closed"}. Set separately in each browser.`
+  const note = state?.permission === "missing" ? /iphone|ipad/i.test(navigator.userAgent) ? "To get these on an iPhone or iPad, add the app to your Home Screen and open it from there." : "Not available in this browser."
+    : state?.permission === "denied" ? "Notifications are blocked in your browser. Allow them in its settings, then reload this page."
+    : "Get notified on this device."
   return (
     <Row title="Push notifications" id="browser-title" note={note}
       control={<Switch aria-labelledby="browser-title" checked={state?.on ?? false} disabled={!state || state.permission === "missing" || state.permission === "denied"} onCheckedChange={(on) => void flip(on)} />} />
@@ -54,7 +54,7 @@ function EmailRow({ email, on: saved }: { email: string; on: boolean }) {
   const [on, setOn] = useState(saved)
   const flip = (next: boolean) => { setOn(next); run(() => setNotifyByEmail(next), { failed: () => setOn(!next) }) }
   return (
-    <Row title="Email notifications" id="email-title" note={<>Sent to <span className="text-foreground">{email}</span>, the address you sign in with.</>}
+    <Row title="Email notifications" id="email-title" note={<>Sent to <span className="text-foreground">{email}</span>.</>}
       control={<Switch aria-labelledby="email-title" checked={on} disabled={busy} onCheckedChange={flip} />}>
       {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
     </Row>

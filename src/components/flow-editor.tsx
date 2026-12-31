@@ -81,7 +81,7 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
       <div className="grid flex-1 content-start gap-x-8 gap-y-4 pb-8 @4xl:grid-cols-[17rem_minmax(0,1fr)] @4xl:gap-y-10">
         <div>
           <h2 className="font-semibold">Stages</h2>
-          <p className="text-muted-foreground mt-0.5 text-sm text-pretty">A proposal goes through these in order before it can be sent. A change counts from now on. What is already waiting keeps the stages it was sent with.</p>
+          <p className="text-muted-foreground mt-0.5 text-sm text-pretty">A proposal goes through these in order before it can be sent. Changes do not affect proposals that are already waiting.</p>
         </div>
         <div className="grid min-w-0 content-start gap-4">
           {!enough && !dirty && <Alert variant="destructive"><AlertDescription>Some proposals cannot be approved at the moment. Each stage needs a different person, and there are not enough people left. Choose more people, or take a stage out.</AlertDescription></Alert>}
@@ -106,9 +106,9 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
 
         <div className="mt-6 @4xl:mt-0"><h2 className="font-semibold">Who gets it</h2></div>
         <ul className="text-muted-foreground max-w-2xl list-disc space-y-1.5 pl-4 text-sm">
-          <li>The app asks one person in the stage: whoever has the fewest proposals waiting. Only they are told.</li>
+          <li>One person in the stage is asked: whoever has the fewest proposals waiting.</li>
           <li>After a day without an answer they get a reminder on the next working morning, and one more person is asked. Anyone else in the stage can step in.</li>
-          <li>Each stage needs a different person, and nobody approves their own proposal. If a later stage cannot do without someone, they are kept for it.</li>
+          <li>Each stage needs a different person, and nobody approves their own proposal.</li>
           <li>If changes are asked for, the proposal starts again at the first stage.</li>
         </ul>
       </div>

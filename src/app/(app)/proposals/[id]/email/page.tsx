@@ -34,8 +34,8 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
     <ProposalShell proposal={proposal} tab="email"
       actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={Object.keys(sections).length === 6} page="email" />}>
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <EmailPreview email={email} note={approval ? "This is the exact email. The wording comes from the template and cannot be changed here."
-          : "This is how the email looks with the current inputs. The private link is created on approval."} />
+        <EmailPreview email={email} note={approval ? "This is the email the client gets."
+          : "This is how the email will look. The link is added once the proposal is approved."} />
         <SendPanel id={id} status={proposal.status} mine={mine} decides={decides} managesClients={can(me, "manage_clients")} approvedBy={approval ? inWords(approvedIn(approvals, approval).map((a) => names[a.decided_by] ?? "someone who left")) : null}
           delivery={approval && delivery ? shownOf(delivery) : null} to={email.to} saved={client.saved} missing={email.missing} holes={cannotPrint(content)} wait={wait} tooOld={tooOld}
           seen={approval ? emailFingerprint(email, delivery!.pdf_path) : null} link={approval ? clientLink(delivery!.token) : null}

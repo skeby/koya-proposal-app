@@ -71,7 +71,7 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
 
 // ---------- inputs ----------
 
-const notesSchema = z.array(z.object({ name: z.string(), text: z.string() })).max(5, "Use up to 5 pieces: your notes and 4 files.")
+const notesSchema = z.array(z.object({ name: z.string(), text: z.string() })).max(5, "You can add your notes and up to 4 files.")
 
 /** Notes and files as text, cleaned the same way whether they fill the form or are saved with it. */
 function parseNotes(input: unknown): Source[] {
@@ -268,7 +268,7 @@ export async function generateProposal(id: string, anyway: boolean): Promise<Res
         // The check is a help, not a gate. Without it, the draft still goes ahead, unless that would fail the same way.
         if (!(error instanceof AIError) || error.stuck) throw error
         await rpc("log_note", {
-          p_id: id, p_actor: me.id, p_type: "check.skipped", p_summary: "The input check did not run. The draft goes ahead without it",
+          p_id: id, p_actor: me.id, p_type: "check.skipped", p_summary: "The form and the notes could not be compared. The draft goes ahead without it",
           p_detail: { step: "input check", raw: error.raw.slice(0, 500) }, p_level: "error",
         })
       }

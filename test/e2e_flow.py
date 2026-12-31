@@ -78,7 +78,7 @@ with sync_playwright() as pw:
     m.goto(B + "/activity"); ok("Activity says in words what it is now", "Changed the approval flow to 1. Review (every proposal, anyone who can approve); 2. Management (from ₦5,000,000, Kemi Ojo)" in page(m))
 
     # ---------- a small proposal: one stage, one person ----------
-    small = new("3200000", company_name="Small Ltd"); text = ask().inner_text(); ok("below the amount there is one stage", "The app asks one person to approve this exact version: Femi Cole, Kemi Ojo or Ngozi Eze." in text, text); cancel()
+    small = new("3200000", company_name="Small Ltd"); text = ask().inner_text(); ok("below the amount there is one stage", "Femi Cole, Kemi Ojo or Ngozi Eze will be asked to approve it." in text, text); cancel()
     mails = len(state()["emails"]); submit(); who = asked(small); s.wait_for_timeout(1500); told = [e["to"] if isinstance(e["to"], str) else e["to"][0] for e in state()["emails"][mails:]]
     ok("one person is asked, and only they get an email", len(who) == 1 and told == [sql(f"select email from profiles where full_name='{who[0]}'")], str((who, told)))
     ok("the salesperson sees who has it", f"Waiting for {who[0]}." in page(s)); s.goto(B + "/proposals"); ok("the list says so too", f"With {who[0]}, sent" in page(s))

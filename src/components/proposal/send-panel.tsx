@@ -109,7 +109,7 @@ export function SendPanel(p: Props) {
             </div>
           ) : (
             <Confirm busy={busy} title={`${label === "Finish sending" ? "Finish sending" : "Send"} to ${p.to}?`} action={label} disabled={!p.seen}
-              description={label === "Finish sending" ? "If the email already went out, this only saves the record, and the client does not get it twice. If it did not, it goes out now." : "The client gets the email exactly as shown here, with the private link and the PDF. This cannot be undone."}
+              description={label === "Finish sending" ? "If the email already went out, the client does not get it twice. If it did not, it goes out now." : "The client gets the email exactly as shown here, with the private link and the PDF. This cannot be undone."}
               trigger={<Button className="justify-self-start" disabled={busy || !ready}>{busy ? <Spinner /> : <SendIcon />}{label}</Button>} onConfirm={send} />
           )}
           {unfinished && !settled && <p className="text-muted-foreground text-xs">You can finish this in under a minute.</p>}
@@ -121,7 +121,7 @@ export function SendPanel(p: Props) {
           <h2 id="client-link" className="font-semibold">Client link</h2>
           <p className="text-muted-foreground text-sm">
             {!d.link_enabled ? "The link is off. Anyone who opens it sees that the proposal is not available."
-              : d.first_attempt_at ? "Anyone with this link can read the approved version. Search engines are told to skip it."
+              : d.first_attempt_at ? "Anyone with this link can read the proposal."
               : "The link starts working when you send the email."}
           </p>
           <div className="flex flex-wrap gap-2">

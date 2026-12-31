@@ -17,7 +17,7 @@ describe("reading supporting files", () => {
     view.setUint32(0, 0x02014b50, true); view.setUint32(24, 4 * 1024 * 1024, true); view.setUint16(28, 1, true)
     const bomb = new Uint8Array(4 + 50 * 47 + 22); bomb.set([0x50, 0x4b, 3, 4]); for (let i = 0; i < 50; i++) bomb.set(entry, 4 + i * 47)
     const end = new DataView(bomb.buffer, 4 + 50 * 47); end.setUint32(0, 0x06054b50, true); end.setUint32(16, 4, true)
-    await expect(readFileText("bomb.docx", bomb)).rejects.toThrow("too large once it is unpacked")
+    await expect(readFileText("bomb.docx", bomb)).rejects.toThrow("is too large. Paste the part that matters")
     expect(unpackedSize(new Uint8Array(readFileSync("test/files/notes.docx")))).toBeGreaterThan(1000)
   })
   it("refuses a spreadsheet, which is zipped like a Word file", () => expect(read("sheet.xlsx")).rejects.toThrow("not a Word document"))

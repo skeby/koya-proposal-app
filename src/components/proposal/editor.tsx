@@ -151,8 +151,8 @@ function Attention({ missing, check, checks, proposal, texts, addresses, materia
     <section aria-label="Before approval" className="grid gap-4 rounded-lg border p-4 text-sm">
       <h2 className="font-semibold">Before approval</h2>
       {!check && (
-        <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">The input check has not run on these inputs</h3>
-          <p>Nothing has looked for disagreements between the form and the material yet, or for hidden instructions.</p></div>
+        <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">The form and the notes have not been compared yet</h3>
+          <p>Check them now to see where they disagree.</p></div>
           <CheckButton id={proposal.id} /></div>
       )}
       {missing.length > 0 && (
@@ -176,7 +176,7 @@ function Attention({ missing, check, checks, proposal, texts, addresses, materia
           <p className="text-muted-foreground mt-1">The proposal follows the form.</p></div>
       )}
       {check?.instructions_in_material && (
-        <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text reads like hidden commands. It was ignored. Check where the file came from.</p></div>
+        <div><h3 className="text-warning font-medium">The material contains instructions</h3><p>Some of the text looks like instructions, not notes. It was ignored. Check where it came from.</p></div>
       )}
       {holes.length > 0 && (
         <div><h3 className="text-warning font-medium">Left out of the PDF</h3><p>The PDF cannot print {holes.slice(0, 5).map((w) => `“${w}”`).join(", ")}{holes.length > 5 && " and more"}. The web page shows it. Write it in another way if the PDF matters.</p></div>

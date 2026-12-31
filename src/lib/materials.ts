@@ -91,7 +91,7 @@ export async function readFileText(name: string, bytes: Uint8Array): Promise<str
       )
     }
   } else if (startsWith(bytes, 0x50, 0x4b)) {
-    if (unpackedSize(bytes) > MAX_UNPACKED) throw new AppError(`"${name}" is too large once it is unpacked. Paste the part that matters instead.`)
+    if (unpackedSize(bytes) > MAX_UNPACKED) throw new AppError(`"${name}" is too large. Paste the part that matters instead.`)
     try {
       const mammoth = (await import("mammoth")).default
       text = (await mammoth.extractRawText({ buffer: Buffer.from(bytes) })).value

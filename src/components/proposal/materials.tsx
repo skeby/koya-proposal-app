@@ -68,7 +68,7 @@ export function Materials({ id, items, readOnly, quotes }: { id: string; items: 
             onChange={(e) => upload(e.target.files?.[0])} />
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => picker.current?.click()}>{busy ? <Spinner /> : <UploadIcon />}Upload a file</Button>
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setPasting((v) => !v)} aria-expanded={pasting}><ClipboardPasteIcon />Paste text</Button>
-          <p className="text-muted-foreground basis-full text-xs">PDF, Word, text or a call transcript (.vtt, .srt), up to 4 MB each.</p>
+          <p className="text-muted-foreground basis-full text-xs">PDF, Word, text or a call transcript, up to 4 MB each.</p>
         </div>
       )}
       {(problem ?? error) && <Alert variant="destructive"><AlertDescription>{problem ?? error}</AlertDescription></Alert>}

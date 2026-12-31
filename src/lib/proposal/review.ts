@@ -119,7 +119,7 @@ export function pointsToCheck(p: Pick<Proposal, "intake" | "input_check" | "inpu
     ...checks.flatMap((c) => c.warnings.map((w) => `${SECTION_TITLE[c.key]}: “${w.text}”. ${w.reason}`)),
     ...changesInWords(checks).map(changeLine),
     ...(check?.conflicts ?? []).map((c) => `${c.topic}: the form says “${c.form_says}”, and ${sourceOf(c.material_says, materials)?.name ?? "the material"} says “${c.material_says}”.`),
-    ...(check?.instructions_in_material ? ["Some of the material reads like hidden commands. It was ignored."] : []),
+    ...(check?.instructions_in_material ? ["Some of the text looks like instructions, not notes. It was ignored."] : []),
     ...cannotPrint({ intake: p.intake, sections: sectionText(sections) }).map((words) => `The PDF cannot print “${words}”, so it would have a gap there. The web page shows it.`),
   ]
 }

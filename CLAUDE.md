@@ -42,7 +42,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - The look to match is `../koya-ops-report/src/index.css`.
 
 ## Writing
-Plain, direct copy. No em dashes. No marketing tone.
+Plain, direct copy. No em dashes. No marketing tone. In the app, say what happens and what to do, in everyday words. Leave out how it works: nobody needs to read that a notification also reaches a closed browser.
 
 ## How to work
 - The app is live at https://proposals.koya.checkmeout.me. Pushing to `main` deploys it, so ask before pushing. Say what a step will do before a big change.

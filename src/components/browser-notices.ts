@@ -58,9 +58,9 @@ export async function turnOnBrowserNotices(): Promise<boolean> {
   if (browserPermission() === "default") await Notification.requestPermission()
   try { localStorage.removeItem(OFF) } catch {}
   if (!browserNoticesOn()) return false
-  const closed = await startPush(), title = "Push notifications are on", body = `You get them while the app is ${closed ? "closed too" : "open"}.`
-  if (!closed) return showNotice(title, body, "koya-on")
-  await (await navigator.serviceWorker.ready).showNotification(title, { body, tag: "koya-on", icon: "/icon-192.png" }).catch(() => {})
+  const title = "Push notifications are on"
+  if (!(await startPush())) return showNotice(title, "", "koya-on")
+  await (await navigator.serviceWorker.ready).showNotification(title, { tag: "koya-on", icon: "/icon-192.png" }).catch(() => {})
   return true
 }
 export async function turnOffBrowserNotices() {

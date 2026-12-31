@@ -18,7 +18,7 @@ async function emailNotifications(proposal: string): Promise<number> {
     const problem = await sendNotification({ id: n.id, to: n.to, title, body, link: `${appUrl()}${href}` })
     if (problem === null) sent++
     else await rpc("log_note", {
-      p_id: proposal, p_actor: null, p_type: "notification.failed", p_summary: "An email about this proposal could not be sent to a colleague. The app shows it to them.",
+      p_id: proposal, p_actor: null, p_type: "notification.failed", p_summary: "An email about this proposal could not be sent to a colleague. They still see it in the app.",
       p_detail: { step: "email", raw: problem.slice(0, 500) }, p_level: "error",
     }).catch((e) => console.error("[notification log]", e))
   }

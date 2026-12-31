@@ -23,7 +23,7 @@ export default async function ProposalActivityPage({ params, searchParams }: { p
       actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="activity" />}>
       <div className="grid gap-4">
         <p className="text-muted-foreground text-sm">
-          {spend.calls ? `Writing and checking this proposal cost $${spend.cost.toFixed(4)}, in ${spend.calls} ${spend.calls === 1 ? "call" : "calls"}.` : "Nothing has been written for this proposal yet."}
+          {spend.calls ? `Writing this proposal cost ${spend.cost < 0.01 ? "less than $0.01" : `$${spend.cost.toFixed(2)}`}.` : "Nothing has been written for this proposal yet."}
         </p>
         <EventList events={events.rows} technical={can(me, "run_drills")} />
         <Pager page={page} total={events.total} path={path} />
