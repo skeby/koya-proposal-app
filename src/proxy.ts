@@ -32,5 +32,5 @@ export async function proxy(request: NextRequest) {
   return redirect
 }
 
-// The client page, the Resend webhook and static files need no session.
-export const config = { matcher: ["/((?!p/|api/|_next/|favicon.ico|icon.svg|robots.txt).*)"] }
+// The client page, the Resend webhook and static files need no session. A browser refuses sw.js if it is sent on to the sign-in page.
+export const config = { matcher: ["/((?!p/|api/|_next/|favicon.ico|icon.svg|icon-\\d+.png|app.webmanifest|sw.js|robots.txt).*)"] }

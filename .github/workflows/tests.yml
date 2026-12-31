@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [e2e, e2e_more, e2e_roles, e2e_review, e2e_feedback, e2e_flow]
+        suite: [e2e, e2e_more, e2e_roles, e2e_review, e2e_feedback, e2e_flow, e2e_push]
     services:
       postgres:
         image: postgres:17

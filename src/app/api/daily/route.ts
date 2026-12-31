@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto"
 import { alertFailure } from "@/lib/delivery"
-import { emailNotifications } from "@/lib/notify"
+import { tellPeople } from "@/lib/notify"
 import { rpc } from "@/lib/supabase/admin"
 
 export const maxDuration = 60
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     // It changes many rows at once, so it can lose against someone who decides at that moment. Nothing is saved then, and a second try is enough.
     const { waiting, reminded, tell } = await check().catch(check)
     let emails = 0
-    for (const id of tell) emails += await emailNotifications(id)
+    for (const id of tell) emails += await tellPeople(id)
     return Response.json({ waiting: waiting.length, reminded, emails })
   } catch (error) {
     alertFailure({ id: null, company_name: "all proposals" }, null, "Daily check", "The daily check did not finish. Proposals that are waiting were not followed up today.", String(error))

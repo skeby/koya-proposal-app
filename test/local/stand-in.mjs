@@ -1,7 +1,7 @@
 // Local stand-ins for Supabase, Claude and Resend, so the whole app can run on plain
 // Postgres with no accounts. For tests only: passwords are plain text and nothing is safe.
 //   node test/local/stand-in.mjs     (ports 54400 Supabase, 54401 Claude, 54402 Resend)
-import { createHmac, randomUUID } from "node:crypto"
+import { createDecipheriv, createECDH, createHmac, hkdfSync, randomUUID } from "node:crypto"
 import http from "node:http"
 import pg from "pg"
 
@@ -111,7 +111,18 @@ http.createServer(async (req, res) => {
 }).listen(54400)
 
 // ---------- Claude. The tests set `mode` to make it fail in different ways. ----------
-const state = { claude: "ok", resend: "ok", asked: [], emails: [], keys: {}, posted: [] }
+/** The browser of the tests: what its maker would hand over, so the push messages can be opened here like in a browser. */
+const browser = createECDH("prime256v1"), secret = Buffer.from("a secret of 16 b")
+browser.generateKeys()
+const state = { claude: "ok", resend: "ok", asked: [], emails: [], keys: {}, posted: [], pushed: [], browser: { p256dh: browser.getPublicKey("base64url"), auth: secret.toString("base64url") } }
+function openPush(body) {
+  const salt = body.subarray(0, 16), length = body[20], server = body.subarray(21, 21 + length), text = body.subarray(21 + length)
+  const key = hkdfSync("sha256", browser.computeSecret(server), secret, Buffer.concat([Buffer.from("WebPush: info\0"), browser.getPublicKey(), server]), 32)
+  const from = (name, bytes) => Buffer.from(hkdfSync("sha256", key, salt, Buffer.from(`Content-Encoding: ${name}\0`), bytes))
+  const open = createDecipheriv("aes-128-gcm", from("aes128gcm", 16), from("nonce", 12)); open.setAuthTag(text.subarray(-16))
+  const plain = Buffer.concat([open.update(text.subarray(0, -16)), open.final()])
+  return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)))
+}
 http.createServer(async (req, res) => {
   const body = await read(req)
   const j = JSON.parse(body.length ? body : "{}")
@@ -177,6 +188,12 @@ http.createServer(async (req, res) => {
   const body = await read(req)
   if (req.url === "/files") return reply(res, 200, [...files.keys()])
   if (req.url === "/state") { if (req.method === "POST") Object.assign(state, JSON.parse(body)); return reply(res, 200, state) }
+  if (req.url.startsWith("/push/")) {
+    if (state.push === "gone") return reply(res, 410, {})
+    if (state.push === "down") { state.refused = (state.refused ?? 0) + 1; return reply(res, 503, {}) }
+    state.pushed.push({ to: req.url.slice(6), ttl: req.headers.ttl, signed: /^vapid t=/.test(req.headers.authorization ?? ""), ...openPush(body) })
+    return reply(res, 201, {})
+  }
   const j = JSON.parse(body.length ? body : "{}")
   // The team's channel, for ALERT_WEBHOOK_URL.
   if (req.url === "/alerts") { state.posted.push(j); return reply(res, state.channel === "down" ? 500 : 200, {}) }

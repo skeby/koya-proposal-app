@@ -150,7 +150,7 @@ const Waits = ({ at }: { at: string }) => <span className={isLate(at) ? "text-wa
 const whoDid = (e: Dashboard["latest"][number], me: string) => (e.actor_id === me ? "you" : e.actor_id ? e.actor ?? "someone" : e.type.startsWith("email.") ? "email service" : "the app")
 
 /** Both lists have room for five rows of the same height, so their lines run on from one card to the other. */
-const LIST = "flex flex-1 flex-col text-sm xl:min-h-[20.25rem]"
+const LIST = "flex flex-1 flex-col text-sm lg:min-h-[20.25rem]"
 const More = ({ href, children }: { href: string; children: string }) => <Link href={href} className="hover:text-foreground underline underline-offset-4">{children}</Link>
 
 /** Two lines, and the whole row is the link. */

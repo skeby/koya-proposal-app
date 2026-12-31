@@ -1043,6 +1043,43 @@ describe("notifications", () => {
     for (let n = 0; n < 45; n++) { await call("withdraw_proposal", sales, id); await submit(id); sent += (await call("take_notification_emails", id)).length }
     expect(sent).toBe(40)
   })
+  const P256 = "B".repeat(87), AUTH = "a".repeat(22), save = (who: string, name: string) => call("save_push", who, `https://fcm.googleapis.com/fcm/send/${name}`, P256, AUTH) as Promise<string>
+  const review = (who: string) => call("set_approval_flow", admin, [{ name: "Review", from: null, people: [who] }], 1).then(() => db.query("update approval_flow set version=1"))
+  const browsers = async () => (await db.query("select user_id, split_part(endpoint, 'send/', 2) as name from private.push_browsers order by saved_at")).rows.map((b) => [b.user_id, b.name])
+  beforeEach(async () => { await db.query("truncate private.push_browsers, private.notification_emails") })
+  it("sends a push to every browser of whoever is asked, once, and still emails them", async () => {
+    await save(boss, "laptop"); await save(boss, "phone"); await save(sales, "sales"); await review(boss)
+    const id = await draft(); await submit(id)
+    const due = await call("take_pushes", id)
+    expect(due).toHaveLength(1); expect(due[0]).toMatchObject({ kind: "submitted", actor: "sales", company: "Palmgrove", proposal_id: id })
+    expect(due[0].browsers.map((b: { endpoint: string }) => b.endpoint.split("send/")[1]).sort()).toEqual(["laptop", "phone"])
+    expect(await call("take_pushes", id)).toEqual([]); expect(await call("take_notification_emails", id)).toHaveLength(1)
+    await decide(id); expect((await call("take_pushes", id)).map((d: { kind: string; browsers: unknown[] }) => [d.kind, d.browsers.length])).toEqual([["approved", 1]])
+  })
+  it("does not bring back what was read, what is old, or what came before a browser agreed", async () => {
+    await review(boss); const id = await draft(); await submit(id)
+    expect(await call("take_pushes", id)).toEqual([]); await save(boss, "late"); expect(await call("take_pushes", id)).toEqual([])
+    await db.query("update notifications set pushed_at = null, created_at = now() - interval '2 hours'"); expect(await call("take_pushes", id)).toEqual([])
+    await db.query("update notifications set created_at = now(), read_at = now()"); expect(await call("take_pushes", id)).toEqual([])
+    await db.query("update notifications set read_at = null"); expect(await call("take_pushes", id)).toHaveLength(1)
+  })
+  it("waits for an email that is being handed out, and does not skip the push", async () => {
+    await save(boss, "laptop"); await review(boss); const id = await draft(); await submit(id)
+    const mail = new pg.Client(`${base}/koya_test`); await mail.connect()
+    try {
+      await mail.query("begin"); expect((await mail.query("select take_notification_emails($1) as out", [id])).rows[0].out).toHaveLength(1)
+      const push = call("take_pushes", id); await new Promise((r) => setTimeout(r, 150)); await mail.query("commit")
+      expect(await push).toHaveLength(1)
+    } finally { await mail.end() }
+  })
+  it("gives a browser to whoever signed in there last, keeps ten for one person, and forgets it on request", async () => {
+    const id = await save(sales, "shared"); expect(await save(boss, "shared")).toBe(id); expect(await browsers()).toEqual([[boss, "shared"]])
+    for (let n = 0; n < 12; n++) await save(boss, `b${n}`)
+    expect((await browsers()).map(([, name]) => name)).toEqual(Array.from({ length: 10 }, (_, n) => `b${n + 2}`))
+    await call("drop_push", JSON.stringify([await save(sales, "mine")])); expect((await browsers()).filter(([who]) => who === sales)).toEqual([])
+    await refuses(save(stranger, "x"), /no role/); await refuses(call("save_push", boss, "https://a.example/1", "short", AUTH), /check constraint/)
+    await refuses(as(boss, "select * from private.push_browsers"), /permission denied/); await refuses(as(boss, `select take_pushes('${id}')`), /permission denied/)
+  })
   it("follows a change of the sign-in address, and nobody else's changes", async () => {
     const { email } = await row("select email from auth.users where id=$1", boss), others = "select string_agg(email, ',' order by id) s from profiles where id <> $1"
     const before = (await row(others, boss)).s

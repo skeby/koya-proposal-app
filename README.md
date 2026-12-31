@@ -28,6 +28,7 @@ If Claude, the approval, the PDF, the email or the logging fails, the page says 
 5. Optional: for faster reports, add a Resend webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`. The webhook stays off until that is set.
 6. Optional: to have alerts in a channel, create an incoming webhook in Slack or Discord and put its address in `ALERT_WEBHOOK_URL`. Anyone who has that address can post there, so treat it like a password. Any other address gets the parts of the alert as JSON.
 7. For the daily check, put a random text of at least 16 characters in `CRON_SECRET`. Vercel calls `/api/daily` once a day (`vercel.json`, between 08:00 and 09:00 in Lagos) and sends that text with it. It reminds whoever was asked of proposals that have waited for more than a day, and asks one more person. It also reads the database every day, which keeps Supabase's free plan from pausing the project. Without the secret the check stays off. It runs on its own and no page mentions it. If it has not run for two days, whoever runs the app gets an alert email.
+8. Optional: for push notifications, make a key pair with `npx web-push generate-vapid-keys` and put it in `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. Keep the private one secret, and keep both the same later: a browser that agreed belongs to one pair. Without them, notifications only pop up while a tab is open.
 
 ### Accounts
 
@@ -69,14 +70,14 @@ The app says "AI" and never names the model. To change it, edit `src/lib/ai/mode
 bash test/local/preview.sh
 ```
 
-This needs Node 22 or newer and no account, key or database. It starts its own Postgres with made-up proposals and stand-ins for Supabase, Claude and Resend, and prints the address and four accounts, one for each role. It cannot reach the live app, whatever is in `.env.local`, and nothing is sent.
+This needs Node 22 or newer and no account, key or database. It starts its own Postgres with made-up proposals and stand-ins for Supabase, Claude and Resend, and prints the address and four accounts, one for each role. It cannot reach the live app, whatever is in `.env.local`, and no email is sent. If you turn on push notifications there, the made-up ones travel through the service of your browser's maker, encrypted, as they do in the live app.
 
 ## Tests
 
 ```bash
 pnpm typecheck
 pnpm test                         # database rules, roles, stages, clients, text rules, notes, dashboard, the PDF and file reading
-bash test/browser.sh              # all six browser suites
+bash test/browser.sh              # all seven browser suites
 bash test/browser.sh e2e          # the full flow, and delivery reports from Resend
 bash test/browser.sh e2e_more     # review fixes, filling from notes and the dashboard
 bash test/browser.sh e2e_roles    # clients, the team page and each role
@@ -87,4 +88,4 @@ bash test/browser.sh e2e_flow     # the stages of approval, who is asked, and on
 
 GitHub runs all of this on every push (`.github/workflows/tests.yml`), except when only documents changed. The result is under Actions, and next to the commit. If a browser test fails, its screenshots are attached to the run. Vercel deploys `main` without waiting for the tests, so run them before pushing.
 
-All of them need Postgres on port 54329. The browser tests also need Python with Playwright, and `pdftotext`. They build the app with the settings in `test/local/env.example` and never with `.env.local`, on local stand-ins for Supabase, Claude and Resend, so nothing is sent and no key is used. `test/local/scale.sql` fills a database with 500 people, 20,000 clients and 50,000 proposals, to time the lists. `test/live-notes.md` has six sample notes for checking the live app by hand. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).
+All of them need Postgres on port 54329. The browser tests also need Python with Playwright, and `pdftotext`. They build the app with the settings in `test/local/env.example` and never with `.env.local`, on local stand-ins for Supabase, Claude, Resend and the push services, so nothing is sent and no key is used. `test/local/scale.sql` fills a database with 500 people, 20,000 clients and 50,000 proposals, to time the lists. `test/live-notes.md` has six sample notes for checking the live app by hand. Results are in [docs/TEST-LOG.md](docs/TEST-LOG.md).

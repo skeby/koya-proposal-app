@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { setNotifyByEmail } from "@/app/actions"
-import { browserNoticesOn, browserPermission, setBrowserNotices, turnOnBrowserNotices } from "@/components/browser-notices"
+import { browserNoticesOn, browserPermission, onNoticesChange, pushOn, turnOffBrowserNotices, turnOnBrowserNotices } from "@/components/browser-notices"
 import { useAction } from "@/components/use-action"
 import { Switch } from "@/components/ui/switch"
 
@@ -33,18 +33,18 @@ export function NotificationSettings(props: { email: string; on: boolean }) {
 
 /** Only the browser knows the answer, so the server cannot draw this switch. */
 function BrowserRow() {
-  const [state, setState] = useState<{ permission: string; on: boolean } | null>(null)
-  const look = () => setState({ permission: browserPermission(), on: browserNoticesOn() })
-  useEffect(look, [])
+  const [state, setState] = useState<{ permission: string; on: boolean; closed: boolean } | null>(null)
+  const look = () => setState({ permission: browserPermission(), on: browserNoticesOn(), closed: pushOn() })
+  useEffect(() => { look(); return onNoticesChange(look) }, [])
   const flip = async (on: boolean) => {
-    if (on) await turnOnBrowserNotices(); else setBrowserNotices(false)
+    if (on) await turnOnBrowserNotices(); else await turnOffBrowserNotices()
     look()
   }
-  const note = state?.permission === "missing" ? "This browser cannot show notifications."
+  const note = state?.permission === "missing" ? /iphone|ipad/i.test(navigator.userAgent) ? "On an iPhone or iPad, first add the app to your Home Screen (Share, Add to Home Screen) and open it from there." : "This browser cannot show notifications."
     : state?.permission === "denied" ? "This browser blocks notifications from the app. Allow them in the site settings, beside the address bar, then reload the page."
-    : "Pop up on this computer while the app is open and you are doing something else. Set separately in each browser."
+    : `Shown on this device ${state?.on && !state.closed ? "while the app is open and you are doing something else. This browser cannot get them while it is closed" : "when you are doing something else, also while the app is closed"}. Set separately in each browser.`
   return (
-    <Row title="Desktop notifications" id="browser-title" note={note}
+    <Row title="Push notifications" id="browser-title" note={note}
       control={<Switch aria-labelledby="browser-title" checked={state?.on ?? false} disabled={!state || state.permission === "missing" || state.permission === "denied"} onCheckedChange={(on) => void flip(on)} />} />
   )
 }

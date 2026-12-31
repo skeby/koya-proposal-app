@@ -49,4 +49,4 @@ Open http://localhost:3000
   Sales manager  manager@koya.test     manager-local
   Admin          admin@koya.test       admin-local
 
-Everything here is made up, the texts are fixed, and nothing is sent. Ctrl+C stops it.`)
+Everything here is made up, the texts are fixed, and no email is sent. Ctrl+C stops it.`)

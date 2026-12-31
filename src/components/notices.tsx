@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { createContext, use, useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { toast } from "sonner"
 import { readNotifications } from "@/app/actions"
-import { browserNoticesOn, browserPermission, notNow, offerBrowserNotices, showNotice, turnOnBrowserNotices } from "@/components/browser-notices"
+import { browserNoticesOn, browserPermission, keepPush, notNow, offerBrowserNotices, pushOn, showNotice, turnOnBrowserNotices } from "@/components/browser-notices"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -16,16 +16,17 @@ import { cn } from "@/lib/utils"
 /** `latest` is the newest log entry this person can see. When it moves, something on the screen may be out of date. */
 export type Pulse = { notices: Notice[]; latest: number }
 
-const EVERY = 20_000
+const EVERY = 60_000
 type Shared = { notices: Notice[]; read: (ids: number[]) => void; open: boolean; setOpen: (open: boolean) => void }
 const Notices = createContext<Shared>({ notices: [], read: () => {}, open: false, setOpen: () => {} })
 
 /**
- * Keeps an open page honest. Every 20 seconds it asks for one small answer: is there anything new for me? Only when
- * something changed is the page read again. `server` is what the page itself was made with, so a person's own change,
+ * Keeps an open page honest. It asks for one small answer: is there anything new for me? Once a minute while someone can see the page,
+ * when they come back to it or go to another one, and at once when a push notification arrives. A hidden page does not ask. Only when something changed is
+ * the page read again. `server` is what the page itself was made with, so a person's own change,
  * which already refreshed the page, does not refresh it twice.
  */
-export function NoticesProvider({ server, children }: { server: Pulse; children: React.ReactNode }) {
+export function NoticesProvider({ server, me, pushKey, children }: { server: Pulse; me: string; pushKey: string | null; children: React.ReactNode }) {
   const router = useRouter(), path = usePathname()
   const [from, setFrom] = useState(server)
   const [pulse, setPulse] = useState(server)
@@ -48,12 +49,13 @@ export function NoticesProvider({ server, children }: { server: Pulse; children:
   const tell = (n: Notice) => {
     if (document.visibilityState === "visible" && document.hasFocus()) {
       toast(n.title, { description: n.body, action: { label: "Open", onClick: () => router.push(n.href) } })
-    } else if (browserNoticesOn()) showNotice(n.title, n.body, `koya-${n.id}`, () => router.push(n.href))
+    } else if (browserNoticesOn() && !pushOn()) showNotice(n.title, n.body, `koya-${n.id}`, () => router.push(n.href))
   }
 
+  const last = useRef(0)
   const look = useEffectEvent(async () => {
-    // Nobody is looking, and nobody asked to be called.
-    if (document.visibilityState === "hidden" && !browserNoticesOn()) return
+    // Nobody is looking. Only a browser that cannot get push notifications still needs this page to look for them.
+    if (document.visibilityState === "hidden" && (pushOn() || !browserNoticesOn())) return
     let next: Pulse
     try {
       // Signed out: the answer is a redirect, and the next click says so.
@@ -69,12 +71,32 @@ export function NoticesProvider({ server, children }: { server: Pulse; children:
     if (moved) router.refresh()
   })
   useEffect(() => {
-    let last = Date.now()
-    const now = () => { if (document.visibilityState === "visible" && Date.now() - last > 2_000) { last = Date.now(); void look() } }
-    const timer = setInterval(() => { last = Date.now(); void look() }, EVERY)
+    last.current = Date.now()
+    const now = () => { if (document.visibilityState === "visible" && Date.now() - last.current > 2_000) { last.current = Date.now(); void look() } }
+    const timer = setInterval(() => { last.current = Date.now(); void look() }, EVERY)
     window.addEventListener("focus", now)
     document.addEventListener("visibilitychange", now)
     return () => { clearInterval(timer); window.removeEventListener("focus", now); document.removeEventListener("visibilitychange", now) }
+  }, [])
+
+  // A page that someone just left comes back from memory, so it may be older than what a colleague did since.
+  const arrived = useRef(path)
+  useEffect(() => {
+    if (arrived.current === path) return
+    arrived.current = path
+    const timer = setTimeout(() => { last.current = Date.now(); void look() }, Math.max(0, last.current + 2_000 - Date.now()))
+    return () => clearTimeout(timer)
+  }, [path])
+  useEffect(() => { void keepPush(pushKey) }, [pushKey, me])
+  // What public/sw.js says to open pages: something is new, or a notification was clicked.
+  const heard = useEffectEvent((event: MessageEvent) => {
+    if (event.data?.koya === "look") void look()
+    if (event.data?.koya === "open" && typeof event.data.href === "string") router.push(event.data.href)
+  })
+  useEffect(() => {
+    const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined
+    worker?.addEventListener("message", heard)
+    return () => worker?.removeEventListener("message", heard)
   }, [])
 
   // Staying on the proposal for a second is reading what the bell says about it. Any sooner would also change the page
@@ -104,7 +126,7 @@ function Offer() {
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2 pr-2 pl-4 text-sm">
-      <p>Get desktop notifications?</p>
+      <p>Get push notifications?</p>
       <div className="flex max-sm:-ml-3"><Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => { notNow(); setShown(false) }}>Not now</Button><Button size="sm" variant="secondary" onClick={() => void accept()}>Turn on</Button></div>
     </div>
   )

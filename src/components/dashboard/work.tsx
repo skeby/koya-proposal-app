@@ -20,12 +20,12 @@ export function Work({ groups }: { groups: Group[] }) {
       <div className={HEAD}>
         <TabsList variant="line" aria-label="Your work" className="h-full! min-w-0 justify-start gap-5 overflow-x-auto overflow-y-hidden rounded-none p-0 [scrollbar-width:none]">
           {groups.map((g) => (
-            <TabsTrigger key={g.title} value={g.title} className="text-muted-foreground h-full flex-none items-baseline gap-2 rounded-none border-0 px-0 py-3 text-base leading-6 group-data-[orientation=horizontal]/tabs:after:bottom-0">
+            <TabsTrigger key={g.title} value={g.title} className={cn("text-muted-foreground h-full flex-none items-baseline gap-2 rounded-none border-0 px-0 py-3 text-base leading-6 group-data-[orientation=horizontal]/tabs:after:bottom-0", groups.length === 1 && "after:hidden")}>
               {g.title}<span className={cn("text-sm font-normal", g.tone ?? "text-muted-foreground")}>{g.count.toLocaleString("en")}</span>
             </TabsTrigger>
           ))}
         </TabsList>
-        <span className={cn("text-muted-foreground text-sm whitespace-nowrap", groups.length > 1 && "max-sm:hidden")}>{open.link}</span>
+        <span className={cn("text-muted-foreground text-sm whitespace-nowrap", groups.length > 1 && "@max-lg:hidden")}>{open.link}</span>
       </div>
       {groups.map((g) => <TabsContent key={g.title} value={g.title} className="flex flex-col focus-visible:outline-2">{g.rows}</TabsContent>)}
     </Tabs>

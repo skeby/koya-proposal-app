@@ -25,7 +25,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Texts say what happens, not who did it: no "The AI", no model names.
 - Approval belongs to one exact version. Any edit returns the proposal to Draft.
 - Regenerating a section never changes the other sections.
-- Notifications are made by the database from the log (`private.notify`), never by a page.
+- Notifications are made by the database from the log (`private.notify`), never by a page. `tellPeople` sends them out, as a push and by email. `public/sw.js` only shows them: it never keeps a page or answers a request.
 - Error text on a page is for people who are not technical: what happened, whether their work is safe, what to do. The technical reason goes in `detail.raw`, which only admins see.
 - Write the delivery row before sending. Reuse its idempotency key on every retry.
 - Every failure records its step and reason, shows in the app, and can be retried. A logged failure is not a handled one.

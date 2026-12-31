@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 30 December 2026: 465 database, approval, text, notes, price, alert, dashboard, PDF and file tests, 413 browser checks and 8 webhook checks, all passing.
+Results on the current version, 31 December 2026: 472 database, approval, text, notes, price, alert, push, dashboard, PDF and file tests, 440 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -508,13 +508,27 @@ The layout was then measured at twice its size. The columns of the upper row did
 
 After it: 465 code tests and 413 browser checks, all passing.
 
+## Push notifications, 31 December
+
+An open page used to ask every 20 seconds, hidden ones too. The server now sends a push to each browser that agreed, a page asks once a minute while someone can see it, and a hidden one does not ask.
+
+| Failed first | Fix |
+| --- | --- |
+| With the push and the email handed out at the same moment, the push reached nobody | Both mark the same notification, and one skipped it because the other was marking it. They are handed out one after the other, and the push waits instead of skipping. A test that holds the email open fails when the mistake is put back |
+| With the slower look, a page that comes back from memory could stay old for a minute | The app also looks when someone goes to another page |
+| The reduced browser that the other tests use never shows a notification | The new suite, `e2e_push`, uses the full one |
+
+The message is encrypted by the app, opened by the stand-in the way a browser does it, and handed to the real service worker. Only the address that the browser's maker gives out is made up, because it cannot be reached from the tests. Also covered: signing out, another person in the same browser, several browsers, a service that is down, a browser that is gone, and addresses that belong to nobody's browser.
+
+After it: 472 code tests and 440 browser checks, all passing.
+
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.
 - Scripts in the page are not limited by the Content-Security-Policy yet.
 - Someone who has a shared password could change it through Supabase's own address. Accounts should belong to one person.
-- Notifications in the browser need an open tab. With every tab closed, only the email arrives.
-- An open page notices someone else's change within 20 seconds, not at once. Decisions and sends are checked on the server, so an old page can show an old state but not act on it.
+- A push notification needs the browser to be running, and on an iPhone the app has to be on the Home Screen. A browser that blocks push falls back to an open tab. The email arrives either way.
+- An open page notices someone else's change within a minute, or at once with push notifications on. Decisions and sends are checked on the server, so an old page can show an old state but not act on it.
 - A deal can be split into two proposals to stay below the price of a stage. The approver sees the client's other proposals.
 - Names and prices misheard in a call transcript cannot be detected. People have to read the fields before saving.
 - Scans are refused. Reading them would need a separate text recognition step.

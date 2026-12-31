@@ -3,13 +3,14 @@ import { after } from "next/server"
 import { appUrl } from "@/lib/env"
 import { sendNotification } from "@/lib/email/send"
 import { wording } from "@/lib/notifications"
+import { sendPushes, takePushes } from "@/lib/push"
 import { rpc } from "@/lib/supabase/admin"
 import type { NotificationKind } from "@/lib/types"
 
 type Due = { id: number; kind: NotificationKind; note: string | null; to: string; actor: string | null; company: string; proposal_id: string }
 
 /** Emails what is still unread about one proposal. The database hands each one out once. A failure is logged, and the app shows it anyway. */
-export async function emailNotifications(proposal: string): Promise<number> {
+async function emailNotifications(proposal: string): Promise<number> {
   const due = await rpc<Due[]>("take_notification_emails", { p_proposal: proposal })
   let sent = 0
   for (const n of due) {
@@ -24,5 +25,14 @@ export async function emailNotifications(proposal: string): Promise<number> {
   return sent
 }
 
-/** The same, after the page has answered, so nobody waits for an email. */
-export const notifyLater = (proposal: string) => after(() => emailNotifications(proposal).catch((e) => console.error("[notify]", e)))
+/** Tells people outside the app about one proposal: in their browsers and by email. One can fail while the other works. Gives back the number of emails. */
+export async function tellPeople(proposal: string): Promise<number> {
+  const problem = (e: unknown) => { console.error("[push]", e); return [] }
+  // Handed out before the emails and not beside them: both mark the same notifications, and the emails skip one that is being marked.
+  const due = await takePushes(proposal).catch(problem)
+  const [emails] = await Promise.all([emailNotifications(proposal), sendPushes(proposal, due).catch(problem)])
+  return emails
+}
+
+/** The same, after the page has answered, so nobody waits for it. */
+export const notifyLater = (proposal: string) => after(() => tellPeople(proposal).catch((e) => console.error("[notify]", e)))
