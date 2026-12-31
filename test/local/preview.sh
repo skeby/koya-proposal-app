@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 # Again after an update that brought another list of packages.
-[ node_modules/.modules.yaml -nt pnpm-lock.yaml ] || { npx -y pnpm@10 install --frozen-lockfile && touch node_modules/.modules.yaml; }
+cmp -s pnpm-lock.yaml node_modules/.pnpm/lock.yaml || npx -y pnpm@10 install --frozen-lockfile
 # A Postgres of its own, outside this folder, so that it is not part of the app.
 tools="${TMPDIR:-/tmp}/koya-preview"; mkdir -p "$tools"
 [ -d "$tools/node_modules/embedded-postgres" ] || (cd "$tools" && echo '{}' > package.json && npm install --silent --no-audit --no-fund embedded-postgres@17.12.0-beta.19)
