@@ -552,6 +552,21 @@ Fourteen of the new rules were broken one at a time, such as a link that is too 
 
 After it: 496 code tests and 507 browser checks, all passing.
 
+## Designed emails, 31 December
+
+Every email except the one to the client was plain text, and that one had no design. They now share one layout (`src/lib/email/layout.ts`). The client's email starts with the cover of the proposal. Emails to colleagues show where the proposal stands, the client, the price and one button. The plain text that goes with each email is made from the same parts.
+
+| What was wrong first | Fix |
+|---|---|
+| On a phone, three facts beside each other cut a long name in two: "Chukwueme / ka" | They stand under each other on a phone |
+| "Tunde Bakare, Koya Talent" broke over two lines on a computer, because all columns were equally wide | A column is as wide as its text needs |
+| The small print at the end was black like the rest: a rule for paragraphs won over the grey around them | Only table cells get the dark colour from that rule |
+| The preview on the Email page showed the cover and hid the letter below it | The frame is as high as a usual email, on a computer and on a phone. A test compares the two |
+
+The layout uses tables and styles on each element, because Outlook on Windows and Gmail leave out much of what browsers know. A test looks for anything they cannot draw. How each mail program shows the emails was not tried one by one.
+
+After it: 504 code tests and 512 browser checks, all passing.
+
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.

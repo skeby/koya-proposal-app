@@ -25,7 +25,7 @@ export function JoinForm({ token, email }: { token: string; email: string }) {
           <Input id="password" name="password" type={shown ? "text" : "password"} autoComplete="new-password" required autoFocus minLength={MIN_PASSWORD} className="pr-10" value={password} onChange={(e) => setPassword(e.target.value)} aria-describedby="password-hint" />
           <Button type="button" variant="ghost" size="icon" className="absolute top-0 right-0 size-9" aria-label={shown ? "Hide the password" : "Show the password"} onClick={() => setShown(!shown)}>{shown ? <EyeOffIcon /> : <EyeIcon />}</Button>
         </div>
-        <p id="password-hint" className="text-muted-foreground text-xs">At least {MIN_PASSWORD} characters. Do not use one from another site.</p></div>
+        <p id="password-hint" className="text-muted-foreground text-xs">At least {MIN_PASSWORD} characters.</p></div>
       <Button type="submit" disabled={busy}>{busy && <Spinner />}Save and sign in</Button>
     </form>
   )

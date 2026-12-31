@@ -1,3 +1,4 @@
+import type { Letter } from "@/lib/email/layout"
 import type { NotificationKind } from "@/lib/types"
 
 /** One notification as it is shown in the app, by the browser and in an email. */
@@ -15,4 +16,15 @@ export function wording(n: { kind: NotificationKind; company: string; actor: str
     case "not_delivered": return { title: `${n.company} did not get the email`, body: "Check the client's address, then send it again.", href: `${page}/email` }
     case "pdf_failed": return { title: `The PDF for ${n.company} could not be made`, body: "The approval is kept. Create the PDF again, then send it.", href: `${page}/email` }
   }
+}
+
+/** What an email adds to those words: where the proposal stands, and what its button says. */
+export const IN_EMAIL: Record<NotificationKind, { status: NonNullable<Letter["status"]>; button: string }> = {
+  submitted: { status: { text: "Waiting for you", tone: "wait" }, button: "Review the proposal" },
+  reminder: { status: { text: "Still waiting for you", tone: "wait" }, button: "Review the proposal" },
+  stuck: { status: { text: "Nobody can decide", tone: "bad" }, button: "Open the proposal" },
+  approved: { status: { text: "Approved", tone: "good" }, button: "Check the email and send" },
+  changes_requested: { status: { text: "Changes needed", tone: "wait" }, button: "Open the proposal" },
+  not_delivered: { status: { text: "Not delivered", tone: "bad" }, button: "See what happened" },
+  pdf_failed: { status: { text: "PDF failed", tone: "bad" }, button: "Create the PDF again" },
 }

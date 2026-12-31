@@ -93,6 +93,8 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 
 **Email preview:** the preview and the sent email come from the same code, so they cannot differ. The wording comes from the template and is not editable at the Send step, so nothing unapproved reaches the client.
 
+**How the emails look:** all of them share one layout (`src/lib/email/layout.ts`), black and white with one grey panel and one button. The client's email starts with the cover of the proposal: title, who it is for, who wrote it and the date. Emails to colleagues show where the proposal stands, the client and the price. Each email also goes out as plain text with the same words.
+
 **Accounts:** public sign-up is off. An admin adds people on the Team page with their name, address and role. The app makes the account without a password and emails a link that works once, within 7 days. The role only counts once the person has chosen a password, so until then they see nothing and no proposal is given to them. The database keeps a fingerprint of the link, never the link. The same page sends a link to someone who forgot their password, which works for 24 hours; their old password works until then, and a new one ends every other session. The app sends at most 20 such links a day, because these emails share Resend's limit with the ones to clients. The first admin is still made in Supabase.
 
 ## Data and Claude calls

@@ -49,5 +49,5 @@ Open http://localhost:3000
   Sales manager  manager@koya.test     manager-local
   Admin          admin@koya.test       admin-local
 
-Everything here is made up, the texts are fixed, and it starts afresh each time. No email is sent: each one is shown
-below with its link, so you can open an invitation for someone you add. Use a private window for that. Ctrl+C stops it.`)
+Everything here is made up, the texts are fixed, and it starts afresh each time. No email is sent: for each one there is
+an address below that shows it, with working buttons. Open an invitation in a private window. Ctrl+C stops it.`)

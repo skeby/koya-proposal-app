@@ -210,6 +210,9 @@ http.createServer(async (req, res) => {
   const j = JSON.parse(body.length ? body : "{}")
   // The team's channel, for ALERT_WEBHOOK_URL.
   if (req.url === "/alerts") { state.posted.push(j); return reply(res, state.channel === "down" ? 500 : 200, {}) }
+  // Any email as it looks, to open in a browser.
+  const seen = state.emails.find((e) => req.url === `/look/${e.id}`)
+  if (seen) { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(seen.html ?? `<pre>${seen.text.replace(/</g, "&lt;")}</pre>`) }
   const asked = /^\/emails\/([\w-]+)$/.exec(req.url)
   if (req.method === "GET" && asked) {
     if (state.lookup === "restricted") return reply(res, 401, { statusCode: 401, name: "restricted_api_key", message: "This API key is restricted to only send emails" })
@@ -223,8 +226,8 @@ http.createServer(async (req, res) => {
   const id = randomUUID()
   if (key) state.keys[key] = id
   state.emails.push({ id, key, to: j.to, replyTo: j.reply_to, subject: j.subject, text: j.text, html: j.html, tags: j.tags, attachment: j.attachments?.[0]?.filename, bytes: j.attachments?.[0]?.content?.length ?? 0 })
-  // Nobody gets these emails, so the preview shows what they would have, with the link in them.
-  if (process.env.SHOW_EMAILS) console.log(`\nEmail to ${[j.to].flat().join(", ")}: ${j.subject}${/https?:\/\/\S+/.exec(j.text ?? "")?.[0].replace(/^/, "\n  ") ?? ""}`)
+  // Nobody gets these emails, so the preview says where to look at each one.
+  if (process.env.SHOW_EMAILS) console.log(`\nEmail to ${[j.to].flat().join(", ")}: ${j.subject}\n  http://localhost:54402/look/${id}`)
   // "lost": the email goes out, but the answer never arrives.
   if (state.resend === "lost") return req.socket.destroy()
   reply(res, 200, { id })

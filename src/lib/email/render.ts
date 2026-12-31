@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto"
+import { clientPage } from "@/lib/email/layout"
+import { buildDocument, canTighten } from "@/lib/proposal/document"
 import { isBlank } from "@/lib/proposal/fields"
 import type { Content } from "@/lib/types"
 
@@ -17,9 +19,6 @@ export type ClientEmail = {
   /** Template details with no value. Sending is refused while there are any. */
   missing: string[]
 }
-
-const escape = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 
 const oneLine = (s: string) => s.replace(/[\r\n\t]+/g, " ").trim()
 
@@ -41,7 +40,8 @@ export function renderClientEmail(input: { content: Content; link: string; from:
     "If you have any questions or would like to make adjustments, feel free to reach out. We are happy to iterate with you.",
     "Looking forward to hearing your thoughts.",
   ]
-  const p = (s: string) => `<p style="margin:0 0 16px">${escape(s)}</p>`
+  // The same title and facts as on the cover of the proposal, so the two match.
+  const cover = buildDocument(input.content)
 
   return {
     from: input.from,
@@ -49,15 +49,11 @@ export function renderClientEmail(input: { content: Content; link: string; from:
     replyTo: input.replyTo,
     subject: `Proposal for ${company}`,
     text: [...before, `You can view the proposal here: ${input.link}`, ...after, `Best regards,\n${sender}\nKoya Talent`].join("\n\n"),
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
-<body style="margin:0;padding:24px;background:#ffffff;color:#171717;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6">
-<div style="max-width:560px;margin:0 auto;overflow-wrap:anywhere">
-${before.map(p).join("\n")}
-<p style="margin:0 0 12px"><a href="${escape(input.link)}" style="display:inline-block;background:#171717;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">View the proposal</a></p>
-<p style="margin:0 0 24px;font-size:13px;color:#525252">Or open this link: <a href="${escape(input.link)}" style="color:#525252">${escape(input.link)}</a></p>
-${after.map(p).join("\n")}
-<p style="margin:0">Best regards,<br>${escape(sender)}<br>Koya Talent</p>
-</div></body></html>`,
+    html: clientPage({
+      title: `Proposal for ${company}`, tight: canTighten(company),
+      facts: cover.facts.flatMap((f): [string, string][] => (f.value ? [[f.label, oneLine(f.value)]] : [])),
+      before, button: { label: "View the proposal", link: input.link }, after, signature: [sender, "Koya Talent"],
+    }),
     attachment: `Proposal for ${company}`.replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) + ".pdf",
     missing,
   }

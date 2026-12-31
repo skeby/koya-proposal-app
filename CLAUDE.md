@@ -41,6 +41,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Signed-in pages use the full width. Only the proposal itself and the client page have a fixed width.
 - Editor content: section list with status in the middle, live preview on the right.
 - Proposal: grey cover panel, section titles beside the text, cards for named lists, dark panels for timeline and price. The page and the PDF draw the same structure (`src/lib/proposal/document.ts`) and must look the same.
+- Emails: one layout (`src/lib/email/layout.ts`), black and white with one grey panel and one button. Tables and styles on each element only, because Outlook and Gmail leave out the rest. The plain text is made from the same parts.
 - The look to match is `../koya-ops-report/src/index.css`.
 
 ## Writing
