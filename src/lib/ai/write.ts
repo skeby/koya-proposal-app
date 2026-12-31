@@ -27,7 +27,7 @@ function readSections(raw: unknown, keys: readonly SectionKey[]): Sections {
 }
 
 export async function writeDraft(who: Who, given: Given): Promise<Sections> {
-  const raw = await askAI({ ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000, record: forProposal(who, "draft", WRITER) })
+  const raw = await askAI({ ...draftPrompt(given), purpose: "draft", model: WRITER, maxTokens: 12_000, about: who.proposal, record: forProposal(who, "draft", WRITER) })
   return readSections(raw, SECTION_KEYS)
 }
 
@@ -35,7 +35,7 @@ export async function rewriteSection(
   who: Who, given: Given & { sections: Sections; section: SectionKey; instruction: string }
 ): Promise<Sections> {
   const purpose = `section:${given.section}`
-  const raw = await askAI({ ...sectionPrompt(given), purpose, model: WRITER, maxTokens: 6_000, record: forProposal(who, purpose, WRITER) })
+  const raw = await askAI({ ...sectionPrompt(given), purpose, model: WRITER, maxTokens: 6_000, about: who.proposal, record: forProposal(who, purpose, WRITER) })
   return readSections(raw, [given.section])
 }
 
@@ -54,7 +54,7 @@ const checkShape = z.object({
 })
 
 export async function checkInputs(who: Who, given: Given): Promise<Omit<InputCheck, "inputs_hash" | "at">> {
-  const raw = await askAI({ ...checkPrompt(given), purpose: "input_check", model: CHECKER, maxTokens: 1_500, record: forProposal(who, "input_check", CHECKER) })
+  const raw = await askAI({ ...checkPrompt(given), purpose: "input_check", model: CHECKER, maxTokens: 1_500, about: who.proposal, record: forProposal(who, "input_check", CHECKER) })
   const parsed = checkShape.safeParse(raw)
   if (!parsed.success) throw new AIError("The input check gave an unusable answer.", parsed.error.message)
   const c = parsed.data

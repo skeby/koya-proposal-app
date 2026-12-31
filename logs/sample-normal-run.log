@@ -1,0 +1,18 @@
+2026-12-31T13:02:05.103Z INFO  app.started node=v22.23.5 mode=production database=localhost:54400 ai=localhost:54401 email=localhost:54402 alert_email=on alert_channel=on push=on daily_check=on
+2026-12-31T13:02:07.247Z INFO  sign_in.done by=ed08f56c
+2026-12-31T13:02:07.781Z INFO  sign_in.done by=05c8244a
+2026-12-31T13:02:08.441Z INFO  database.create_proposal id=91ff5565 by=ed08f56c ms=9
+2026-12-31T13:02:08.955Z INFO  database.begin_run id=91ff5565 by=ed08f56c ms=26
+2026-12-31T13:02:09.383Z INFO  ai.input_check id=91ff5565 tokens_in=1500 tokens_out=900 cost=$0.0006 tries=1 ms=410
+2026-12-31T13:02:09.396Z INFO  database.save_check id=91ff5565 by=ed08f56c ms=6
+2026-12-31T13:02:09.800Z INFO  ai.draft id=91ff5565 tokens_in=1500 tokens_out=900 cost=$0.0120 tries=1 ms=404
+2026-12-31T13:02:09.816Z INFO  database.save_run id=91ff5565 by=ed08f56c ms=9
+2026-12-31T13:02:10.471Z INFO  database.submit_proposal id=91ff5565 by=ed08f56c ms=17
+2026-12-31T13:02:10.545Z INFO  email.sent kind=notification resend=144c419f-794e-4ba1-8dd3-72a2618229a6 ms=5
+2026-12-31T13:02:11.446Z INFO  database.decide_proposal id=91ff5565 by=05c8244a ms=9
+2026-12-31T13:02:11.911Z INFO  pdf.created id=91ff5565 kilobytes=17 ms=459
+2026-12-31T13:02:11.916Z INFO  database.set_pdf delivery=ce804206 by=05c8244a ms=4
+2026-12-31T13:02:11.996Z INFO  email.sent kind=notification resend=903b70af-c943-4cc0-bfd4-cada9639463d ms=2
+2026-12-31T13:02:13.118Z INFO  database.begin_send id=91ff5565 delivery=ce804206 by=ed08f56c ms=6
+2026-12-31T13:02:13.124Z INFO  email.sent id=91ff5565 to=client resend=6503073b-759f-4c19-9c16-b7cde6328703
+2026-12-31T13:02:13.138Z INFO  database.finish_send delivery=ce804206 by=ed08f56c step=sent ms=9

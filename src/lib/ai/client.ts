@@ -1,6 +1,7 @@
 import "server-only"
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from "@anthropic-ai/sdk"
 import { env } from "@/lib/env"
+import { log as logLine, logError, short } from "@/lib/log"
 import { rpc } from "@/lib/supabase/admin"
 import { withoutNames, type Limit, type Model } from "./models"
 
@@ -47,6 +48,8 @@ const STOPPED: Record<string, string> = {
 type Outcome = { input: number; output: number; cost: number; ok: boolean; message: string | null; raw: string | null; ms: number }
 
 type Ask = {
+  /** The proposal it is for, if there is one yet. */
+  about?: string
   /** Where the call is recorded. A call for a proposal is logged with it. */
   record: (outcome: Outcome) => Promise<unknown>
   /** When a call needs longer than its model usually gets. */
@@ -84,9 +87,11 @@ export async function askAI(ask: Ask): Promise<unknown> {
   const limit = ask.limit ?? ask.model.limit
   let usage = { input: 0, output: 0 }
   let tries = 0
-  const log = (failure: AIError | null) =>
-    ask.record({ ...usage, cost: costOf(ask.model, usage.input, usage.output), ok: !failure, message: failure?.message ?? null, raw: failure?.raw ?? null, ms: Date.now() - started })
-      .catch((e) => console.error("[ai log]", ask.purpose, e))
+  const log = (failure: AIError | null) => {
+    logLine(failure ? "error" : "info", `ai.${ask.purpose}`, { id: short(ask.about), tokens_in: usage.input, tokens_out: usage.output, cost: `$${costOf(ask.model, usage.input, usage.output).toFixed(4)}`, tries, ms: Date.now() - started, reason: failure?.raw })
+    return ask.record({ ...usage, cost: costOf(ask.model, usage.input, usage.output), ok: !failure, message: failure?.message ?? null, raw: failure?.raw ?? null, ms: Date.now() - started })
+      .catch((e) => logError("ai.record", e))
+  }
 
   try {
     const client = new Anthropic({

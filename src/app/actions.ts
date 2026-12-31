@@ -15,6 +15,7 @@ import { again } from "@/lib/again"
 import { AppError, messageFor, type Result } from "@/lib/errors"
 import { notifyLater } from "@/lib/notify"
 import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
+import { log, logError, short } from "@/lib/log"
 import { checkedText, readFileText } from "@/lib/materials"
 import { buildFill, type Fill, type Source } from "@/lib/notes/fill"
 import { cleanText, FIELDS, intakeSchema, SECTION_KEYS, SECTION_TITLE, type SectionKey } from "@/lib/proposal/fields"
@@ -28,6 +29,7 @@ import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
 import { hashOf, mailLink, newToken, passwordProblem } from "@/lib/team"
 import { today } from "@/lib/today"
+import type { Me } from "@/lib/types"
 
 /** Runs an action and turns any error into a message for the screen. */
 async function attempt<T>(work: () => Promise<T>): Promise<Result<T>> {
@@ -53,7 +55,7 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
   const email = String(form.get("email") ?? "").trim()
   const password = String(form.get("password") ?? "")
   if (!email || !password) return "Enter your email and password."
-  let failed: string | null = null
+  let failed: string | null = null, me: Me | null = null
   try {
     const { error } = await (await userClient()).auth.signInWithPassword({ email, password })
     if (error) {
@@ -61,7 +63,9 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
         ? "Too many attempts. Wait a minute, then try again."
         : error.code === "email_not_confirmed" ? "This account has not been confirmed yet. Ask whoever runs the app to activate it."
         : error.status && error.status < 500 ? "That email and password do not match an account." : "Sign-in is not available right now. Try again in a minute."
-    } else if (!(await getMe())) {
+      log(error.status && error.status < 500 ? "warn" : "error", "sign_in.refused", { reason: error.message })
+    } else if (!(me = await getMe())) {
+      log("warn", "sign_in.refused", { reason: "no access" })
       await (await userClient()).auth.signOut()
       failed = "This account has no access. If you were just added, open the link in that email first. Otherwise ask whoever runs the app."
     }
@@ -69,6 +73,7 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
     failed = messageFor(error)
   }
   if (failed) return failed
+  log("info", "sign_in.done", { by: short(me?.id) })
   redirect(safePath(form.get("next")))
 }
 
@@ -212,7 +217,7 @@ export async function uploadMaterial(id: string, form: FormData): Promise<Result
       await rpc("log_note", {
         p_id: id, p_actor: me.id, p_type: "material.failed", p_summary: `The file "${name}" could not be stored, so it was not added`,
         p_detail: { step: "storage", raw: error.message.slice(0, 500) }, p_level: "error",
-      }).catch((e) => console.error("[log]", e))
+      }).catch((e) => logError("activity.note", e))
       throw new AppError(`"${name}" was read, but saving it failed. Try again, or paste the text.`)
     }
     try {
@@ -268,7 +273,7 @@ async function aiRun(
     const raw = error instanceof AIError ? error.raw : String(error)
     await rpc("fail_run", {
       p_actor: me.id, p_id: id, p_run: run, p_step: error instanceof AIError ? "ai" : "saving", p_error: message, p_raw: raw,
-    }).catch((e) => console.error("[fail_run]", e))
+    }).catch((e) => logError("activity.failed_run", e))
     alertFailure(await getProposal(id), me.id, error instanceof AIError ? "Writing" : "Saving the text", message, raw)
     throw new AppError(message)
   } finally {
@@ -475,7 +480,7 @@ export async function changeRole(id: string, was: string | null, role: string | 
     const me = await actionUser("manage_team"), person = personId.parse(id)
     const { tell, drop, short } = await rpc<{ tell: string[]; drop: boolean; short: boolean }>("set_role", { p_actor: me.id, p_person: person, p_was: roleKey.parse(was), p_role: roleKey.parse(role) })
     // They never joined, so nothing refers to the account. If it stays, it has no access, and adding the address again takes it up.
-    if (drop) await adminClient().auth.admin.deleteUser(person).then(({ error }) => { if (error) console.error("[team]", error.message) })
+    if (drop) await adminClient().auth.admin.deleteUser(person).then(({ error }) => { if (error) logError("team.delete_account", error) })
     tell.forEach(notifyLater)
     refresh()
     return { short }

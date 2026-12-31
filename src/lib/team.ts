@@ -2,6 +2,7 @@ import "server-only"
 import { createHash, randomBytes } from "node:crypto"
 import { sendLink } from "@/lib/email/send"
 import { appUrl } from "@/lib/env"
+import { logError } from "@/lib/log"
 import { rpc } from "@/lib/supabase/admin"
 import { MIN_PASSWORD } from "@/lib/limits"
 import type { Me } from "@/lib/types"
@@ -23,13 +24,12 @@ export async function mailLink(input: { person: string; actor: Pick<Me, "id" | "
   const problem = await sendLink({ to: input.email, name: input.name, by: input.actor.full_name, role: input.role, invited: input.invited, link: `${appUrl()}/join/${input.token}`, key: hash.slice(0, 32) })
   if (problem === null) {
     // If only this fails, the page says that the email was not sent, and sending another one is safe.
-    if (input.invited) await rpc("invite_sent", { p_person: input.person, p_token_hash: hash }).catch((e) => console.error("[invite sent]", e))
+    if (input.invited) await rpc("invite_sent", { p_person: input.person, p_token_hash: hash }).catch((e) => logError("activity.invite_sent", e))
     return true
   }
-  console.error("[link email]", problem)
   await rpc("log_note", {
     p_id: null, p_actor: input.actor.id, p_type: "team.link_failed", p_summary: `The email with a link for ${input.name} did not go out. Send it again from the Team page`,
     p_detail: { step: "email", raw: problem.slice(0, 500) }, p_level: "error",
-  }).catch((e) => console.error("[log]", e))
+  }).catch((e) => logError("activity.note", e))
   return false
 }

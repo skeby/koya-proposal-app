@@ -1,10 +1,60 @@
 # Koya proposal app
 
-Live at https://proposals.koya.checkmeout.me
+Live at https://proposals.koya.checkmeout.me. To run it yourself, start at [Run it on your computer](#run-it-on-your-computer).
 
 Week 3 project for the Koya AI Automation Developer Program. A salesperson fills in notes from a client call, Claude writes a six-section proposal, a different person approves it, and the app emails it to the client as a private link with a PDF.
 
 Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
+
+## Run it on your computer
+
+This needs [Node](https://nodejs.org) 22 or newer and Git, and no account, key or database. On Windows, use WSL.
+
+```bash
+git clone https://github.com/skeby/koya-proposal-app.git
+cd koya-proposal-app
+bash test/local/preview.sh
+```
+
+The script installs the packages, starts its own Postgres with made-up proposals, builds the app and starts it at http://localhost:3000. The first time takes a few minutes. Ctrl+C stops it.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Salesperson | sales@koya.test | sales-local |
+| Approver | approver@koya.test | approver-local |
+| Sales manager | manager@koya.test | manager-local |
+| Admin | admin@koya.test | admin-local |
+
+These accounts exist only on your computer. Supabase, Claude and Resend are replaced by local stand-ins: the proposal text is fixed, no email is sent, and the terminal prints an address that shows each email. It cannot reach the live app, whatever is in `.env.local`.
+
+To run it with your own Supabase, Claude and Resend, see [Set it up with your own keys](#set-it-up-with-your-own-keys).
+
+### Read the log
+
+The app writes one line for each step to `logs/app.log`, and the same line to the console. `tail -f logs/app.log` follows it.
+
+```
+2026-12-31T12:30:35.917Z ERROR pdf.failed id=ce1640fe ms=2 reason="failure drill"
+```
+
+That is the time in UTC, the level (`INFO`, `WARN` for something refused, `ERROR` for a failure), the step, and what is known about it. `id` is the start of the proposal's id, which is also in the address of its page, `by` is the person, `ms` is how long it took, and `reason` is the technical reason. The first line of each run says what the app is connected to.
+
+| Steps | What they are |
+| --- | --- |
+| `app.started`, `page.failed`, `action.failed` | The server starting, and errors that nothing else caught |
+| `sign_in.done`, `sign_in.refused` | Signing in |
+| `ai.input_check`, `ai.draft`, `ai.section:…`, `ai.fill` | Calls to Claude, with tokens, cost and tries |
+| `database.…` | Every change to data, by the name of its function in `supabase/migrations` |
+| `pdf.created`, `email.sent`, `alert.posted`, and the same with `failed` | The PDF, emails and alerts |
+
+Notes, names, email addresses, private links and keys are never in it. What people did, in words, is on the Activity page. On Vercel files do not last, so there the lines go to Vercel's own log.
+
+Two runs are kept as samples, both made with the stand-ins:
+
+- [logs/sample-normal-run.log](logs/sample-normal-run.log): a proposal is written, approved and sent.
+- [logs/sample-failed-run.log](logs/sample-failed-run.log): Claude is overloaded, the PDF fails and the email is refused. Each step is tried again and works, and the proposal is sent.
+
+To make a step fail yourself, sign in as Admin, open **Activity**, choose **Failure drill** and tick a step. It fails the next time it runs.
 
 ## How it works
 
@@ -15,20 +65,35 @@ Next.js, Supabase (sign-in, database, private files), Claude, Resend, Vercel.
 5. **Approve.** The app asks one person who can approve. They read the proposal beside the notes it was written from, then approve it or ask for changes. An admin can add stages on the Approval flow page, for example a second approval from a certain price; each stage needs a different person. The first time a client is approved, the last approver confirms their address and the client is saved. Nobody can approve their own proposal, and any edit removes the approval.
 6. **Send.** The email goes only to saved clients. Every step and failure is in the activity log.
 
-People hear about what concerns them under the bell in the app, from the browser while a tab is open, and by email at the address they sign in with. My settings has a switch for the browser and one for email.
+People hear about what concerns them under the bell in the app, as a push notification in browsers that agreed, and by email at the address they sign in with. My settings has a switch for push and one for email.
 
 If Claude, the approval, the PDF, the email or the logging fails, the page says which step failed and what to do next, the reason is in Activity, and the person at `ALERT_EMAIL` gets an email. With `ALERT_WEBHOOK_URL` set, the same alert goes to a Slack or Discord channel, which also works when the email service is the thing that failed. Repeated failures of the same step on one proposal send one alert in ten minutes, because alerts and client emails share Resend's daily limit. An admin can make each step fail once with **Failure drill** on the Activity page, to show this.
 
-## Set it up
+## Set it up with your own keys
 
-1. Run the files in `supabase/migrations` in order on a new Supabase project. For an update, run new files there before deploying the code that needs them, unless the file says otherwise at the top. In Authentication settings, turn off public sign-ups.
-2. Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables, with `APP_URL` set to the address of the deployed app.
-3. `pnpm install`, then `pnpm dev`.
-4. Use a Resend key with full access. The app asks Resend whether each email was delivered, and a sending-only key cannot do that. It asks on the Email page after a send, and about recent emails when someone opens the dashboard or the list.
-5. Optional: for faster reports, add a Resend webhook to `https://<your app>/api/resend/webhook` for the delivered, delivery delayed, bounced, complained, failed and suppressed events, and put its signing secret in `RESEND_WEBHOOK_SECRET`. The webhook stays off until that is set.
-6. Optional: to have alerts in a channel, create an incoming webhook in Slack or Discord and put its address in `ALERT_WEBHOOK_URL`. Anyone who has that address can post there, so treat it like a password. Any other address gets the parts of the alert as JSON.
-7. For the daily check, put a random text of at least 16 characters in `CRON_SECRET`. Vercel calls `/api/daily` once a day (`vercel.json`, between 08:00 and 09:00 in Lagos) and sends that text with it. It reminds whoever was asked of proposals that have waited for more than a day, and asks one more person. It also reads the database every day, which keeps Supabase's free plan from pausing the project. Without the secret the check stays off. It runs on its own and no page mentions it. If it has not run for two days, whoever runs the app gets an alert email.
-8. Optional: for push notifications, make a key pair with `npx web-push generate-vapid-keys` and put it in `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. Keep the private one secret, and keep both the same later: a browser that agreed belongs to one pair. Without them, notifications only pop up while a tab is open.
+1. **Install.** `git clone` as above, then `pnpm install`. Without pnpm: `npx pnpm@10 install`.
+2. **Database.** Make a Supabase project and run the files in `supabase/migrations` in order, in its SQL editor. In Authentication settings, turn off public sign-ups. For an update, run new files there before deploying the code that needs them, unless the file says otherwise at the top.
+3. **Settings.** Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables.
+4. **Start.** `pnpm dev`, then open http://localhost:3000. The log is in `logs/app.log`.
+5. **First account.** See [Accounts](#accounts).
+
+| Setting | Needed | What it is |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | The project's address and public key |
+| `SUPABASE_SECRET_KEY` | Yes | Can read and change everything. Used only on the server |
+| `ANTHROPIC_API_KEY` | Yes | Claude |
+| `RESEND_API_KEY` | Yes | A key with full access. The app asks Resend whether each email was delivered, and a sending-only key cannot do that |
+| `EMAIL_FROM` | Yes | The sender, on a domain that is verified in Resend |
+| `APP_URL` | On Vercel | The address of the app, for the links in emails |
+| `REPLY_TO` | No | Where client replies go. Without it, to the salesperson |
+| `ALERT_EMAIL` | No | Who gets an email when a step fails |
+| `ALERT_WEBHOOK_URL` | No | An incoming webhook of Slack or Discord, for the same alerts in a channel. Anyone who has the address can post there, so treat it like a password. Any other address gets the parts of the alert as JSON |
+| `CRON_SECRET` | No | Any random text of at least 16 characters, for the daily check. Without it the check stays off |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | No | For push notifications. Make a pair with `npx web-push generate-vapid-keys` and keep it: a browser that agreed belongs to one pair. Without it, notifications only pop up while a tab is open |
+| `RESEND_WEBHOOK_SECRET` | No | For faster delivery reports: the signing secret of a Resend webhook to `/api/resend/webhook`, for the delivered, delivery delayed, bounced, complained, failed and suppressed events |
+| `LOG_FILE` | No | Another place for the log |
+
+**The daily check.** Vercel calls `/api/daily` once a day (`vercel.json`, between 08:00 and 09:00 in Lagos) with the text in `CRON_SECRET`. It reminds whoever was asked of proposals that have waited for more than a day, and asks one more person. It also reads the database every day, which keeps Supabase's free plan from pausing the project. If it has not run for two days, whoever runs the app gets an alert email.
 
 ### Accounts
 
@@ -65,20 +130,12 @@ The app says "AI" and never names the model. To change it, edit `src/lib/ai/mode
 | Files | 4 MB, 100 pages, no scans |
 | One Claude run | Stops with a clear message after about 3.5 minutes |
 
-## Look at it on your own computer
-
-```bash
-bash test/local/preview.sh
-```
-
-This needs Node 22 or newer and no account, key or database. It starts its own Postgres with made-up proposals and stand-ins for Supabase, Claude and Resend, and prints the address and four accounts, one for each role. It cannot reach the live app, whatever is in `.env.local`, and no email is sent. If you turn on push notifications there, the made-up ones travel through the service of your browser's maker, encrypted, as they do in the live app.
-
 ## Tests
 
 ```bash
 pnpm typecheck
 pnpm test                         # database rules, roles, stages, clients, text rules, notes, dashboard, the PDF and file reading
-bash test/browser.sh              # all eight browser suites
+bash test/browser.sh              # all nine browser suites
 bash test/browser.sh e2e          # the full flow, and delivery reports from Resend
 bash test/browser.sh e2e_more     # review fixes, filling from notes and the dashboard
 bash test/browser.sh e2e_roles    # clients, the team page and each role
@@ -86,6 +143,8 @@ bash test/browser.sh e2e_review   # fixes from the full review, deleting, Arabic
 bash test/browser.sh e2e_feedback # text that follows the form, form rules, errors, notifications, quick pages, the daily check
 bash test/browser.sh e2e_flow     # the stages of approval, amounts in each currency, who is asked, and one client saved once
 bash test/browser.sh e2e_team     # adding people, choosing a password, changing a role and taking access away
+bash test/browser.sh e2e_log      # the log: a normal run, failures with their reason, and nothing private in it
+bash test/browser.sh e2e_push     # push notifications
 ```
 
 GitHub runs all of this on every push (`.github/workflows/tests.yml`), except when only documents changed. The result is under Actions, and next to the commit. If a browser test fails, its screenshots are attached to the run. Vercel deploys `main` without waiting for the tests, so run them before pushing.

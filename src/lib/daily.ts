@@ -1,5 +1,6 @@
 import "server-only"
 import { alertFailure } from "@/lib/delivery"
+import { logError } from "@/lib/log"
 import { formatDate } from "@/lib/proposal/document"
 import { rpc } from "@/lib/supabase/admin"
 
@@ -16,6 +17,6 @@ export async function watchDailyCheck() {
     const last = await rpc<string | null>("daily_check_missed", {})
     if (last) alertFailure({ id: null, company_name: "all proposals" }, null, "Daily check", `The daily check has not run since ${formatDate(last.slice(0, 10))}, so approvers are not reminded of proposals that wait. Look at the cron job in Vercel.`)
   } catch (error) {
-    console.error("[daily check]", error)
+    logError("daily_check.watch", error)
   }
 }

@@ -2,6 +2,7 @@ import "server-only"
 import { Resend } from "resend"
 import { alertFailure } from "@/lib/delivery"
 import { env } from "@/lib/env"
+import { logError } from "@/lib/log"
 import { notifyLater } from "@/lib/notify"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { within } from "@/lib/within"
@@ -49,7 +50,7 @@ export async function askResend(emailId: string): Promise<DeliveryCheck> {
     const saved = await recordReport({ emailId, type, reportId: `check-${emailId}-${type}` })
     return saved === "ignored" || type === "delivery_delayed" ? "waiting" : "settled"
   } catch (error) {
-    console.error("[delivery check]", error)
+    logError("email.look_up", error)
     return "failed"
   }
 }
@@ -65,6 +66,6 @@ export async function checkRecentEmails() {
       if ((await askResend(emailId)) === "no_access") return
     }
   } catch (error) {
-    console.error("[delivery sweep]", error)
+    logError("email.look_up", error)
   }
 }

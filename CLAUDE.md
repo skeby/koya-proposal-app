@@ -31,6 +31,7 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Error text on a page is for people who are not technical: what happened, whether their work is safe, what to do. The technical reason goes in `detail.raw`, which only admins see.
 - Write the delivery row before sending. Reuse its idempotency key on every retry.
 - Every failure records its step and reason, shows in the app, and can be retried. A logged failure is not a handled one.
+- The technical log is `src/lib/log.ts`: one line for each step, on the console and in `logs/app.log`. Use `log` and `logError`, never `console`. Nothing private may be in it.
 
 ## Design
 - Neutral black and white shadcn/ui, dark by default. The switch for light, dark and system is in the account menu. Colour only for status, never as the only signal.

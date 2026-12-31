@@ -265,6 +265,7 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Someone signs in where a colleague was signed in | The browser is theirs from then on. The colleague's notifications no longer go there | Must |
 | A push notification cannot be sent | Tried twice, then noted in the log. The bell and the email do not depend on it. A browser that is gone is forgotten | Should |
 | Someone makes the server send to an address of their own | Only addresses of the browser makers' services are accepted | Must |
+| The technical reason is needed later | One line for each step in `logs/app.log` and on the console, with the step, the proposal, how long it took and the reason of a failure. No notes, names, addresses, links or keys. On Vercel only on the console, because files do not last there | Must |
 | Nobody notices a failure | Alert email to the person who runs the app (`ALERT_EMAIL`), a message in the team's Slack or Discord channel (`ALERT_WEBHOOK_URL`), and the failure is on the dashboard and in the list of the salesperson and of everyone who oversees proposals | Must |
 | The alert email fails too | The channel does not go through the email service, so it still gets the message. If that fails as well, the failure still shows in the app | Must |
 | Someone who is not technical reads an error | It says what happened, whether their work is safe and what to do, without codes or names of services. Activity gives everyone the step and a reference, and only admins the technical reason | Must |

@@ -1,0 +1,37 @@
+2026-12-31T13:02:05.103Z INFO  app.started node=v22.23.5 mode=production database=localhost:54400 ai=localhost:54401 email=localhost:54402 alert_email=on alert_channel=on push=on daily_check=on
+2026-12-31T13:02:16.047Z INFO  sign_in.done by=ae3dca79
+2026-12-31T13:02:16.674Z INFO  database.create_proposal id=0c340c1e by=ed08f56c ms=6
+2026-12-31T13:02:17.166Z INFO  database.begin_run id=0c340c1e by=ed08f56c ms=6
+2026-12-31T13:02:18.452Z ERROR ai.input_check id=0c340c1e tokens_in=0 tokens_out=0 cost=$0.0000 tries=2 ms=1273 reason="OverloadedError: 529 Overloaded (path: /v1/messages, type: overloaded_error)"
+2026-12-31T13:02:18.464Z ERROR database.log_note id=0c340c1e by=ed08f56c step=check.skipped ms=5 reason="OverloadedError: 529 Overloaded (path: /v1/messages, type: overloaded_error)"
+2026-12-31T13:02:21.047Z ERROR ai.draft id=0c340c1e tokens_in=0 tokens_out=0 cost=$0.0000 tries=3 ms=2582 reason="OverloadedError: 529 Overloaded (path: /v1/messages, type: overloaded_error)"
+2026-12-31T13:02:21.060Z INFO  database.fail_run id=0c340c1e by=ed08f56c step=ai ms=6
+2026-12-31T13:02:21.150Z INFO  email.sent kind=alert resend=07aebc32-82b4-46fd-993e-37ee60097a55 ms=11
+2026-12-31T13:02:21.150Z INFO  alert.posted id=0c340c1e step=Writing
+2026-12-31T13:02:21.640Z INFO  database.begin_run id=0c340c1e by=ed08f56c ms=5
+2026-12-31T13:02:22.053Z INFO  ai.input_check id=0c340c1e tokens_in=1500 tokens_out=900 cost=$0.0006 tries=1 ms=403
+2026-12-31T13:02:22.065Z INFO  database.save_check id=0c340c1e by=ed08f56c ms=5
+2026-12-31T13:02:22.471Z INFO  ai.draft id=0c340c1e tokens_in=1500 tokens_out=900 cost=$0.0120 tries=1 ms=405
+2026-12-31T13:02:22.484Z INFO  database.save_run id=0c340c1e by=ed08f56c ms=6
+2026-12-31T13:02:23.043Z INFO  database.submit_proposal id=0c340c1e by=ed08f56c ms=14
+2026-12-31T13:02:23.173Z INFO  email.sent kind=notification resend=7683d998-2000-495b-8085-a72e3c8bd0ef ms=11
+2026-12-31T13:02:23.900Z INFO  database.set_drill by=ae3dca79 step=pdf ms=6
+2026-12-31T13:02:25.374Z INFO  database.decide_proposal id=0c340c1e by=05c8244a ms=8
+2026-12-31T13:02:25.390Z INFO  database.take_drill step=pdf ms=5
+2026-12-31T13:02:25.390Z ERROR pdf.failed id=0c340c1e ms=5 reason="failure drill"
+2026-12-31T13:02:25.397Z INFO  database.set_pdf delivery=9e414d3b by=05c8244a ms=7
+2026-12-31T13:02:25.449Z INFO  email.sent kind=alert resend=bcbb4529-a1b2-4238-9e7b-beceaf8439d0 ms=4
+2026-12-31T13:02:25.449Z INFO  alert.posted id=0c340c1e step=PDF
+2026-12-31T13:02:25.463Z INFO  email.sent kind=notification resend=8b386869-0d3c-48d4-a6f7-2d06afcfb0c3 ms=2
+2026-12-31T13:02:26.143Z INFO  pdf.created id=0c340c1e kilobytes=17 ms=123
+2026-12-31T13:02:26.148Z INFO  database.set_pdf delivery=9e414d3b by=ed08f56c ms=5
+2026-12-31T13:02:26.611Z INFO  database.begin_send id=0c340c1e delivery=9e414d3b by=ed08f56c ms=6
+2026-12-31T13:02:26.617Z ERROR email.failed id=0c340c1e to=client outcome=rejected reason="validation_error (422): The to address is not valid."
+2026-12-31T13:02:26.621Z INFO  database.finish_send delivery=9e414d3b by=ed08f56c step=rejected ms=4
+2026-12-31T13:02:26.686Z ERROR email.failed kind=alert ms=7 reason="validation_error: The to address is not valid."
+2026-12-31T13:02:26.686Z INFO  alert.posted id=0c340c1e step=Email
+2026-12-31T13:02:26.694Z ERROR database.log_note id=0c340c1e by=ed08f56c step=alert.failed ms=8 reason="email: validation_error: The to address is not valid."
+2026-12-31T13:02:27.204Z INFO  database.begin_send id=0c340c1e delivery=9e414d3b by=ed08f56c ms=7
+2026-12-31T13:02:27.213Z INFO  email.sent id=0c340c1e to=client resend=03ece08b-c2cb-49f7-a417-f3f9cd9fe424
+2026-12-31T13:02:27.220Z INFO  database.finish_send delivery=9e414d3b by=ed08f56c step=sent ms=4
+2026-12-31T13:02:30.082Z WARN  sign_in.refused reason="Invalid login credentials"

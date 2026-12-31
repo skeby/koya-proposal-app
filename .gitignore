@@ -7,3 +7,6 @@ node_modules/
 next-env.d.ts
 .DS_Store
 __pycache__/
+# The log of this computer. The two samples are kept.
+/logs/*
+!/logs/sample-*.log

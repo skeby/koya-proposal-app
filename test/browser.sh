@@ -5,7 +5,7 @@
 #   bash test/browser.sh e2e_roles    one
 cd "$(dirname "$0")/.."
 mkdir -p /tmp/shots
-suites=("$@"); [ $# -eq 0 ] && suites=(e2e e2e_more e2e_roles e2e_review e2e_feedback e2e_flow e2e_team e2e_push)
+suites=("$@"); [ $# -eq 0 ] && suites=(e2e e2e_more e2e_roles e2e_review e2e_feedback e2e_flow e2e_team e2e_log e2e_push)
 stop() { kill $(cat /tmp/next.pid /tmp/standin.pid 2>/dev/null) 2>/dev/null; rm -f /tmp/next.pid /tmp/standin.pid; }
 trap stop EXIT
 failed=()
@@ -23,6 +23,8 @@ for suite in "${suites[@]}"; do
   # The delivery reports need a proposal that was sent, which the first suite leaves behind.
   if [ "$suite" = e2e ]; then python3 test/webhook.py || failed+=(webhook); fi
   stop; wait $app 2>/dev/null
+  # Whatever a suite did, no address, name or private link may be in the log.
+  if grep -E "^[0-9-]+T[0-9:.]+Z (INFO |WARN |ERROR) " "/tmp/app-$suite.log" | grep -E "@|Tunde|Ngozi|Kemi|Bisi|Amara|(Ltd|Dental)[ .\"]|/(p|join)/[A-Za-z0-9_-]{10}"; then echo "The log of $suite holds something private"; failed+=("$suite log"); fi
   for _ in $(seq 20); do curl -s -o /dev/null localhost:3000 || break; sleep 0.5; done
 done
 [ ${#failed[@]} -eq 0 ] || { echo "Failed: ${failed[*]}"; exit 1; }

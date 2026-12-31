@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { getMe } from "@/lib/auth"
+import { logError } from "@/lib/log"
 import { forgetBrowser, isPushAddress, rememberBrowser } from "@/lib/push"
 
 const Browser = z.object({
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
     await rememberBrowser(me.id, { endpoint: given.data.endpoint, ...given.data.keys })
     return new Response(null, { status: 204 })
   } catch (error) {
-    console.error("[push]", error)
+    logError("push.remember", error)
     return Response.json({ error: "Not available" }, { status: 503 })
   }
 }

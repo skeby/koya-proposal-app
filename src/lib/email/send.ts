@@ -1,6 +1,7 @@
 import "server-only"
 import { Resend } from "resend"
 import { env } from "@/lib/env"
+import { log, logError } from "@/lib/log"
 import { within } from "@/lib/within"
 import { letterPage, letterText, type Letter } from "./layout"
 import type { ClientEmail } from "./render"
@@ -55,15 +56,19 @@ export async function sendClientEmail(email: ClientEmail, pdf: Buffer, key: stri
 const line = (s: string) => s.replace(/[\r\n]+/g, " ")
 
 /** One email from the app to someone who works with it. Never throws: null means it was accepted, otherwise the reason. The key stops a second copy. */
-async function sendLetter(to: string, subject: string, letter: Letter, key?: string): Promise<string | null> {
+async function sendLetter(kind: "alert" | "invitation" | "password_link" | "notification", to: string, subject: string, letter: Letter, key?: string): Promise<string | null> {
+  const started = Date.now()
+  const failed = (reason: string) => { logError("email.failed", reason, { kind, ms: Date.now() - started }); return reason }
   try {
-    const { error } = await within(10_000, "Resend", new Resend(env("RESEND_API_KEY")).emails.send(
+    const { data, error } = await within(10_000, "Resend", new Resend(env("RESEND_API_KEY")).emails.send(
       { from: env("EMAIL_FROM"), to, subject: line(subject).slice(0, 200), text: letterText(letter), html: letterPage(letter) },
       key ? { idempotencyKey: key } : undefined
     ))
-    return error ? `${error.name}: ${error.message}` : null
+    if (error) return failed(`${error.name}: ${error.message}`)
+    log("info", "email.sent", { kind, resend: data?.id, ms: Date.now() - started })
+    return null
   } catch (error) {
-    return error instanceof Error ? error.message : String(error)
+    return failed(error instanceof Error ? error.message : String(error))
   }
 }
 
@@ -72,7 +77,7 @@ export async function sendAlert(input: { company: string; step: string; message:
   const to = process.env.ALERT_EMAIL?.trim()
   if (!to) return "ALERT_EMAIL is not set"
   const title = `${input.step} failed for ${input.company}`
-  return sendLetter(to, `Proposal app: ${title}`, {
+  return sendLetter("alert", to, `Proposal app: ${title}`, {
     title, status: { text: "Failed", tone: "bad" }, paragraphs: [input.message], reason: input.detail,
     button: { label: "Open Activity", link: input.link }, footer: "Nothing that was saved is lost.",
   })
@@ -83,11 +88,11 @@ export async function sendLink(input: { to: string; name: string; by: string; ro
   const hello = `Hi ${line(input.name)},`, button = { label: "Choose a password", link: input.link }
   const invited = `${line(input.by)} added you to Koya Proposals`
   return input.invited
-    ? sendLetter(input.to, invited, {
+    ? sendLetter("invitation", input.to, invited, {
         title: invited, paragraphs: [hello, `You were added as ${input.role}. Koya Proposals is where the team writes, approves and sends client proposals. Choose a password to start.`],
         button, note: "The link works once, within 7 days.", footer: "If you did not expect this, you can ignore it.",
       }, `link-${input.key}`)
-    : sendLetter(input.to, "Choose a new password for Koya Proposals", {
+    : sendLetter("password_link", input.to, "Choose a new password for Koya Proposals", {
         title: "Choose a new password", paragraphs: [hello, "Use the button to choose a new password for Koya Proposals. Until then, your old password goes on working."],
         button, note: "The link works once, within 24 hours.", footer: "If you did not ask for this, you can ignore it.",
       }, `link-${input.key}`)
@@ -95,4 +100,4 @@ export async function sendLink(input: { to: string; name: string; by: string; ro
 
 /** One short email to a colleague about a proposal. */
 export const sendNotification = (id: number, to: string, letter: Omit<Letter, "footer">) =>
-  sendLetter(to, letter.title, { ...letter, footer: "You get this because you use Koya Proposals. You can switch these emails off under My settings in the app." }, `notification-${id}`)
+  sendLetter("notification", to, letter.title, { ...letter, footer: "You get this because you use Koya Proposals. You can switch these emails off under My settings in the app." }, `notification-${id}`)

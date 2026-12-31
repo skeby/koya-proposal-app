@@ -6,6 +6,7 @@ import { emailFingerprint, renderClientEmail, type ClientEmail } from "@/lib/ema
 import { postAlert } from "@/lib/alert-channel"
 import { sendAlert, sendClientEmail } from "@/lib/email/send"
 import { AppError } from "@/lib/errors"
+import { log, logError, short } from "@/lib/log"
 import { buildDocument } from "@/lib/proposal/document"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { within } from "@/lib/within"
@@ -28,6 +29,7 @@ export function alertFailure(about: { id: string | null; company_name: string },
   after(async () => {
     const alert = { company: about.company_name, step, message, detail: raw.slice(0, 500), link: about.id ? `${appUrl()}/proposals/${about.id}/activity` : `${appUrl()}/activity?show=failures` }
     const [email, channel] = await Promise.all([sendAlert(alert), postAlert(alert)])
+    if (channel === null) log("info", "alert.posted", { id: short(about.id), step })
     const missed = [email && `email: ${email}`, channel && process.env.ALERT_WEBHOOK_URL && `channel: ${channel}`].filter(Boolean)
     if (!missed.length) return
     const nobody = email !== null && channel !== null
@@ -35,7 +37,7 @@ export function alertFailure(about: { id: string | null; company_name: string },
     await rpc("log_note", {
       p_id: about.id, p_actor: actor, p_type: "alert.failed", p_summary: nobody ? "The alert about this failure could not be sent" : `The alert about this failure went out, but not ${email ? "by email" : "to the channel"}`,
       p_detail: { step: "alert", raw: missed.join("; ").slice(0, 500) }, p_level: "error",
-    }).catch((e) => console.error("[alert log]", e))
+    }).catch((e) => logError("activity.note", e))
   })
 }
 
@@ -49,11 +51,10 @@ export async function guarded<T>(proposal: Pick<Proposal, "id" | "company_name">
   } catch (error) {
     if (error instanceof AppError) throw error
     const raw = error instanceof Error ? error.message : String(error)
-    console.error(`[${name.toLowerCase()}]`, raw)
     await rpc("log_note", {
       p_id: proposal.id, p_actor: actor, p_type: `${name.toLowerCase()}.error`, p_summary: failed,
       p_detail: { step: name.toLowerCase(), raw: raw.slice(0, 500) }, p_level: "error",
-    }).catch((e) => console.error("[log]", e))
+    }).catch((e) => logError("activity.note", e))
     alertFailure(proposal, actor, name, failed, raw)
     throw new AppError(failed)
   }
@@ -61,6 +62,7 @@ export async function guarded<T>(proposal: Pick<Proposal, "id" | "company_name">
 
 /** Draws the approved version as a PDF and stores it. Safe to repeat. */
 export async function createPdf(proposal: Proposal, approval: Approval, delivery: Delivery, actor: string): Promise<string | null> {
+  const started = Date.now()
   try {
     if (await rpc<boolean>("take_drill", { p_step: "pdf" })) throw new Error("failure drill")
     const { renderPdf } = await import("@/lib/pdf/render")
@@ -69,13 +71,14 @@ export async function createPdf(proposal: Proposal, approval: Approval, delivery
     const { error } = await adminClient().storage.from("proposal-pdfs")
       .upload(path, pdf, { contentType: "application/pdf", upsert: true })
     if (error) throw new Error(`storage: ${error.message}`)
+    log("info", "pdf.created", { id: short(proposal.id), kilobytes: Math.round(pdf.length / 1024), ms: Date.now() - started })
     await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: path, p_error: null })
     return null
   } catch (error) {
     const raw = error instanceof Error ? error.message : String(error)
-    console.error("[pdf]", raw)
+    logError("pdf.failed", raw, { id: short(proposal.id), ms: Date.now() - started })
     // If this cannot be saved either, the Email page still says that the PDF is not ready.
-    await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: null, p_error: raw }).catch((e) => console.error("[pdf log]", e))
+    await rpc("set_pdf", { p_delivery: delivery.id, p_actor: actor, p_path: null, p_error: raw }).catch((e) => logError("activity.pdf", e))
     const message = "The PDF could not be created, so the proposal cannot be sent yet. The approval is kept. Try the PDF again."
     alertFailure(proposal, actor, "PDF", message, raw)
     return message
@@ -121,8 +124,9 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
   const finish = (outcome: string, id: string | null, message: string | null, raw: string | null) =>
     rpc("finish_send", { p_actor: actor, p_delivery: delivery.id, p_outcome: outcome, p_resend_id: id, p_error: message, p_raw: raw })
   const failed = async (outcome: "rejected" | "unknown", message: string, raw: string): Promise<never> => {
+    logError("email.failed", raw, { id: short(proposal.id), to: "client", outcome })
     // If this cannot be saved either, the "unknown" record stays and a retry is still safe.
-    await finish(outcome, null, message, raw).catch((e) => console.error("[finish send]", e))
+    await finish(outcome, null, message, raw).catch((e) => logError("activity.finish_send", e))
     alertFailure(proposal, actor, "Email", message, raw)
     throw new AppError(message)
   }
@@ -138,6 +142,7 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
 
   const result = await sendClientEmail(email, Buffer.from(await file.data.arrayBuffer()), start.key!)
   if (result.outcome !== "sent") return failed(result.outcome, result.message, result.raw)
+  log("info", "email.sent", { id: short(proposal.id), to: "client", resend: result.id })
 
   try {
     if (await rpc<boolean>("take_drill", { p_step: "logging" })) throw new Error("failure drill")
@@ -145,7 +150,7 @@ export async function sendProposal(actor: string, proposalId: string, deliveryId
   } catch (error) {
     // The "unknown" record written before sending is still there, so the page shows an
     // unfinished send, and a retry with the same key logs it without a second email.
-    console.error("[log after send]", error)
+    logError("activity.finish_send", error, { id: short(proposal.id) })
     const message = "The email went out, but saving the record failed. Wait a minute, then choose Finish sending. The client will not get a second email."
     alertFailure(proposal, actor, "Logging", message, String(error))
     throw new AppError(message)

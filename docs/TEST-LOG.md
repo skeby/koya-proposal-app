@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 31 December 2026: 472 database, approval, text, notes, price, alert, push, dashboard, PDF and file tests, 442 browser checks and 8 webhook checks, all passing.
+Results on the current version, 31 December 2026: 515 database, approval, text, email, log, notes, price, alert, push, dashboard, PDF and file tests, 523 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -566,6 +566,23 @@ Every email except the one to the client was plain text, and that one had no des
 The layout uses tables and styles on each element, because Outlook on Windows and Gmail leave out much of what browsers know. A test looks for anything they cannot draw. How each mail program shows the emails was not tried one by one.
 
 After it: 504 code tests and 512 browser checks, all passing.
+
+## A log file, 31 December
+
+Tofunmi asked everyone for an app that writes its log to a file, with a README that says how to start it, and if possible one log of a normal run and one of a failed run. The app kept its log only in the database, and technical errors went to the console in different forms. Now one function (`src/lib/log.ts`) writes a line for every step to `logs/app.log` and to the console. The samples are in `logs/`, made by `SAVE_SAMPLES=1 bash test/browser.sh e2e_log`.
+
+| What was wrong first | Fix |
+|---|---|
+| Each failed step was in the log two or three times as an error: when it failed, and when the failure was saved | Saving the end of a step is a normal line. The step itself has the reason |
+| A line for every look at the notifications hid the steps that matter | What only looks something up is logged only when it fails |
+| A new proposal had no id in its first line, so its steps could not be followed from the start | The id comes from the answer of the database |
+| The start of a private link or an address in an error text would have ended up in the file | Links, addresses, keys and what the AI wrote are taken out of every line. A test looks for them in both runs |
+| Eight refusals named a person or a client, such as "Tunde Bakare is already on the team". Found by reading the log of all the suites | The name is left out of the line. A test reads every such text in the migrations, and `test/browser.sh` looks through the log of each suite |
+| `process.version` in the file that Next.js calls first gave a warning in the build | It is in a file of its own, loaded only by the Node server |
+
+The README was followed word for word from a fresh copy by another user of the computer, up to the running app. This was on Linux. The script has run on a Mac before; Windows was not tried, so the README says to use WSL there.
+
+After it: 515 code tests and 523 browser checks, all passing.
 
 ## Known limits
 

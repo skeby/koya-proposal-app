@@ -50,4 +50,7 @@ Open http://localhost:3000
   Admin          admin@koya.test       admin-local
 
 Everything here is made up, the texts are fixed, and it starts afresh each time. No email is sent: for each one there is
-an address below that shows it, with working buttons. Open an invitation in a private window. Ctrl+C stops it.`)
+an address below that shows it, with working buttons. Open an invitation in a private window.
+
+The log is in logs/app.log, one line for each step. To see a failure, sign in as Admin, open Activity and choose
+Failure drill. Ctrl+C stops the app.`)

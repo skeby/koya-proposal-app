@@ -1,4 +1,5 @@
 import { AppError } from "@/lib/errors"
+import { logError } from "@/lib/log"
 
 /**
  * Tries again when the connection to the database drops, and gives up at once on a refusal, which would be the
@@ -10,7 +11,7 @@ export async function again<T>(work: () => Promise<T>, waits = [400, 1500]): Pro
       return await work()
     } catch (error) {
       if (error instanceof AppError) throw error
-      console.error("[again]", error instanceof Error ? error.message : error)
+      logError("database.trying_again", error)
       await new Promise((done) => setTimeout(done, wait))
     }
   }

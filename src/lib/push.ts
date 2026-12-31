@@ -2,6 +2,7 @@ import "server-only"
 import { cookies } from "next/headers"
 import { generateRequestDetails } from "web-push"
 import { appUrl } from "@/lib/env"
+import { logError } from "@/lib/log"
 import { wording } from "@/lib/notifications"
 import { rpc } from "@/lib/supabase/admin"
 import { cookieOptions } from "@/lib/supabase/cookies"
@@ -38,7 +39,7 @@ export async function forgetBrowser(): Promise<void> {
   const jar = await cookies(), id = jar.get(COOKIE)?.value
   if (!id) return
   jar.delete(COOKIE)
-  await rpc("drop_push", { p_ids: [id] }).catch((e) => console.error("[push]", e))
+  await rpc("drop_push", { p_ids: [id] }).catch((e) => logError("push.forget", e))
 }
 
 /** Sends one message, encrypted for that browser. A busy service gets a second try. */
