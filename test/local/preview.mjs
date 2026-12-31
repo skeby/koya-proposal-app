@@ -12,7 +12,9 @@ for (const port of [3000, 54329, 54400, 54401, 54402]) if (await busy(port)) { c
 
 const { default: Postgres } = await import(pathToFileURL(join(tools, "node_modules/embedded-postgres/dist/index.js")).href)
 rmSync(data, { recursive: true, force: true })
-const db = new Postgres({ databaseDir: data, port: 54329, user: "postgres", password: "postgres", authMethod: "trust", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {}, onError: () => {} })
+// Reached by its port only. The file it would also listen on may belong to another Postgres on this computer.
+const said = [], hear = (line) => { said.push(String(line).trim()) }
+const db = new Postgres({ databaseDir: data, port: 54329, user: "postgres", password: "postgres", authMethod: "trust", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], postgresFlags: ["-c", "unix_socket_directories="], onLog: hear, onError: hear })
 const running = []
 let stopping = false
 async function stop(code = 0) {
@@ -25,7 +27,8 @@ async function stop(code = 0) {
 process.on("SIGINT", () => stop()); process.on("SIGTERM", () => stop())
 
 console.log("1 of 3  Starting a database with made-up data")
-await db.initialise(); await db.start(); await db.createDatabase("koya")
+try { await db.initialise(); await db.start(); await db.createDatabase("koya") }
+catch (error) { console.error(`The database could not start. What it said:\n\n${[...said.filter(Boolean).slice(-6), error?.message].filter(Boolean).join("\n")}\n`); await stop(1) }
 const client = new pg.Client({ connectionString: "postgres://postgres:postgres@localhost:54329/koya" })
 await client.connect()
 for (const file of ["test/local/supabase-stub.sql", ...readdirSync("supabase/migrations").sort().map((f) => `supabase/migrations/${f}`), "test/local/seed.sql", "test/local/demo.sql"]) await client.query(readFileSync(file, "utf8"))

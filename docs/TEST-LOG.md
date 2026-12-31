@@ -578,6 +578,7 @@ Tofunmi asked everyone for an app that writes its log to a file, with a README t
 | A new proposal had no id in its first line, so its steps could not be followed from the start | The id comes from the answer of the database |
 | The start of a private link or an address in an error text would have ended up in the file | Links, addresses, keys and what the AI wrote are taken out of every line. A test looks for them in both runs |
 | Eight refusals named a person or a client, such as "Tunde Bakare is already on the team". Found by reading the log of all the suites | The name is left out of the line. A test reads every such text in the migrations, and `test/browser.sh` looks through the log of each suite |
+| The local copy could stop with only "undefined" when its database did not start, for example because another Postgres had left a lock file | It is reached by its port only, so that file no longer matters, and any other failure shows what the database said |
 | `process.version` in the file that Next.js calls first gave a warning in the build | It is in a file of its own, loaded only by the Node server |
 
 The README was followed word for word from a fresh copy by another user of the computer, up to the running app. This was on Linux. The script has run on a Mac before; Windows was not tried, so the README says to use WSL there.

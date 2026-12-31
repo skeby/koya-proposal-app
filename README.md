@@ -25,7 +25,7 @@ The script installs the packages, starts its own Postgres with made-up proposals
 | Sales manager | manager@koya.test | manager-local |
 | Admin | admin@koya.test | admin-local |
 
-These accounts exist only on your computer. Supabase, Claude and Resend are replaced by local stand-ins: the proposal text is fixed, no email is sent, and the terminal prints an address that shows each email. It cannot reach the live app, whatever is in `.env.local`.
+These accounts exist only on your computer. Supabase, Claude and Resend are replaced by local stand-ins: the proposal text is fixed, no email is sent, and the terminal prints an address that shows each email. It cannot reach the live app, whatever is in `.env.local`. To judge what Claude writes, use the live app, or read the results in [docs/TEST-LOG.md](docs/TEST-LOG.md).
 
 To run it with your own Supabase, Claude and Resend, see [Set it up with your own keys](#set-it-up-with-your-own-keys).
 
@@ -54,7 +54,35 @@ Two runs are kept as samples, both made with the stand-ins:
 - [logs/sample-normal-run.log](logs/sample-normal-run.log): a proposal is written, approved and sent.
 - [logs/sample-failed-run.log](logs/sample-failed-run.log): Claude is overloaded, the PDF fails and the email is refused. Each step is tried again and works, and the proposal is sent.
 
-To make a step fail yourself, sign in as Admin, open **Activity**, choose **Failure drill** and tick a step. It fails the next time it runs.
+## Try the seven tests
+
+These are the tests from [the brief](docs/brief/PRD.md), on your computer. Sign in as the Salesperson, and in a private window as the Approver.
+
+| Test | Do this | What you see |
+| --- | --- | --- |
+| 1. Normal proposal | **New proposal**, **Fill with a made-up client**, **Save and continue**, **Generate proposal** | Six sections. Names, date, timeline and price are exactly those in the form |
+| 2. Missing information | The same, but clear the price boxes before you save | Pricing says "To confirm", and **Send for approval** is refused until there is a price |
+| 3. Supporting material | On the first proposal, open **Inputs**, choose **Paste text**, add "The client's budget is 2,000,000", then choose **Rewrite all six** on the Proposal tab | The introduction uses the notes, and the app warns that the two prices differ |
+| 4. One section again | Open **Timeline**, type an instruction, choose **Regenerate** | Only that section changes. The old text is under History |
+| 5. Human approval | Look at the **Email** tab, then choose **Send for approval**. Open the proposal as the Approver and choose **Approve** | **Send to client** stays off until someone else has approved |
+| 6. Delivery and log | As the Salesperson, choose **Send to client** on the Email tab | The terminal prints an address that shows the email. The Activity tab has every step, with who did it and when |
+| 7. Failure | As the Admin, open **Activity**, **Failure drill**, and tick a step. Then do that step with another proposal | The page says what failed and offers to try again. The reason is in Activity and in `logs/app.log`, and an alert email goes out |
+
+What happened when each test was first run on the live app, and what was fixed, is in [docs/TEST-LOG.md](docs/TEST-LOG.md).
+
+## Where things are
+
+| Place | What it holds |
+| --- | --- |
+| [docs/SPEC.md](docs/SPEC.md) | Decisions, screens, data and every edge case |
+| [docs/TEST-LOG.md](docs/TEST-LOG.md) | What was tested, what failed first, and the known limits |
+| `src/app` | Pages, and `actions.ts` with everything a person can do |
+| `src/lib/ai` | The instructions for Claude, the calls and the choice of models |
+| `src/lib/proposal` | Placing the facts, checking the text, reading prices |
+| `src/lib/email`, `src/lib/pdf` | The emails and the PDF |
+| `src/lib/log.ts` | The log |
+| `supabase/migrations` | Tables, permissions and every function that changes data |
+| `test` | The tests, and `test/local` with the stand-ins |
 
 ## How it works
 
@@ -72,7 +100,7 @@ If Claude, the approval, the PDF, the email or the logging fails, the page says 
 ## Set it up with your own keys
 
 1. **Install.** `git clone` as above, then `pnpm install`. Without pnpm: `npx pnpm@10 install`.
-2. **Database.** Make a Supabase project and run the files in `supabase/migrations` in order, in its SQL editor. In Authentication settings, turn off public sign-ups. For an update, run new files there before deploying the code that needs them, unless the file says otherwise at the top.
+2. **Database.** Make a Supabase project and run the files in `supabase/migrations` in order, in its SQL editor, or all at once with `for f in supabase/migrations/*.sql; do psql "<connection string>" -v ON_ERROR_STOP=1 -f "$f"; done`. In Authentication settings, turn off public sign-ups. For an update, run new files there before deploying the code that needs them, unless the file says otherwise at the top.
 3. **Settings.** Copy `.env.example` to `.env.local` and fill it in. Never commit that file. On Vercel, add the same names as environment variables.
 4. **Start.** `pnpm dev`, then open http://localhost:3000. The log is in `logs/app.log`.
 5. **First account.** See [Accounts](#accounts).
