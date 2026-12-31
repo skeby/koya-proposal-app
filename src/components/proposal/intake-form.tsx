@@ -3,12 +3,14 @@
 import { InfoIcon, TriangleAlertIcon } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useState } from "react"
+import { useId, useState } from "react"
+import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import { saveInputs } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
 import { DateField } from "@/components/date-field"
 import { Ago } from "@/components/time"
+import { SaveBar } from "@/components/save-bar"
 import { inputsKey } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { PriceField, priceBox } from "@/components/proposal/price-field"
@@ -54,7 +56,7 @@ const SPAN: Partial<Record<FieldKey, string>> = {
 /** What to say under a field after a fill, and whether it needs a look. */
 export type Hint = { needsLook: boolean; body: React.ReactNode }
 
-export function IntakeForm({ intake, today, check = null, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside, picker, saidAfter, extra, extraSaved, id = null }: {
+export function IntakeForm({ intake, today, check = null, save, isNew = false, readOnly = false, hold, hints = {}, onDiscard, aside, foot, picker, saidAfter, extra, extraSaved, id = null }: {
   intake: ReturnType<typeof useIntake>; today: string
   /** Whether the client is saved, as the page knows it. */
   check?: FirstCheck | null
@@ -62,6 +64,8 @@ export function IntakeForm({ intake, today, check = null, save, isNew = false, r
   /** What to say once it is saved. */
   saidAfter?: (answer: unknown) => string
   isNew?: boolean; readOnly?: boolean
+  /** Where the bar to save goes, if more than this form is on the page. Without it, the bar ends the form. */
+  foot?: HTMLElement | null
   /** The proposal this form belongs to. It is not pointed out as another one for the same client. */
   id?: string | null
   /** Something else that is cleared with the form, such as "the notes", and whether it is saved with it. */
@@ -100,6 +104,7 @@ export function IntakeForm({ intake, today, check = null, save, isNew = false, r
   }
 
   const [focused, setFocused] = useState<string | null>(null)
+  const formId = useId(), atTheFoot = (bar: React.ReactNode) => (foot === undefined ? bar : foot && createPortal(bar, foot))
   const complete = EMAIL.test(values.client_email.trim()) && !isBlank(values.company_name)
   const client = useClientCheck(values.client_email, values.company_name, id, check), others = (complete && client?.others) || []
   const already = client?.same ?? [], open = already[0] && already[0].status !== "sent"
@@ -107,8 +112,8 @@ export function IntakeForm({ intake, today, check = null, save, isNew = false, r
   const unusual = (key: FieldKey) => (readOnly || focused === key ? null : odd(key, values[key]))
 
   return (
-    <form onSubmit={submit} noValidate className="@container flex min-h-full flex-col">
-      <div className="grid flex-1 content-start gap-10 pb-8">
+    <form id={formId} onSubmit={submit} noValidate className="@container flex min-w-0 flex-1 flex-col">
+      <div className={cn("grid flex-1 content-start gap-10", foot === undefined && "pb-8")}>
         {GROUPS.map((group) => (
           <fieldset key={group.title} disabled={busy || readOnly} className="grid gap-x-8 gap-y-4 @4xl:grid-cols-[13rem_minmax(0,1fr)]">
             <legend className="contents">
@@ -164,11 +169,11 @@ export function IntakeForm({ intake, today, check = null, save, isNew = false, r
             </div>
           </fieldset>
         ))}
-        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       </div>
-      {!readOnly && (isNew || dirty) && (
-        <div className="bg-background/95 sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">
-          <Button type="submit" disabled={busy || Boolean(hold)}>{busy && <Spinner />}{isNew ? "Save and continue" : "Save changes"}</Button>
+      {!readOnly && (isNew || dirty) && atTheFoot(
+        <SaveBar>
+          {error && <p role="alert" className="text-destructive w-full text-sm">{error}</p>}
+          <Button type="submit" form={formId} disabled={busy || Boolean(hold)}>{busy && <Spinner />}{isNew ? "Save and continue" : "Save changes"}</Button>
           {(dirty || extra) && (
             <Confirm busy={false} danger title={isNew ? "Discard this proposal?" : "Discard your changes?"} action="Discard"
               description={isNew ? `Everything you typed is cleared${extra ? `, with ${extra}` : ""}. This cannot be undone.` : "The form goes back to what was last saved. This cannot be undone."}
@@ -178,17 +183,33 @@ export function IntakeForm({ intake, today, check = null, save, isNew = false, r
           {extra && extraSaved && !hold && <span className="text-muted-foreground text-sm">Saves {extra} too.</span>}
           {hold && <span className="text-muted-foreground text-sm">{hold}</span>}
           {!dirty && !extra && <div className="ml-auto empty:hidden">{aside}</div>}
-        </div>
+        </SaveBar>
       )}
     </form>
   )
 }
 
-/** The inputs of a saved proposal. */
-export function SavedInputs({ proposal, today, check, readOnly }: {
+type Saved = {
   proposal: { id: string; revision: number; intake: Intake }; today: string; check: ClientCheck; readOnly: boolean
-}) {
+}
+/**
+ * The inputs of a saved proposal, with something beside them that is below them on a phone. The bar to save ends the page and not the
+ * form, so nothing shows below it. The form starts again after each save. What is beside it does not, so nothing typed there is lost.
+ */
+export function SavedInputs({ children, ...props }: Saved & { children: React.ReactNode }) {
+  const [foot, setFoot] = useState<HTMLElement | null>(null)
+  return (
+    <div className="flex flex-1 flex-col">
+      <div className="grid flex-1 content-start gap-10 pb-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <SavedForm key={JSON.stringify(props.proposal.intake)} {...props} foot={foot} />
+        {children}
+      </div>
+      <div ref={setFoot} className="contents" />
+    </div>
+  )
+}
+function SavedForm({ proposal, today, check, readOnly, foot }: Saved & { foot: HTMLElement | null }) {
   const intake = useIntake({ start: proposal.intake, memory: inputsKey(proposal.id), readOnly })
-  return <IntakeForm intake={intake} today={today} check={{ ...check, email: proposal.intake.client_email, company: proposal.intake.company_name }} readOnly={readOnly} id={proposal.id} save={(values) => saveInputs(proposal.id, proposal.revision, values)}
+  return <IntakeForm intake={intake} today={today} check={{ ...check, email: proposal.intake.client_email, company: proposal.intake.company_name }} readOnly={readOnly} id={proposal.id} foot={foot} save={(values) => saveInputs(proposal.id, proposal.revision, values)}
     saidAfter={(named) => (named as string[]).length ? `Inputs saved, and the name updated in ${inWords(named as string[])}` : "Inputs saved"} />
 }

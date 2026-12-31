@@ -152,7 +152,7 @@ export function NewProposal({ me, salesperson, today, clients, picked }: {
               <div className="flex gap-1"><Button type="button" size="sm" variant="ghost" onClick={() => show(true)}>See notes</Button><Button type="button" size="sm" variant="ghost" onClick={undo}>Undo</Button></div>
             </div>
           )}
-          <div className="flex-1 [&>form]:h-full">
+          <div className="flex flex-1 flex-col">
             <IntakeForm isNew intake={intake} onDiscard={() => change({ notes: NO_NOTES, done: null })}
               extra={hasNotes ? "the notes and files in Fill from notes" : undefined} extraSaved={notes.keepWith} today={today} hints={hints}
               picker={clients.total > 0 && <ClientPicker first={clients} onPick={(c) => intake.merge(detailsOf(c))} />} hold={filling.busy ? "Reading your notes. You can save when the form is filled." : undefined}

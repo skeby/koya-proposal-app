@@ -36,10 +36,11 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
         <Alert className="border-warning/40 mb-6"><TriangleAlertIcon className="text-warning" /><AlertTitle>A colleague also has a proposal for this client</AlertTitle>
           <AlertDescription>It has the same company and email address. Speak to your approver before you send a second one.</AlertDescription></Alert>
       )}
-      <div className="grid gap-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <SavedInputs key={JSON.stringify(proposal.intake)} proposal={{ id, revision: proposal.revision, intake: proposal.intake }}
-          today={today()} check={check} readOnly={readOnly} />
-        <Materials id={id} items={materials} readOnly={readOnly} quotes={(currentCheck(proposal)?.conflicts ?? []).map((c) => c.material_says)} />
+      {/* Down to the very end of the page, because the bar to save stands there. */}
+      <div className="-mb-4 flex flex-1 flex-col lg:-mb-6">
+        <SavedInputs proposal={{ id, revision: proposal.revision, intake: proposal.intake }} today={today()} check={check} readOnly={readOnly}>
+          <Materials id={id} items={materials} readOnly={readOnly} quotes={(currentCheck(proposal)?.conflicts ?? []).map((c) => c.material_says)} />
+        </SavedInputs>
       </div>
     </ProposalShell>
   )

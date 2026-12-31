@@ -7,6 +7,7 @@ import { useEffect, useState } from "react"
 import { saveApprovalFlow } from "@/app/actions"
 import { AmountInput, ONLY_NUMBERS } from "@/components/amount-input"
 import { Confirm } from "@/components/confirm"
+import { SaveBar } from "@/components/save-bar"
 import { getKept, keep } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -113,12 +114,12 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
         </ul>
       </div>
       {dirty && (
-        <div className="bg-background/95 sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">
+        <SaveBar>
           {overtaken && <p role="alert" className="text-destructive w-full text-sm">Someone else changed the approval flow, so these changes cannot be saved. Discard them to see the stages as they are now.</p>}
           <Button type="submit" disabled={busy || overtaken}>{busy && <Spinner />}Save changes</Button>
           <Confirm busy={false} danger title="Discard your changes?" action="Discard" description="The stages go back to what was last saved. This cannot be undone."
             trigger={<Button type="button" variant="ghost" disabled={busy}>Discard</Button>} onConfirm={(close) => { clear(); setDraft({ version: flow.version, stages: saved }); setTried(false); close() }} />
-        </div>
+        </SaveBar>
       )}
     </form>
   )

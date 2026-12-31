@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 31 December 2026: 472 database, approval, text, notes, price, alert, push, dashboard, PDF and file tests, 440 browser checks and 8 webhook checks, all passing.
+Results on the current version, 31 December 2026: 472 database, approval, text, notes, price, alert, push, dashboard, PDF and file tests, 442 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -523,6 +523,10 @@ The message is encrypted by the app, opened by the stand-in the way a browser do
 After it: 472 code tests and 440 browser checks, all passing.
 
 Texts that explained the inside of the app were then shortened, such as how a notification reaches a closed browser, how many calls a draft took or that the email comes from a template. A text says what happens and what to do. How it works is in the spec.
+
+The bar with Save changes ended the form and not the page: its line stopped halfway, it stood above the bottom edge, and on a phone the supporting material showed below it. It is one part now (`src/components/save-bar.tsx`) that ends the page, on the inputs, New proposal and the approval flow. A failed save says so in the bar, where it can be seen. Two checks were added, one of them that a note someone is typing in the supporting material is still there after saving the form.
+
+After it: 472 code tests and 442 browser checks, all passing.
 
 ## Known limits
 

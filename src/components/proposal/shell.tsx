@@ -37,7 +37,7 @@ export async function ProposalShell({ proposal, tab, actions, children }: {
           ))}
         </nav>
       </div>
-      <div className="flex-1 p-4 lg:p-6"><SwitchBody fallback={<BlockSkeleton />}>{children}</SwitchBody></div>
+      <div className="flex flex-1 flex-col p-4 lg:p-6"><SwitchBody fallback={<BlockSkeleton />}>{children}</SwitchBody></div>
     </Switch>
   )
 }
