@@ -528,6 +528,10 @@ The bar with Save changes ended the form and not the page: its line stopped half
 
 After it: 472 code tests and 442 browser checks, all passing.
 
+## The data on the live app was replaced
+
+On 31 December 2026 at 09:05, for the video and for reviewers. The live app now holds one proposal each for 19 made-up companies, with at least one at every main status. The app wrote their text, but their dates, approvals, sends and most of the log are made up, so the numbers on the Dashboard are not results. Sunbird Pharmacy kept its own log, so the run of 29 December can still be read there. The other runs in this file describe the app on their own dates.
+
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.
