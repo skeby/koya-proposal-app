@@ -18,7 +18,7 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
   const [materials, check, sections, shared] = await Promise.all([getMaterials(id), clientCheck(proposal.client_email, proposal.company_name, id), getSections(id), colleagueHasOne(id)])
-  const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.can.includes(me.id))
+  const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.mine)
   const problem = runProblem(proposal)
   const readOnly = !mine || proposal.status !== "draft" || runIsLive(proposal)
   return (

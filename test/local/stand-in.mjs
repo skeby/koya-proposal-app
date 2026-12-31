@@ -59,6 +59,19 @@ http.createServer(async (req, res) => {
       for (const [id, person] of sessions) if (id === c?.session_id || (everywhere && person === c?.sub)) sessions.delete(id)
       res.writeHead(204); return res.end()
     }
+    if (url.pathname.startsWith("/auth/v1/admin/users")) {
+      if (req.headers.apikey !== "local-secret") return reply(res, 403, { code: "not_admin", message: "User not allowed" })
+      if (state.auth === "down") return reply(res, 500, { code: "unexpected_failure", message: "Database error" })
+      const id = url.pathname.split("/")[5], j = body.length ? JSON.parse(body) : {}
+      const { rows } = req.method === "DELETE" ? await db.query("delete from auth.users where id=$1 returning id, email", [id])
+        : req.method === "GET" ? await db.query("select id, email from auth.users where id=$1", [id])
+        : req.method === "PUT" ? await db.query("update auth.users set password=coalesce($2, password) where id=$1 returning id, email", [id, j.password ?? null])
+        : await db.query("insert into auth.users (email, password, raw_user_meta_data) values (lower($1), $2, $3) on conflict (email) do nothing returning id, email", [j.email, j.password ?? randomUUID(), j.user_metadata ?? {}])
+      if (!rows[0]) return id ? reply(res, 404, { code: "user_not_found", message: "User not found" }) : reply(res, 422, { code: "email_exists", message: "A user with this email address has already been registered" })
+      // Like Supabase: a new password, or no account any more, ends every session.
+      if (req.method === "DELETE" || j.password) for (const [session, person] of sessions) if (person === id) sessions.delete(session)
+      return reply(res, 200, { ...rows[0], aud: "authenticated" })
+    }
     if (url.pathname.startsWith("/auth/v1/")) return reply(res, 200, { keys: [] })
     if (url.pathname.startsWith("/storage/v1/object/")) {
       const path = decodeURIComponent(url.pathname.slice("/storage/v1/object/".length))
@@ -210,8 +223,10 @@ http.createServer(async (req, res) => {
   const id = randomUUID()
   if (key) state.keys[key] = id
   state.emails.push({ id, key, to: j.to, replyTo: j.reply_to, subject: j.subject, text: j.text, html: j.html, tags: j.tags, attachment: j.attachments?.[0]?.filename, bytes: j.attachments?.[0]?.content?.length ?? 0 })
+  // Nobody gets these emails, so the preview shows what they would have, with the link in them.
+  if (process.env.SHOW_EMAILS) console.log(`\nEmail to ${[j.to].flat().join(", ")}: ${j.subject}${/https?:\/\/\S+/.exec(j.text ?? "")?.[0].replace(/^/, "\n  ") ?? ""}`)
   // "lost": the email goes out, but the answer never arrives.
   if (state.resend === "lost") return req.socket.destroy()
   reply(res, 200, { id })
 }).listen(54402)
-console.log("stand-ins ready")
+if (!process.env.SHOW_EMAILS) console.log("stand-ins ready")

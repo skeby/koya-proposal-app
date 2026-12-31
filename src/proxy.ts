@@ -24,7 +24,7 @@ export async function proxy(request: NextRequest) {
   const signedIn = Boolean(data?.claims)
   const path = request.nextUrl.pathname
   // Actions answer for themselves, so the page can say the session ended and keep what was typed.
-  if (signedIn || path === "/sign-in" || path === "/sign-out" || request.headers.has("next-action")) return response
+  if (signedIn || path === "/sign-in" || path === "/sign-out" || path.startsWith("/join/") || request.headers.has("next-action")) return response
   const to = new URL("/sign-in", request.url)
   if (path !== "/" && path !== "/dashboard") to.searchParams.set("next", path)
   const redirect = NextResponse.redirect(to)

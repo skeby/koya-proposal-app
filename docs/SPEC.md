@@ -13,7 +13,8 @@ A web app where a salesperson turns call notes into a proposal with Claude, a se
 | Delivery | The app sends the email with Resend from checkmeout.me, with a private proposal link and a PDF | Tests 6 and 7 cover email and logging failures, which need a live send |
 | Roles | Each person has one role. A role is a named set of permissions, kept in the database, and every check asks for the permission, not the role's name | People hold one job title but do several things. Someone with two jobs gets a role that covers both, and a new role is a new row, not new code |
 | Clients | Email goes only to saved clients. A client is saved when the last approver approves the first proposal for them and confirms the address, and can then be chosen for the next proposal. The server checks again at each send | Keeps emails away from strangers without a separate list to look after, and a checked address is never typed again |
-| Steps of approval | An admin sets the stages: a name, from which price it applies, and who decides it. It starts with one stage for every proposal, decided by anyone who can approve. Each stage needs a different person, and any change starts again at the first one | Companies want a second look at large amounts, and each one draws the line somewhere else. A small company never has to open the page |
+| Steps of approval | An admin sets the stages: a name, from which price it applies (in naira, and in any of the other seven currencies if wanted), and who decides it. It starts with one stage for every proposal, decided by anyone who can approve. Each stage needs a different person, and any change starts again at the first one | Companies want a second look at large amounts, and each one draws the line somewhere else. A small company never has to open the page |
+| Limits in other currencies | An admin can add an amount for each currency to a stage. A currency without an amount always goes through it. Nothing is converted | With only a naira amount, a proposal for $100 needed every approval. Converting would let a rate that changes every day decide who has to approve |
 | Who gets a proposal to approve | The app asks one person in the stage: whoever decided it before, then whoever has the fewest waiting, then whoever was asked longest ago. Each working day without an answer it also asks the next one. Others in the stage can step in | Telling everyone means many emails and nobody who feels it is theirs. Letting the salesperson choose means they can choose the easiest approver |
 | Settings for one person or for everyone | My settings, in the menu under a person's name, holds only what counts for them. What counts for the whole company, the approval flow, has its own page in the sidebar for admins | Nobody should change something for everyone while they think it is for themselves |
 | Supporting material | Paste text, or upload PDF, DOCX or TXT up to 4 MB each | Salespeople have files; 4 MB stays under Vercel’s default 4.5 MB request limit |
@@ -57,6 +58,7 @@ The client never signs in and sees only the final proposal page. Everyone else h
 | Delete other people's proposals | | | | Yes |
 | See the team | | | | Yes |
 | Set the stages that approval goes through | | | | Yes |
+| Add people, change roles and take access away | | | | Yes |
 | Run failure drills | | | | Yes |
 
 Only a proposal that was never sent can be deleted. Whoever writes proposals can delete their own.
@@ -80,17 +82,18 @@ Signed-in pages keep the page layout of the shadcn/ui dashboard template (dashbo
 | Review | Who approves | Read-only proposal beside what is needed to decide: the stages if there is more than one,  points to check, whether this is a saved client, changes asked for last time, open questions, and the notes it was written from. The full form and the email stay in their own tabs. Approve or Request changes (comment required). For a new client, Approve needs one tick that names the address |
 | Send | The owner | Exact preview of the client email (from, to, subject, body, link, PDF), recipient check, Send button with a confirmation |
 | Clients | Everyone | Company, name, email, who saved them and when, 20 to a page. The search looks through all of them by words from the company, name or address, in any order, and is kept in the address. Who writes can start a proposal from a client. Who manages clients can add or remove one |
-| Team | Who sees the team (admins) | Who has which role, 20 people to a page, and what each role allows, read from the table the database checks. Everyone else is sent to the Dashboard, and the database gives them only their own account and role. Names still show on proposals and in Activity. Roles are changed in Supabase |
+| Team | Who sees the team (admins) | Who has which role, 10 people to a page, with a search by name, address or role, and what each role allows, read from the table the database checks. Everyone else is sent to the Dashboard, and the database gives them only their own account and role. Names still show on proposals and in Activity. An admin can add a person, change a role, take access away, and send a link to someone who has not joined or forgot their password. Who has not joined yet is marked, and so is an email that did not go out |
+| Choose a password | Whoever has the link from the email | Shows who the link is for and takes a password of at least 10 characters, then signs the person in. Opening the page changes nothing, because some mail programs open every link |
 | Activity | Everyone | Every generation, edit, decision, send, change to the clients and failure, with time, person and reason. 20 to a page, newest first, with a filter for failures and a search by client, person or what happened. The page is in the address. Admins see what writing cost in the last 24 hours, and have a Failure drill button: it makes the next Claude, approval, PDF, email or logging step fail once, to show how failures are handled |
 | My settings | Everyone | Where this person's notifications go: in-app (always on), push (on this device, also while the app is closed, set in each browser) and email, each of the last two with a switch. Opened from the account menu and from the bell |
-| Approval flow | Who may set it (admins) | The stages in order, each with a name, the price it starts from and who decides. They are moved by dragging, with the keyboard on the same handle, or with the arrows. Try a price shows which stages a proposal would go through. The page says who gets a proposal and what happens after a day |
+| Approval flow | Who may set it (admins) | The stages in order, each with a name, the price it starts from, in one or more currencies, and who decides. They are moved by dragging, with the keyboard on the same handle, or with the arrows. The people for a stage are chosen from a list that searches by name, 20 at a time, like the one for saved clients. Try a price shows which stages a proposal would go through, in any currency. The page says who gets a proposal and what happens after a day |
 | Client page | Client | The approved version at a private link, with a PDF download |
 
 **Width:** signed-in pages use the full width. On very wide screens the long boxes of the form stand side by side, so lines stay readable. Only the proposal itself and the client page have a fixed width.
 
 **Email preview:** the preview and the sent email come from the same code, so they cannot differ. The wording comes from the template and is not editable at the Send step, so nothing unapproved reaches the client.
 
-**Accounts:** created by hand in Supabase, with public sign-up off. A new account sees nothing until it is given a role. Inviting people and changing roles in the app is later work.
+**Accounts:** public sign-up is off. An admin adds people on the Team page with their name, address and role. The app makes the account without a password and emails a link that works once, within 7 days. The role only counts once the person has chosen a password, so until then they see nothing and no proposal is given to them. The database keeps a fingerprint of the link, never the link. The same page sends a link to someone who forgot their password, which works for 24 hours; their old password works until then, and a new one ends every other session. The app sends at most 20 such links a day, because these emails share Resend's limit with the ones to clients. The first admin is still made in Supabase.
 
 ## Data and Claude calls
 
@@ -212,7 +215,7 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Someone approves their own proposal | Refused by the server for every role, admins too, not only hidden in the page | Must |
 | Someone's role changes or is taken away | Every read and every change asks the database what the role allows now | Must |
 | The proposal is large and one approval is not enough | An admin adds a stage from a set price. For a range, the higher amount counts. Exactly the amount counts too | Must |
-| The price is in another currency, cannot be read, or has a higher amount in its payment terms | It goes through every stage, because nobody can say what the total in naira is. What comes on top in the terms, such as "plus ₦300,000 for training", is added | Must |
+| The price is in another currency, cannot be read, or has a higher amount in its payment terms | In another currency, the amount that a stage has for that currency counts, and a stage without one always applies. A price that cannot be read, or that names two currencies, goes through every stage, because nobody can say what the total is. What comes on top in the terms, such as "plus ₦300,000 for training", is added. The box that sends a proposal says why each stage is there | Must |
 | The price is for one month, branch or other part | The stages go by the amount as it is written. The salesperson and the approver are told | Must |
 | A flow that no proposal could finish, because a stage has nobody or two stages have only one person between them | Refused when it is saved, and again when a proposal is sent | Must |
 | No stage for a price | Cannot happen: the first stage always covers every proposal | Must |
@@ -224,7 +227,12 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Changes requested, withdrawn or edited after the first stage | It starts again at the first stage, with the person who knows it | Must |
 | An approval from an old page, after it was withdrawn and sent again | Refused. Each time it is sent has its own number | Must |
 | A new version of a sent proposal gets its first approval | The PDF and the link the client has do not change. Both are made after the last approval | Must |
-| The person who was asked leaves or loses the role | The next one is asked the next working morning, and others in the stage can decide at once | Must |
+| The person who was asked leaves or loses the role | The next one is asked at once when an admin changes it on the Team page, and gets an email. Others in the stage can decide too | Must |
+| An invitation goes to a wrong address | The admin takes it back. The link stops working at once and the account is deleted | Must |
+| The email with an invitation fails | The person stays in the list, marked, and the admin sends it again. The reason is in Activity | Must |
+| Someone who left comes back | Adding the same address takes up their old account, with a new link | Must |
+| An admin takes away their own role, or two admins take away each other's in the same moment | Refused, so someone can always change the team | Must |
+| Taking a role away leaves too few people to approve | Allowed, with a warning that points to the Approval flow page | Must |
 | Nobody is left for a stage | The salesperson and the admins hear it, at once if it happens when an earlier stage is approved, or else on the next working morning. An admin chooses someone else, then the salesperson withdraws it and sends it again | Must |
 | Someone leaves, and the flow no longer has enough people | The Approval flow page says so, and at which stage. A proposal that nobody could finish cannot be sent | Must |
 | A deal split into two smaller proposals to stay below the amount | Not prevented. The approver sees the client's other proposals | Known limit |

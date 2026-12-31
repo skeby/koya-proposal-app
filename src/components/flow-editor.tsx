@@ -2,40 +2,48 @@
 
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type Announcements, type DragEndEvent, type UniqueIdentifier } from "@dnd-kit/core"
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable"
-import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, Trash2Icon } from "lucide-react"
-import { useEffect, useState } from "react"
+import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, Trash2Icon, UserPlusIcon, XIcon } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import { saveApprovalFlow } from "@/app/actions"
 import { AmountInput, ONLY_NUMBERS } from "@/components/amount-input"
 import { Confirm } from "@/components/confirm"
 import { SaveBar } from "@/components/save-bar"
+import { SearchList, TwoLines } from "@/components/search-list"
 import { getKept, keep } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { draftOf, MAX_NAME, MAX_STAGES, naira, stageProblems, stagesAt, stagesOf, type DraftStage, type Stage, type StageField } from "@/lib/approval"
-import { amountOf } from "@/lib/proposal/price"
+import { currencyName, draftOf, hasEmptyAmount, limitOf, MAX_NAME, MAX_STAGES, money, stageProblems, stagesAt, stagesOf, type Also, type DraftStage, type Stage, type StageField } from "@/lib/approval"
+import { amountOf, CURRENCIES, type Currency } from "@/lib/proposal/price"
 import { inWords } from "@/lib/proposal/review"
+import type { Page } from "@/lib/ask"
+import { askApprovers, peopleInWords, type Approver, type Person } from "@/lib/people"
 import { cn } from "@/lib/utils"
 
-type Person = { id: string; name: string }
 const KEPT = "approval-flow"
+/** The currency inside an amount box. */
+const markOf = (code: Currency) => CURRENCIES.find((c) => c.code === code)!.mark.trim()
 const labelOf = (s: DraftStage, n: number) => s.name.trim() || `stage ${n}`
 
 /** Changes that are not saved yet, and the version of the flow they were made on. */
 type Kept = { version: number; stages: DraftStage[] }
 
-/** `enough`: whether the people who can approve now are enough for the saved stages. */
-export function FlowEditor({ flow, people, enough }: { flow: { version: number; stages: Stage[] }; people: Person[]; enough: boolean }) {
-  const saved = draftOf(flow.stages, people.map((p) => p.id))
+/**
+ * `first`: the start of the list of everyone who can approve. `chosen`: those in the saved stages who still can.
+ * `enough`: whether the people who can approve now are enough for the saved stages.
+ */
+export function FlowEditor({ flow, first, chosen, enough }: { flow: { version: number; stages: Stage[] }; first: Page<Approver>; chosen: Person[]; enough: boolean }) {
+  const saved = draftOf(flow.stages, chosen)
   const [{ version, stages }, setDraft] = useState<Kept>(() => getKept<Kept>(KEPT) ?? { version: flow.version, stages: saved })
   const [tried, setTried] = useState(false)
   const { busy, error, run, clear } = useAction()
-  const text = JSON.stringify(stagesOf(stages)), dirty = text !== JSON.stringify(stagesOf(saved)) || stages.some((s, i) => i > 0 && s.limited && !s.from)
+  const text = JSON.stringify(stagesOf(stages)), dirty = text !== JSON.stringify(stagesOf(saved)) || hasEmptyAmount(stages)
   // Someone else saved other stages after these changes were started. Saving would undo theirs without anyone noticing.
   const overtaken = dirty && version !== flow.version
   useEffect(() => keep(KEPT, dirty ? { version, stages } : undefined), [dirty, version, stages])
@@ -61,7 +69,7 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
   }
   function add() {
     const id = crypto.randomUUID()
-    change([...stages, { id, name: "", limited: true, from: "", people: null }])
+    change([...stages, { id, name: "", limited: true, from: "", also: [], people: null }])
     requestAnimationFrame(() => document.getElementById(`${id}-name`)?.focus())
   }
   function save(event: React.FormEvent) {
@@ -91,7 +99,7 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
             <SortableContext items={stages.map((s) => s.id)} strategy={verticalListSortingStrategy} disabled={busy || stages.length < 2}>
               <ol className="grid gap-4">
                 {stages.map((s, i) => (
-                  <StageCard key={s.id} stage={s} n={i + 1} first={i === 0} last={i === stages.length - 1} people={people} problems={tried ? problems[i] : s.people?.length === 0 && saved[i]?.people?.length === 0 && s.id === saved[i].id ? { people: "Nobody who was chosen can still approve. Choose someone else." } : {}} disabled={busy}
+                  <StageCard key={s.id} stage={s} n={i + 1} first={i === 0} last={i === stages.length - 1} approvers={first} problems={tried ? problems[i] : s.people?.length === 0 && saved[i]?.people?.length === 0 && s.id === saved[i].id ? { people: "Nobody who was chosen can still approve. Choose someone else." } : {}} disabled={busy}
                     onChange={(some) => edit(i, some)} onMove={(by) => move(i, i + by)} onRemove={() => change(stages.filter((_, n) => n !== i))} />
                 ))}
               </ol>
@@ -102,7 +110,7 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         </div>
 
-        <div className="mt-6 @4xl:mt-0"><h2 className="font-semibold">Try a price</h2><p className="text-muted-foreground mt-0.5 text-sm text-pretty">See which stages it goes through. For a range, the higher amount counts. A price in another currency goes through all of them.</p></div>
+        <div className="mt-6 @4xl:mt-0"><h2 className="font-semibold">Try a price</h2><p className="text-muted-foreground mt-0.5 text-sm text-pretty">See which stages it goes through. For a range, the higher amount counts.</p></div>
         <TryPrice stages={stages} />
 
         <div className="mt-6 @4xl:mt-0"><h2 className="font-semibold">Who gets it</h2></div>
@@ -125,11 +133,13 @@ export function FlowEditor({ flow, people, enough }: { flow: { version: number; 
   )
 }
 
-function StageCard({ stage: s, n, first, last, people, problems, disabled, onChange, onMove, onRemove }: {
-  stage: DraftStage; n: number; first: boolean; last: boolean; people: Person[]; problems: Partial<Record<StageField, string>>; disabled: boolean
+function StageCard({ stage: s, n, first, last, approvers, problems, disabled, onChange, onMove, onRemove }: {
+  stage: DraftStage; n: number; first: boolean; last: boolean; approvers: Page<Approver>; problems: Partial<Record<StageField, string>>; disabled: boolean
   onChange: (some: Partial<DraftStage>) => void; onMove: (by: 1 | -1) => void; onRemove: () => void
 }) {
-  const [refused, setRefused] = useState(false)
+  /** The box that just got something else than a number. */
+  const [refused, setRefused] = useState<Currency | null>(null)
+  const added = useRef<Currency | null>(null), left = CURRENCIES.filter((c) => c.code !== "NGN" && !s.also.some((a) => a.currency === c.code))
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging, isSorting, newIndex } = useSortable({ id: s.id })
   const label = labelOf(s, n), id = (field: string) => `${s.id}-${field}`
   const note = (field: StageField) => <p id={`${id(field)}-note`} role={problems[field] ? "alert" : undefined} className="text-destructive text-xs empty:hidden">{problems[field]}</p>
@@ -157,19 +167,39 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
           <div className="grid content-start gap-2">
             <Label htmlFor={id("applies")}>Applies to</Label>
             {first ? <p id={id("applies")} className="flex h-9 items-center text-sm">Every proposal</p> : (
-              <div className="flex gap-2">
+              // The amounts stand under each other, one for each currency.
+              <div className={cn("grid gap-2", s.limited && "grid-cols-[auto_minmax(0,1fr)] *:not-first:col-start-2")}>
                 <Select value={s.limited ? "from" : "all"} onValueChange={(v) => onChange({ limited: v === "from" })}>
-                  <SelectTrigger id={id("applies")} className={cn(s.limited && "w-auto shrink-0")}>{s.limited ? "Prices from" : "Every proposal"}</SelectTrigger>
+                  <SelectTrigger id={id("applies")} className={cn(s.limited && "w-auto")}>{s.limited ? "Prices from" : "Every proposal"}</SelectTrigger>
                   <SelectContent><SelectItem value="all">Every proposal</SelectItem><SelectItem value="from">Prices from an amount</SelectItem></SelectContent>
                 </Select>
-                {s.limited && (
-                  <div className="relative min-w-0 flex-1"><span aria-hidden className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm">₦</span>
-                    <AmountInput id={id("from")} aria-label={`Lowest price for ${label}, in naira`} value={s.from} className="pl-7" aria-invalid={Boolean(problems.from) || undefined} aria-describedby={`${id("from")}-note`}
-                      onAmount={(from) => { setRefused(false); onChange({ from }) }} onOther={() => setRefused(true)} onBlur={() => setRefused(false)} /></div>
-                )}
+                {s.limited && [{ currency: "NGN" as const, amount: s.from }, ...s.also].map(({ currency: c, amount }) => {
+                  const base = c === "NGN", field: StageField = base ? "from" : `from-${c}`, mark = markOf(c)
+                  return (
+                    <div key={c} className="grid gap-2">
+                      <div className="relative"><span aria-hidden className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm">{mark}</span>
+                        <AmountInput id={id(field)} aria-label={`Lowest price for ${label}, in ${currencyName(c)}`} value={amount} className={cn(mark.length > 1 ? "pl-12" : "pl-7", !base && "pr-9")} aria-invalid={Boolean(problems[field]) || undefined} aria-describedby={`${id(field)}-note`}
+                          onAmount={(typed) => { setRefused(null); onChange(base ? { from: typed } : { also: s.also.map((o) => (o.currency === c ? { ...o, amount: typed } : o)) }) }} onOther={() => setRefused(c)} onBlur={() => setRefused(null)} />
+                        {!base && <Button type="button" size="icon" variant="ghost" className="text-muted-foreground absolute top-0.5 right-0.5 size-8" aria-label={`Remove the ${currencyName(c)} amount for ${label}`}
+                          onClick={() => { onChange({ also: s.also.filter((o) => o.currency !== c) }); requestAnimationFrame(() => document.getElementById(id("add"))?.focus()) }}><XIcon /></Button>}</div>
+                      {refused === c ? <p role="alert" className="text-destructive text-xs">{ONLY_NUMBERS}</p> : note(field)}
+                    </div>
+                  )
+                })}
               </div>
             )}
-            {refused ? <p role="alert" className="text-destructive text-xs">{ONLY_NUMBERS}</p> : note("from")}
+            {!first && s.limited && left.length > 0 && (
+              <div className="grid justify-items-start gap-1">
+                <p className="text-muted-foreground text-xs text-pretty">Prices in any other currency always go through this stage.</p>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild><Button id={id("add")} type="button" size="sm" variant="ghost" className="-ml-2.5" aria-label={`Add an amount in another currency for ${label}`}><PlusIcon />Add an amount in another currency</Button></DropdownMenuTrigger>
+                  {/* The cursor goes to the new box, not back to the button. */}
+                  <DropdownMenuContent align="start" onCloseAutoFocus={(e) => { const box = added.current && document.getElementById(id(`from-${added.current}`)); added.current = null; if (box) { e.preventDefault(); box.focus() } }}>
+                    {left.map((c) => <DropdownMenuItem key={c.code} onSelect={() => { added.current = c.code; onChange({ also: [...s.also, { currency: c.code, amount: "" }] }) }}><span className="text-muted-foreground w-8">{c.mark.trim()}</span>{c.name}</DropdownMenuItem>)}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            )}
           </div>
           <div className="grid content-start gap-2">
             <Label htmlFor={id("who")}>Who approves</Label>
@@ -177,15 +207,26 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
               <SelectTrigger id={id("who")}>{s.people ? "People you choose" : "Anyone who can approve"}</SelectTrigger>
               <SelectContent><SelectItem value="anyone">Anyone who can approve</SelectItem><SelectItem value="some">People you choose</SelectItem></SelectContent>
             </Select>
-            {!chosen ? <p className="text-muted-foreground text-xs">{people.length ? inWords(people.map((p) => p.name)) : "Nobody has a role that can approve."}</p> : (
-              <div id={id("people")} tabIndex={-1} role="group" aria-label={`Who approves ${label}`} className="grid gap-2 rounded-md border p-3 outline-none">
-                {people.map((p) => (
-                  <div key={p.id} className="flex items-center gap-2">
-                    <Checkbox id={id(p.id)} checked={chosen.includes(p.id)} onCheckedChange={(on) => onChange({ people: on === true ? [...chosen, p.id] : chosen.filter((o) => o !== p.id) })} />
-                    <Label htmlFor={id(p.id)} className="font-normal">{p.name}</Label>
-                  </div>
-                ))}
-              </div>
+            {!chosen ? <p className="text-muted-foreground text-xs">{approvers.total ? peopleInWords(approvers) : "Nobody has a role that can approve."}</p> : (
+              <>
+                {chosen.length > 0 && (
+                  <ul aria-label={`Who approves ${label}`} className="flex flex-wrap gap-1.5">
+                    {chosen.map((p) => (
+                      <li key={p.id} className="bg-muted flex max-w-full items-center rounded-md py-0.5 pr-0.5 pl-2.5 text-sm"><span className="truncate">{p.name}</span>
+                        <Button type="button" size="icon" variant="ghost" className="text-muted-foreground size-7 shrink-0" aria-label={`Take ${p.name} out of ${label}`} onClick={() => { onChange({ people: chosen.filter((o) => o.id !== p.id) }); document.getElementById(id("people"))?.focus() }}><XIcon /></Button></li>
+                    ))}
+                  </ul>
+                )}
+                <Popover>
+                  <PopoverTrigger asChild><Button id={id("people")} type="button" size="sm" variant="outline" className="justify-self-start" aria-label={`Choose who approves ${label}`} aria-invalid={Boolean(problems.people) || undefined} aria-describedby={`${id("people")}-note`}><UserPlusIcon />Choose people</Button></PopoverTrigger>
+                  {/* It stays open, so more than one can be chosen. */}
+                  <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0" aria-label={`Who approves ${label}`}>
+                    <SearchList first={approvers} ask={askApprovers} placeholder={approvers.rows[0]?.email ? "Search by name or email" : "Search by name"} words={["person", "people", "Nobody who can approve matches.", "Nobody has a role that can approve."]}
+                      row={(p) => <TwoLines name={p.name} below={p.email} />} picked={(who) => chosen.some((p) => p.id === who)}
+                      onPick={({ id: who, name }) => onChange({ people: chosen.some((p) => p.id === who) ? chosen.filter((p) => p.id !== who) : [...chosen, { id: who, name }] })} />
+                  </PopoverContent>
+                </Popover>
+              </>
             )}
             {note("people")}
           </div>
@@ -196,16 +237,29 @@ function StageCard({ stage: s, n, first, last, people, problems, disabled, onCha
 }
 
 function TryPrice({ stages }: { stages: DraftStage[] }) {
-  const [price, setPrice] = useState(""), [refused, setRefused] = useState(false)
-  const amount = amountOf(price), named = stages.map((s, i) => ({ name: s.name.trim() || `Stage ${i + 1}`, from: s.limited && i > 0 ? amountOf(s.from) ?? Infinity : null }))
-  const through = amount === null ? [] : stagesAt(named, amount), open = named.filter((s) => s.from === Infinity)
+  const [price, setPrice] = useState(""), [code, setCode] = useState<Currency>("NGN"), [refused, setRefused] = useState(false)
+  const amount = amountOf(price), named = stages.map((s, i) => {
+    const limited = s.limited && i > 0
+    return { name: s.name.trim() || `Stage ${i + 1}`, from: limited ? amountOf(s.from) ?? Infinity : null, also: Object.fromEntries((limited ? s.also : []).map((a) => [a.currency, amountOf(a.amount) ?? Infinity])) as Also }
+  })
+  const through = amount === null ? [] : stagesAt(named, amount, code), open = named.filter((s) => limitOf(s, code) === Infinity)
+  // A small price can go through a stage only because nobody set an amount in its currency.
+  const every = through.filter((s) => s.from !== null && limitOf(s, code) === null)
   return (
     <div className="grid max-w-md content-start gap-2">
-      <Label htmlFor="try-price">Price in naira</Label>
-      <AmountInput id="try-price" value={price} onAmount={(a) => { setRefused(false); setPrice(a) }} onOther={() => setRefused(true)} onBlur={() => setRefused(false)} />
+      <Label htmlFor="try-price">Price</Label>
+      <div className="flex gap-2">
+        <Select value={code} onValueChange={(c) => c && setCode(c as Currency)}>
+          <SelectTrigger id="try-currency" aria-label="Currency" className="w-auto shrink-0">{markOf(code)}</SelectTrigger>
+          <SelectContent>{CURRENCIES.map((c) => <SelectItem key={c.code} value={c.code}>{c.mark.trim()} {c.name}</SelectItem>)}</SelectContent>
+        </Select>
+        <AmountInput id="try-price" value={price} onAmount={(a) => { setRefused(false); setPrice(a) }} onOther={() => setRefused(true)} onBlur={() => setRefused(false)} />
+      </div>
       <p role="status" className="text-sm">{refused ? <span className="text-destructive text-xs">{ONLY_NUMBERS}</span>
         : amount === null ? <span className="text-muted-foreground">Type a price.</span>
-        : <>{naira(amount)} goes through <span className="font-medium">{inWords(through.map((s, i) => `${i + 1}. ${s.name}`))}</span>.{open.length > 0 && ` ${inWords(open.map((s) => s.name))} ${open.length > 1 ? "have" : "has"} no amount yet.`}</>}</p>
+        : <>{money(amount, code)} goes through <span className="font-medium">{inWords(through.map((s) => `${named.indexOf(s) + 1}. ${s.name}`))}</span>.
+          {every.length > 0 && ` ${inWords(every.map((s) => s.name))} ${every.length > 1 ? "have" : "has"} no ${currencyName(code)} amount, so every price in that currency goes through ${every.length > 1 ? "them" : "it"}.`}
+          {open.length > 0 && ` ${inWords(open.map((s) => s.name))} ${open.length > 1 ? "have" : "has"} no amount yet.`}</>}</p>
     </div>
   )
 }

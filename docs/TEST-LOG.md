@@ -532,11 +532,32 @@ After it: 472 code tests and 442 browser checks, all passing.
 
 On 31 December 2026 at 09:05, for the video and for reviewers. The live app now holds one proposal each for 19 made-up companies, with at least one at every main status. The app wrote their text, but their dates, approvals, sends and most of the log are made up, so the numbers on the Dashboard are not results. Sunbird Pharmacy kept its own log, so the run of 29 December can still be read there. The other runs in this file describe the app on their own dates.
 
+## Limits in other currencies, and adding people, 31 December
+
+A stage of the approval could only start from an amount in naira. A price in any other currency went through every stage, so a proposal for $100 needed Management. Each stage can now have an amount for each currency, and only a currency without one always goes through it. In the same update an admin can add people on the Team page, change a role, take access away and send a link for a new password. Before that, accounts were made by hand in Supabase.
+
+| Failed first | Fix |
+| --- | --- |
+| "₦4,000,000 plus $3,000 for licences" counted as ₦4,003,000, which is below ₦5,000,000 | A price that names two currencies goes through every stage |
+| Finding the stages of a price took 90 ms instead of 1 ms, and two older tests ran out of time | The database expected a thousand rows from a rule that gives one, and prepared for them. It is told now, and a new test fails if it gets slow again. The live database does not prepare queries that way, so nobody would have noticed it there |
+| The box that sends a proposal showed "Management from ₦5,000,000" for a price in dollars | It says why each stage is there: "from $3,000", "for every US dollar price" or "because of the payment terms" |
+| The stand-in for Supabase did not answer when the app deleted an account | It does now. The app was right |
+| Two checks looked for sentences that were rewritten | They look for the new ones |
+| A sent proposal was only as wide as the sentence above it. The bar with Save changes had made the area under the tabs a column that morning, and a centred part shrinks in a column. No check had measured it | Each part gets the full width, in the one place that all four tabs share. The first try hit the wrong element, which showed on a picture. A check now measures the width |
+| The page of a proposal got the name of everyone who can approve, to show at most three | The database gives the first three and the number |
+
+The Team page has a search now, by name, address or role. The people for a stage are chosen from a list that searches in the database, the same one as for the saved clients. The page shows 10 at a time and the list 20.
+
+Fourteen of the new rules were broken one at a time, such as a link that is too old, two admins who take each other's role away in the same moment, or a proposal that waits for someone who left. The tests noticed each one.
+
+After it: 496 code tests and 507 browser checks, all passing.
+
 ## Known limits
 
 - Vercel puts `main` online without waiting for the tests. Run them before pushing.
 - Scripts in the page are not limited by the Content-Security-Policy yet.
 - Someone who has a shared password could change it through Supabase's own address. Accounts should belong to one person.
+- The app cannot tell who reads a link in an email. Whoever opens an invitation first chooses the password, so an admin should check the address before adding someone, and can take the invitation back.
 - A push notification needs the browser to be running, and on an iPhone the app has to be on the Home Screen. A browser that blocks push falls back to an open tab. The email arrives either way.
 - An open page notices someone else's change within a minute, or at once with push notifications on. Decisions and sends are checked on the server, so an old page can show an old state but not act on it.
 - A deal can be split into two proposals to stay below the price of a stage. The approver sees the client's other proposals.

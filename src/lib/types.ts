@@ -11,6 +11,8 @@ export type Content = { intake: Intake; sections: Sections }
 /** A named set of permissions. The app never checks the name, only what the role allows. */
 export type Role = { key: string; name: string; position: number; permissions: Permission[] }
 export type Profile = { id: string; email: string; full_name: string; role: string | null }
+/** `invited_role`: the role someone who was added gets once they have chosen a password. `invited_at`: when that email went out, or null if it did not. */
+export type TeamMember = Profile & { invited_role: string | null; invited_at: string | null }
 export type NotificationKind = "submitted" | "approved" | "changes_requested" | "not_delivered" | "pdf_failed" | "reminder" | "stuck"
 /** Someone else did something that this person should know. */
 export type Notification = { id: number; proposal_id: string; kind: NotificationKind; actor_id: string | null; note: string | null; created_at: string; read_at: string | null }

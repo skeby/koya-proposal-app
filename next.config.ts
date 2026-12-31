@@ -24,7 +24,8 @@ const config: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers },
-      { source: "/p/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Referrer-Policy", value: "no-referrer" }] },
+      // Whoever has one of these addresses can use it, so it is kept out of search engines and never passed on to another site.
+      ...["/p/:path*", "/join/:path*"].map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Referrer-Policy", value: "no-referrer" }] })),
     ]
   },
   async redirects() {

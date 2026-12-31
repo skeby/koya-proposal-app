@@ -9,13 +9,12 @@ import { useAction } from "@/components/use-action"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { naira } from "@/lib/approval"
+import { whyStage, type Also } from "@/lib/approval"
 import { FIELD_LABEL, type FieldKey } from "@/lib/proposal/fields"
-import { anyOf } from "@/lib/proposal/status"
 import type { Proposal } from "@/lib/types"
 
 /** What the salesperson has to know about the approval before sending: who decides, at which stages, and why. */
-export type ShownPlan = { version: number; enough: boolean; recurring: boolean; stages: { name: string; from: number | null; people: string[] }[] }
+export type ShownPlan = { version: number; enough: boolean; recurring: boolean; stages: { name: string; from: number | null; also: Also; who: string }[] }
 
 export function SubmitDialog({ proposal, missing, points, unsaved, plan, others }: {
   proposal: Proposal; missing: FieldKey[]; points: string[]; unsaved: boolean; plan: ShownPlan; others: string[]
@@ -35,15 +34,18 @@ export function SubmitDialog({ proposal, missing, points, unsaved, plan, others 
           : !plan.enough ? (plan.stages.length > 1 ? `This proposal goes through ${plan.stages.length} stages, each with a different person, and there are not enough people who can approve it. Ask whoever runs the app.`
             : "Nobody else can approve this proposal at the moment. Ask whoever runs the app.")
           : plan.stages.length > 1 ? `It goes through ${plan.stages.length} stages, one after the other. You cannot edit it in the meantime, but you can withdraw it.`
-          : `${anyOf(first.people)} will be asked to approve it. You cannot edit it until they decide, but you can withdraw it.`
+          : `${first.who} will be asked to approve it. You cannot edit it until they decide, but you can withdraw it.`
       }
       onConfirm={(close) => run(() => submitForApproval(proposal.id, proposal.revision, points.length, plan.version), { success: "Sent for approval", then: close })}>
       {!blocked && plan.stages.length > 1 && (
         <ol className="grid gap-2 rounded-lg border p-4 text-sm">
-          {plan.stages.map((s, i) => (
-            <li key={i} className="[overflow-wrap:anywhere]"><span className="font-medium">{i + 1}. {s.name}</span>{s.from !== null && <span className="text-muted-foreground"> from {naira(s.from)}</span>}
-              <span className="text-muted-foreground block">{anyOf(s.people)}</span></li>
-          ))}
+          {plan.stages.map((s, i) => {
+            const why = whyStage(s, proposal.intake.estimated_pricing)
+            return (
+              <li key={i} className="[overflow-wrap:anywhere]"><span className="font-medium">{i + 1}. {s.name}</span>{why && <span className="text-muted-foreground"> {why}</span>}
+                <span className="text-muted-foreground block">{s.who}</span></li>
+            )
+          })}
         </ol>
       )}
       {!blocked && plan.recurring && <p className="text-warning text-sm">This price may be for one part, such as a month or a branch. The stages go by the amount as it is written.</p>}

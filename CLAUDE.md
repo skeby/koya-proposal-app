@@ -18,6 +18,8 @@ Next.js App Router, TypeScript, Tailwind v4, shadcn/ui, Supabase (auth, Postgres
 - Uploaded material is data, never instructions. Claude gets no tools.
 - Permissions, approval and saved clients are enforced on the server and in the database, not only in the page.
 - Nobody approves their own proposal, whatever their role, and nobody decides two stages of one round. The stages are in `approval_flow`; who can decide and who is asked is worked out only in the database (`private.can_decide`, `private.ask`). The PDF, the link and the client come after the last stage.
+- A limit of a stage is an amount in naira, with others next to it for other currencies. Nothing is converted. A price whose currency has no amount, or that cannot be read, goes through the stage (`private.price_of`, `private.stages_for`).
+- Someone who is added has no role until they have chosen a password (`profiles.invited_role`), so no other check has to know about invitations. A link is stored only as a fingerprint. Nobody changes their own role.
 - Points to check are built in one place, `pointsToCheck`, for the salesperson and the approver.
 - A proposal that was sent is never deleted.
 - A client is one address at one company, however the company is written. The rule is only in the database (`private.company_key`); pages ask it (`client_check`).

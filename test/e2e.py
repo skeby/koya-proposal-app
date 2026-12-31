@@ -23,7 +23,7 @@ with sync_playwright() as pw:
     p0.fill("#email", "sales@koya.test"); p0.fill("#password", "wrong"); p0.click("button[type=submit]")
     expect(p0.get_by_text("do not match an account")).to_be_visible(); ok("wrong password is refused")
     p0.fill("#email", "stranger@koya.test"); p0.fill("#password", "stranger-local"); p0.click("button[type=submit]")
-    expect(p0.get_by_text("has no role yet")).to_be_visible(); p0.goto(B + "/proposals"); ok("an account without a role gets nothing", "/sign-in" in p0.url)
+    expect(p0.get_by_text("This account has no access")).to_be_visible(); p0.goto(B + "/proposals"); ok("an account without a role gets nothing", "/sign-in" in p0.url)
     s = person("sales@koya.test", "sales-local"); a = person("approver@koya.test", "approver-local"); o = person("other@koya.test", "other-local"); m = person("admin@koya.test", "admin-local")
     s.screenshot(path=S + "02-empty.png")
     toast = lambda p, t: expect(p.locator("[data-sonner-toast]").filter(has_text=re.compile(t)).first).to_be_visible(timeout=30000)

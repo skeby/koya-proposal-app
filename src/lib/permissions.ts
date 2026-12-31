@@ -8,6 +8,7 @@ export const PERMISSIONS = [
   { key: "manage_clients", label: "Add and remove clients" },
   { key: "delete_proposals", label: "Delete other people's proposals that were never sent" },
   { key: "see_team", label: "See the team, and what each role can do" },
+  { key: "manage_team", label: "Add people, change roles and take access away" },
   { key: "set_approval_flow", label: "Set the stages that approval goes through" },
   { key: "run_drills", label: "Run failure drills" },
 ] as const

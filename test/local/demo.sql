@@ -1,4 +1,10 @@
 -- Made-up proposals for looking at the app on this computer (test/local/preview.sh): a month of sent ones, and some in every other step.
+-- Colleagues, so that the team and the people who can approve take more than one page. They have no password.
+insert into auth.users (email, raw_user_meta_data)
+select lower(first || '.' || last) || '@koya.test', jsonb_build_object('full_name', first || ' ' || last)
+from (select (array['Ada', 'Bisi', 'Chidi', 'Dayo', 'Efe', 'Funmi', 'Gozie', 'Halima', 'Ibrahim', 'Jumoke'])[n % 10 + 1] as first, (array['Adeyemi', 'Balogun', 'Danjuma', 'Etim', 'Okafor', 'Yusuf'])[n / 10 + 1] as last from generate_series(0, 57) n) names;
+update public.profiles p set role = case when n <= 24 then 'approver' when n <= 30 then 'sales_manager' when n <= 56 then 'salesperson' end
+from (select id, row_number() over (order by md5(email)) as n from public.profiles where email like '%.%@koya.test') o where o.id = p.id;
 set session_replication_role = replica;
 create temp table u as select split_part(email, '@', 1) as k, id from public.profiles;
 create temp table d (company text, client text, status text, price text, made interval, asked interval, decided interval, sent interval, needs text);

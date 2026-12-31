@@ -37,7 +37,8 @@ export async function ProposalShell({ proposal, tab, actions, children }: {
           ))}
         </nav>
       </div>
-      <div className="flex flex-1 flex-col p-4 lg:p-6"><SwitchBody fallback={<BlockSkeleton />}>{children}</SwitchBody></div>
+      {/* The full width for each part inside SwitchBody: in a column, one that is centred would shrink to its longest line. */}
+      <div className="flex flex-1 flex-col p-4 lg:p-6 [&>.contents>*]:w-full"><SwitchBody fallback={<BlockSkeleton />}>{children}</SwitchBody></div>
     </Switch>
   )
 }

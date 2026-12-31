@@ -32,20 +32,21 @@ If Claude, the approval, the PDF, the email or the logging fails, the page says 
 
 ### Accounts
 
-Create people in Supabase (Authentication, Add user) and tick Auto Confirm User. Client replies go to `REPLY_TO`, or to the salesperson's sign-in address if that is empty. A new account can see nothing until it is given a role in the SQL editor:
+The first admin is made in Supabase: Authentication, Add user, with Auto Confirm User ticked, and then a role in the SQL editor:
 
 ```sql
-update public.profiles set role = 'salesperson', full_name = 'Tunde Bakare' where email = 'tunde@example.com';
-update public.profiles set role = 'approver', full_name = 'Ngozi Eze' where email = 'ngozi@example.com';
+update public.profiles set role = 'admin', full_name = 'Kemi Ojo' where email = 'kemi@example.com';
 ```
 
-The roles are `salesperson`, `approver`, `sales_manager` and `admin`. The Team page, which only admins see, shows what each one can do. To change that, or to add a role, change the `permissions` in the `roles` table. You need at least one person who writes and another who approves.
+That person adds everyone else on the Team page. Each one gets an email with a link to choose a password, and has no access until they have done that. An admin can also send a new link to someone who forgot their password. The app sends at most 20 of these links a day.
+
+Client replies go to `REPLY_TO`, or to the salesperson's sign-in address if that is empty. The roles are `salesperson`, `approver`, `sales_manager` and `admin`. The Team page, which only admins see, shows what each one can do. To change that, or to add a role, change the `permissions` in the `roles` table. You need at least one person who writes and another who approves.
 
 Notifications are emailed to the address a person signs in with, so give each account an address that its person reads. Each person can switch the emails off under My settings. The app sends at most 40 of these a day.
 
 ### When someone leaves
 
-Take their role away instead of deleting the account: `update public.profiles set role = null where email = '...'`. It works at once, and their proposals and their names in the log stay. Then open the Approval flow page: it says so if a stage has nobody left. An account with proposals cannot be deleted. To let someone else finish a proposal, give it a new owner who did not approve it: `update public.proposals set owner_id = (select id from public.profiles where email = '...') where id = '...'`.
+On the Team page, choose Edit next to their name and set the role to No access. It works at once, their proposals and their name in the log stay, and what waited for their approval goes to someone else. If a stage has nobody left, the page says so, and so does the Approval flow page. An account with proposals cannot be deleted. To let someone else finish a proposal, give it a new owner who did not approve it: `update public.proposals set owner_id = (select id from public.profiles where email = '...') where id = '...'`.
 
 ## How access is protected
 
@@ -77,13 +78,14 @@ This needs Node 22 or newer and no account, key or database. It starts its own P
 ```bash
 pnpm typecheck
 pnpm test                         # database rules, roles, stages, clients, text rules, notes, dashboard, the PDF and file reading
-bash test/browser.sh              # all seven browser suites
+bash test/browser.sh              # all eight browser suites
 bash test/browser.sh e2e          # the full flow, and delivery reports from Resend
 bash test/browser.sh e2e_more     # review fixes, filling from notes and the dashboard
 bash test/browser.sh e2e_roles    # clients, the team page and each role
 bash test/browser.sh e2e_review   # fixes from the full review, deleting, Arabic and Chinese
 bash test/browser.sh e2e_feedback # text that follows the form, form rules, errors, notifications, quick pages, the daily check
-bash test/browser.sh e2e_flow     # the stages of approval, who is asked, and one client saved once
+bash test/browser.sh e2e_flow     # the stages of approval, amounts in each currency, who is asked, and one client saved once
+bash test/browser.sh e2e_team     # adding people, choosing a password, changing a role and taking access away
 ```
 
 GitHub runs all of this on every push (`.github/workflows/tests.yml`), except when only documents changed. The result is under Actions, and next to the commit. If a browser test fails, its screenshots are attached to the run. Vercel deploys `main` without waiting for the tests, so run them before pushing.

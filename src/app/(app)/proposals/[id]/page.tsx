@@ -40,9 +40,9 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const checks = checkSections(proposal.intake, materials, sections, proposal.inputs_hash, proposal.old_names)
   const last = approvals[0]
   // Whoever may decide the stage it is in, also if the app asked someone else.
-  const deciding = Boolean(state?.can.includes(me.id))
+  const deciding = Boolean(state?.mine)
   const stages = proposal.stages ?? [], round = approvals.filter((a) => a.round === proposal.round && a.decision === "approved")
-  const waits = state ? anyOf((state.asked.length ? state.asked : state.can).map(nameOf)) : ""
+  const waits = state ? (state.asked.length ? anyOf(state.asked.map(nameOf)) : anyOf(state.can.map(nameOf), state.total)) : ""
   const shownStages: ShownStage[] = stages.length < 2 ? [] : stages.map((s, i) => {
     const done = round.find((a) => a.stage === i + 1)
     return done ? { name: s.name, state: "done", who: nameOf(done.decided_by), at: done.decided_at } : { name: s.name, state: i + 1 === proposal.stage ? "now" : "next", who: state?.asked.includes(me.id) ? "you" : waits }
@@ -100,7 +100,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
     return shell(
       <Editor key={proposal.id} proposal={proposal} sections={sections} versions={versions} materials={materials} addresses={await addressesInNotes(proposal, materials)} me={me.id}
         names={Object.fromEntries(writers.map((w) => [w, names[w]]))} others={others}
-        plan={{ version: plan.version, enough: plan.enough, stages: plan.stages.map((s) => ({ ...s, people: s.people.map((p) => who[p] ?? "someone who left").sort() })), recurring: flow.stages.some((s) => s.from !== null) && isPerPart(proposal.intake.estimated_pricing) }}
+        plan={{ version: plan.version, enough: plan.enough, stages: plan.stages.map(({ name, from, also, people, total }) => ({ name, from, also, who: anyOf(people.map((p) => who[p] ?? "someone who left"), total) })), recurring: flow.stages.some((s) => s.from !== null) && isPerPart(proposal.intake.estimated_pricing) }}
         feedback={last?.decision === "changes_requested" ? { name: names[last.decided_by] ?? "The approver", comment: last.comment ?? "", at: last.decided_at } : null} />
     )
   }

@@ -67,6 +67,22 @@ export async function sendAlert(input: { company: string; step: string; message:
   }
 }
 
+/** The link to choose a password, for someone who was added or who forgot theirs. Never throws: null means it was accepted, otherwise the reason. */
+export async function sendLink(input: { to: string; name: string; by: string; role: string; invited: boolean; link: string; key: string }): Promise<string | null> {
+  const line = (s: string) => s.replace(/[\r\n]+/g, " ")
+  try {
+    const { error } = await within(10_000, "Resend", new Resend(env("RESEND_API_KEY")).emails.send({
+      from: env("EMAIL_FROM"), to: input.to, subject: input.invited ? line(`${input.by} added you to Koya Proposals`) : "Choose a new password for Koya Proposals",
+      text: input.invited
+        ? `Hi ${line(input.name)},\n\n${line(input.by)} added you to Koya Proposals as ${input.role}. It is where the team writes, approves and sends client proposals.\n\nChoose a password to start: ${input.link}\n\nThe link works once, within 7 days. If you did not expect this, you can ignore it.`
+        : `Hi ${line(input.name)},\n\nChoose a new password here: ${input.link}\n\nThe link works once, within 24 hours. Until you use it, your old password goes on working. If you did not ask for this, you can ignore it.`,
+    }, { idempotencyKey: `link-${input.key}` }))
+    return error ? `${error.name}: ${error.message}` : null
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}
+
 /** One short email to a colleague. Never throws: null means it was accepted, otherwise the reason. The key stops a second copy. */
 export async function sendNotification(input: { id: number; to: string; title: string; body: string; link: string }): Promise<string | null> {
   try {

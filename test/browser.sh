@@ -5,7 +5,7 @@
 #   bash test/browser.sh e2e_roles    one
 cd "$(dirname "$0")/.."
 mkdir -p /tmp/shots
-suites=("$@"); [ $# -eq 0 ] && suites=(e2e e2e_more e2e_roles e2e_review e2e_feedback e2e_flow e2e_push)
+suites=("$@"); [ $# -eq 0 ] && suites=(e2e e2e_more e2e_roles e2e_review e2e_feedback e2e_flow e2e_team e2e_push)
 stop() { kill $(cat /tmp/next.pid /tmp/standin.pid 2>/dev/null) 2>/dev/null; rm -f /tmp/next.pid /tmp/standin.pid; }
 trap stop EXIT
 failed=()

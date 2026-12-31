@@ -2,18 +2,19 @@ import "server-only"
 import { cache } from "react"
 import { notFound } from "next/navigation"
 import type { Plan, Stage } from "@/lib/approval"
+import type { Page } from "@/lib/ask"
 import { getMe, pageUser } from "@/lib/auth"
 import type { ClientCheck, ClientPage } from "@/lib/clients"
 import type { Dashboard } from "@/lib/dashboard"
 import { clientEmails } from "@/lib/notes/copy"
-import { PAGE_SIZE } from "@/lib/pages"
-import { can } from "@/lib/permissions"
+import { PAGE_SIZE, TEAM_PAGE_SIZE } from "@/lib/pages"
+import type { Approver, Person } from "@/lib/people"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
 import { sectionText, type CurrentSections } from "@/lib/proposal/review"
 import { wording, type Notice } from "@/lib/notifications"
 import type { Show } from "@/lib/proposal/filters"
-import type { Approval, Client, Content, Delivery, Event, Material, Notification, Profile, Proposal, ProposalRow, Role, SectionVersion } from "@/lib/types"
+import type { Approval, Client, Content, Delivery, Event, Material, Notification, Profile, Proposal, ProposalRow, Role, SectionVersion, TeamMember } from "@/lib/types"
 
 type Reply<T> = { data: T | null; error: { message: string } | null }
 function must<T>({ data, error }: Reply<T>): T {
@@ -21,8 +22,6 @@ function must<T>({ data, error }: Reply<T>): T {
   return data as T
 }
 
-/** The database's own way of saying that a page starts after the last row. */
-const NO_SUCH_PAGE = "PGRST103"
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
@@ -40,14 +39,11 @@ export async function namesOf(ids: (string | null | undefined)[]): Promise<Recor
 export const ownerEmail = cache(async (owner: string): Promise<string> =>
   (must(await adminClient().from("profiles").select("email").eq("id", owner).maybeSingle()) as { email: string } | null)?.email ?? "")
 
-/** Everyone whose role allows approving, by name, for choosing who decides a stage. Ask only for someone who may set the flow. */
-export async function approvers(): Promise<Pick<Profile, "id" | "full_name">[]> {
-  const db = adminClient()
-  const roles = must(await db.from("roles").select("key,permissions")) as Pick<Role, "key" | "permissions">[]
-  const allowed = roles.filter((r) => can(r, "approve_proposals")).map((r) => r.key)
-  if (!allowed.length) return []
-  return must(await db.from("profiles").select("id,full_name").in("role", allowed).order("full_name", { ascending: true })) as Pick<Profile, "id" | "full_name">[]
-}
+/** One page of the people who can approve, by name, or of those a text finds. The database gives nothing to someone who may not set the flow. */
+export const findApprovers = async (text: string, skip = 0) => rpc<Page<Approver>>("find_approvers", { p_actor: (await pageUser()).id, p_text: text, p_skip: skip, p_size: PAGE_SIZE })
+
+/** The people chosen in the saved stages who can still approve. */
+export const chosenApprovers = async () => rpc<Person[]>("chosen_approvers", { p_actor: (await pageUser()).id })
 
 /** The stages an admin has set. Only the server can read them. */
 export const getApprovalFlow = cache(async (): Promise<{ version: number; stages: Stage[] }> =>
@@ -59,18 +55,13 @@ export const flowHasPeople = () => rpc<boolean>("flow_has_people", {})
 /** The stages a draft would go through if it were sent now. Ask only about a proposal this person can see. */
 export const approvalPlan = (id: string) => rpc<Plan>("approval_plan", { p_id: id })
 
-/** Who can decide the stage a proposal is in, and who of them was asked. Null unless it is in review. */
-export const approvalState = cache(async (id: string): Promise<{ can: string[]; asked: string[] } | null> =>
-  (await getProposal(id)).status === "in_review" ? rpc<{ can: string[]; asked: string[] }>("approval_state", { p_id: id }) : null)
+/** For the stage a proposal is in: whether this person can decide it (`mine`), the first three who can, how many there are, and who was asked. Null unless it is in review. */
+export type ApprovalState = { mine: boolean; can: string[]; total: number; asked: string[] }
+export const approvalState = cache(async (id: string): Promise<ApprovalState | null> =>
+  (await getProposal(id)).status === "in_review" ? rpc<ApprovalState>("approval_state", { p_id: id, p_actor: (await pageUser()).id }) : null)
 
-/** One page of the people, with their email and role, and how many there are. Null if there is no such page. Without the permission, the database returns only your own account. */
-export async function getTeam(page: number): Promise<{ rows: Profile[]; total: number } | null> {
-  const db = await userClient(), from = (page - 1) * PAGE_SIZE
-  const reply = await db.from("profiles").select("id,email,full_name,role", { count: "exact" }).order("full_name", { ascending: true }).order("id", { ascending: true }).range(from, from + PAGE_SIZE - 1)
-  if (reply.error?.code === NO_SUCH_PAGE) return null
-  const rows = must(reply) as Profile[]
-  return { rows, total: reply.count ?? rows.length }
-}
+/** One page of the team, by name, or of those a text finds in their name, address or role. Without the permission, the database gives nothing. */
+export const getTeam = async (text: string, page: number) => rpc<Page<TeamMember>>("find_team", { p_actor: (await pageUser()).id, p_text: text, p_skip: (page - 1) * TEAM_PAGE_SIZE, p_size: TEAM_PAGE_SIZE })
 
 /** One proposal, or "not found" when it does not exist or is not this person's to see. */
 export const getProposal = cache(async (id: string): Promise<Proposal> => {

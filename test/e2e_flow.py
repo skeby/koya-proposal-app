@@ -57,7 +57,15 @@ with sync_playwright() as pw:
     stage(2).get_by_label("Name").fill("review"); amount = stage(2).get_by_label("Lowest price"); amount.fill("abc"); ok("the amount takes only numbers, and says so", "Only numbers here" in stage(2).inner_text() and amount.input_value() == "" and "Stage 1 has this name too." in stage(2).inner_text())
     stage(2).get_by_label("Name").fill("Management"); amount.fill("5m"); ok("5m is written out", amount.input_value() == "5,000,000")
     stage(2).get_by_label("Who approves").click(); m.get_by_role("option", name="People you choose").click(); btn(m, "Save changes").click(); m.wait_for_timeout(200); ok("choosing people needs at least one", "Choose at least one person." in stage(2).inner_text()); m.screenshot(path=S + "a02-missing.png")
-    stage(2).get_by_label("Kemi Ojo").click()
+    # Choosing people is a search list, like the one for saved clients. It stays open, so more than one can be chosen.
+    def choose(n, *who):
+        stage(n).get_by_role("button", name=re.compile("^Choose who approves")).click(); find = m.get_by_placeholder("Search by name or email"); expect(find).to_be_focused()
+        for w in who: find.fill(w); expect(m.get_by_text("1 person", exact=True)).to_be_visible(); m.keyboard.press("Enter")
+        m.keyboard.press("Escape"); expect(find).to_have_count(0)
+    chosen = lambda n: [x.split("\n")[0] for x in stage(n).get_by_role("list", name=re.compile("^Who approves")).get_by_role("listitem").all_inner_texts()]
+    stage(2).get_by_role("button", name=re.compile("^Choose who approves")).click(); expect(m.get_by_text("3 people", exact=True)).to_be_visible(); m.get_by_role("option", name="Femi Cole").click(); m.get_by_role("option", name="Kemi Ojo").click(); m.wait_for_timeout(200); m.screenshot(path=S + "a02b-choose.png")
+    ok("several people can be chosen at once, with a tick", chosen(2) == ["Femi Cole", "Kemi Ojo"] and m.get_by_role("option").filter(has=m.get_by_label("Chosen")).count() == 2, str(chosen(2))); m.get_by_placeholder("Search by name or email").fill("koya.test ngo"); expect(m.get_by_text("1 person", exact=True)).to_be_visible(); m.get_by_placeholder("Search by name or email").fill("tunde"); expect(m.get_by_text("Nobody who can approve matches.")).to_be_visible(); ok("someone who cannot approve is not found", m.get_by_role("option").count() == 0); m.keyboard.press("Escape")
+    btn(m, "Take Femi Cole out of Management").click(); ok("one can be taken out again", chosen(2) == ["Kemi Ojo"])
     m.get_by_role("link", name="Team").click(); m.wait_for_url("**/team"); m.get_by_role("link", name="Approval flow").click(); m.wait_for_url("**/approval-flow"); ok("changes that are not saved survive a visit to another page", stage(2).get_by_label("Name").input_value() == "Management" and btn(m, "Save changes").count() == 1)
     tries = lambda v: (m.fill("#try-price", v), m.wait_for_timeout(100), m.locator("p[role=status]").inner_text())[2]
     ok("a price can be tried before saving", tries("4999999") == "₦4,999,999 goes through 1. Review." and tries("5000000") == "₦5,000,000 goes through 1. Review and 2. Management.", tries("5000000"))
@@ -69,12 +77,12 @@ with sync_playwright() as pw:
         else: stage(n).get_by_label("Applies to").click(); m.get_by_role("option", name="Every proposal").click()
         if who:
             stage(n).get_by_label("Who approves").click(); m.get_by_role("option", name="People you choose").click()
-            for w in who: stage(n).get_by_label(w).click()
+            choose(n, *who)
     for n in ("Two", "Three", "Four"): add(n)
     btn(m, "Save changes").click(); expect(m.get_by_role("alert").filter(has_text="there are not enough people for these stages")).to_be_visible(); ok("a flow that no proposal could finish is refused, and what was typed stays", m.locator("form ol > li").count() == 4 and sql("select version from approval_flow") == "1")
     btn(m, "Discard").click(); dialog(m).get_by_role("button", name="Discard").click(); expect(dialog(m)).to_have_count(0)
     add("Management", "5,000,000", ["Kemi Ojo"]); m.screenshot(path=S + "a03-two-stages.png"); btn(m, "Save changes").click(); toast(m, "Approval flow saved"); m.wait_for_timeout(600); m.reload(); m.wait_for_timeout(300)
-    ok("it is saved and opens again the same", stage(2).get_by_label("Name").input_value() == "Management" and stage(2).get_by_label("Lowest price").input_value() == "5,000,000" and stage(2).get_by_label("Kemi Ojo").is_checked() and not stage(2).get_by_label("Ngozi Eze").is_checked() and btn(m, "Save changes").count() == 0)
+    ok("it is saved and opens again the same", stage(2).get_by_label("Name").input_value() == "Management" and stage(2).get_by_label("Lowest price").input_value() == "5,000,000" and chosen(2) == ["Kemi Ojo"] and btn(m, "Save changes").count() == 0)
     m.goto(B + "/activity"); ok("Activity says in words what it is now", "Changed the approval flow to 1. Review (every proposal, anyone who can approve); 2. Management (from ₦5,000,000, Kemi Ojo)" in page(m))
 
     # ---------- a small proposal: one stage, one person ----------
@@ -108,12 +116,33 @@ with sync_playwright() as pw:
     m.goto(f"{B}/proposals/{big}"); btn(m, "Approve").click(); d = dialog(m); text = d.inner_text(); d.get_by_role("checkbox").click(); m.wait_for_timeout(200); m.screenshot(path=S + "a12-last-approval.png"); d.get_by_role("button", name="Approve").dblclick(); toast(m, "The salesperson can send it now")
     ok("the last approver confirms the new client, and a double click counts once", "delivered@resend.dev" in text and [status(big), sql(f"select count(*) from deliveries where proposal_id='{big}'"), sql(f"select count(*) from approvals where proposal_id='{big}' and round=2")] == ["approved", "1", "2"])
     s.goto(f"{B}/proposals/{big}/email"); ok("the Email page names everyone who approved it, and the PDF is ready", f"Approved by {one} and Kemi Ojo" in page(s) and "PDF ready" in page(s), page(s)[:400]); s.screenshot(path=S + "a13-approved-by-two.png"); btn(s, "Send to client").first.click(); dialog(s).get_by_role("button", name="Send to client").click(); expect(s.get_by_text("Sent to delivered@resend.dev").first).to_be_visible(timeout=30000); ok("and it can be sent", status(big) == "sent")
+    s.goto(f"{B}/proposals/{big}"); s.wait_for_timeout(300); wide = s.evaluate("document.querySelector('.paper').getBoundingClientRect().width"); s.screenshot(path=S + "a13h-sent.png"); ok("the version the client gets is shown at its full width, however short the line above it is", 760 <= wide <= 768, str(wide))
 
     # ---------- the flow changes, or people do ----------
     late = new("6500000", company_name="Late Ltd"); d = ask(); m.goto(B + "/approval-flow"); add("Director", "20,000,000", ["Ngozi Eze"]); btn(m, "Save changes").click(); toast(m, "Approval flow saved")
     d.get_by_role("button", name="Send for approval").click(); expect(d.get_by_text("The approval stages changed while this page was open.")).to_be_visible(timeout=30000); s.wait_for_timeout(1000); s.screenshot(path=S + "a13b-changed.png")
     ok("sending with an old view of the stages is refused, and the box stays open with the reason", status(late) == "draft" and "The approval stages changed while this page was open." in d.inner_text()); d.get_by_role("button", name="Send for approval").click(); toast(s, "Sent for approval"); ok("a second click then sends it", status(late) == "in_review")
-    dollars = new(company_name="Dollar Ltd"); s.goto(f"{B}/proposals/{dollars}/inputs"); s.locator("#estimated_pricing-currency").click(); s.get_by_role("option", name="US dollar").click(); s.fill("#estimated_pricing", "2000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{dollars}"); text = ask().inner_text(); ok("a price in another currency goes through every stage", "It goes through 3 stages" in text and "3. Director" in text, text); cancel()
+    dollars = new(company_name="Dollar Ltd"); s.goto(f"{B}/proposals/{dollars}/inputs"); s.locator("#estimated_pricing-currency").click(); s.get_by_role("option", name="US dollar").click(); s.fill("#estimated_pricing", "2000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{dollars}"); text = ask().inner_text(); ok("a price in another currency goes through every stage", "It goes through 3 stages" in text and "3. Director" in text, text); ok("and the box says why, not a naira amount that has nothing to do with it", "2. Management for every US dollar price" in text and "₦" not in text, text); s.wait_for_timeout(300); s.screenshot(path=S + "a13c-dollars.png"); cancel()
+
+    # ---------- amounts in other currencies ----------
+    m.goto(B + "/approval-flow"); more = lambda n: stage(n).get_by_role("button", name=re.compile("^Add an amount in another currency")); usd = lambda n: stage(n).get_by_label(re.compile("in US dollar$"))
+    ok("each stage says that other currencies go through it", "Prices in any other currency always go through this stage." in stage(2).inner_text() and more(1).count() == 0)
+    def dollars_from(n, amount): more(n).click(); m.get_by_role("menuitem", name="US dollar").click(); expect(usd(n)).to_be_focused(); m.keyboard.type(amount)
+    dollars_from(2, "3000"); ok("an amount in dollars can be added, and the cursor is in its box", usd(2).input_value() == "3,000")
+    m.screenshot(path=S + "a13d-dollar-amount.png"); more(3).click(); m.wait_for_timeout(200); m.screenshot(path=S + "a13e-currencies.png"); m.get_by_role("menuitem", name="Ghana cedi").click(); btn(m, "Save changes").click(); m.wait_for_timeout(200)
+    ok("an amount that is still empty is pointed out, and gets the cursor", "Enter the amount this stage starts from." in stage(3).inner_text() and stage(3).get_by_label(re.compile("in Ghana cedi$")).evaluate("e => e === document.activeElement"))
+    stage(3).get_by_role("button", name=re.compile("^Remove the Ghana cedi amount")).click(); ok("it can be taken out again", stage(3).get_by_label(re.compile("in Ghana cedi$")).count() == 0); dollars_from(3, "9000")
+    def tries_in(currency, v): m.locator("#try-currency").click(); m.get_by_role("option", name=currency).click(); return tries(v)
+    said = [tries_in("US dollar", "2999"), tries_in("US dollar", "3000"), tries_in("Pound", "10")]
+    ok("a price in another currency can be tried", said == ["$2,999 goes through 1. Review.", "$3,000 goes through 1. Review and 2. Management.", "£10 goes through 1. Review, 2. Management and 3. Director. Management and Director have no pound amount, so every price in that currency goes through them."], str(said)); m.screenshot(path=S + "a13f-tried.png", full_page=True)
+    btn(m, "Save changes").click(); toast(m, "Approval flow saved"); m.wait_for_timeout(600); m.reload(); m.wait_for_timeout(300); ok("they are saved and open again the same", [usd(2).input_value(), usd(3).input_value()] == ["3,000", "9,000"] and btn(m, "Save changes").count() == 0)
+    m.set_viewport_size({"width": 390, "height": 844}); m.wait_for_timeout(300); m.screenshot(path=S + "a13g-phone.png", full_page=True); ok("the page fits a phone", m.evaluate("document.documentElement.scrollWidth <= innerWidth")); m.set_viewport_size({"width": 1440, "height": 900})
+    m.goto(B + "/activity"); ok("Activity names every amount", "2. Management (from ₦5,000,000 or $3,000, Kemi Ojo)" in page(m))
+    s.goto(f"{B}/proposals/{dollars}"); text = ask().inner_text(); ok("a proposal below the dollar amount now needs one approval", "will be asked to approve it." in text and "Management" not in text, text); cancel()
+    s.goto(f"{B}/proposals/{dollars}/inputs"); s.fill("#estimated_pricing", "3000"); btn(s, "Save changes").click(); toast(s, "Inputs saved"); s.goto(f"{B}/proposals/{dollars}"); text = ask().inner_text(); ok("from the dollar amount on it needs two, and the box says from which amount", "It goes through 2 stages" in text and "2. Management from $3,000" in text, text); cancel()
+    m.goto(B + "/approval-flow")
+    for n in (2, 3): stage(n).get_by_role("button", name=re.compile("^Remove the US dollar amount")).click()
+    btn(m, "Save changes").click(); toast(m, "Approval flow saved"); ok("without them the flow is as it was before", sql("select stages::text like '%also%' from approval_flow") == "f")
     monthly = new("300000", company_name="Monthly Ltd", **{"estimated_pricing-terms": "a month"}); text = ask().inner_text(); ok("a monthly price is pointed out", "This price may be for one part, such as a month or a branch. The stages go by the amount as it is written." in text, text); cancel()
     had = sql("select string_agg(id::text || '=' || role, ',') from profiles where role in ('approver', 'sales_manager')"); s.goto(f"{B}/proposals/{late}")
     sql("update profiles set role = 'salesperson' where role in ('approver', 'sales_manager')"); s.reload(); s.wait_for_timeout(300); text = page(s); s.screenshot(path=S + "a14-nobody-left.png"); ok("when nobody is left for a stage, the page says so and what to do", "Nobody can decide on this at the moment" in text and "Ask whoever runs the app to choose someone else. Then withdraw it and send it again." in text and btn(s, "Withdraw").count() == 1, text[:300])
@@ -134,8 +163,8 @@ with sync_playwright() as pw:
     add("Mine too"); m.get_by_role("link", name="Team").click(); m.wait_for_url("**/team"); second.locator("form ol > li").nth(2).get_by_label("Name").fill("Board"); btn(second, "Save changes").click(); toast(second, "Approval flow saved"); m.get_by_role("link", name="Approval flow").click(); m.wait_for_url("**/approval-flow"); expect(m.get_by_text("so these changes cannot be saved")).to_be_visible(timeout=30000)
     ok("also when they come back to the page later", btn(m, "Save changes").is_disabled() and flow() == "Review, Management, Board", flow()); btn(m, "Discard").click(); dialog(m).get_by_role("button", name="Discard").click(); expect(dialog(m)).to_have_count(0)
     ok("after that they see the stages as they are now", stage(3).get_by_label("Name").input_value() == "Board" and m.locator("form ol > li").count() == 3 and btn(m, "Save changes").count() == 0); second.close()
-    for w in ("Kemi Ojo", "Femi Cole"): stage(3).get_by_label(w).click()
-    btn(m, "Save changes").click(); toast(m, "Approval flow saved"); expect(btn(m, "Save changes")).to_have_count(0); stage(3).get_by_label("Femi Cole").click(); expect(btn(m, "Save changes")).to_have_count(1); stage(3).get_by_label("Femi Cole").click(); m.wait_for_timeout(100); ok("the same people ticked in another order are not a change", btn(m, "Save changes").count() == 0)
+    choose(3, "Femi Cole")
+    btn(m, "Save changes").click(); toast(m, "Approval flow saved"); expect(btn(m, "Save changes")).to_have_count(0); first_of = chosen(3)[0]; btn(m, f"Take {first_of} out of Board").click(); expect(btn(m, "Save changes")).to_have_count(1); choose(3, first_of); m.wait_for_timeout(100); ok("the same people chosen in another order are not a change", btn(m, "Save changes").count() == 0)
     for way in ("up", "up", "down", "down"): m.get_by_role("button", name=f"Move Board {way}").click()
     m.wait_for_timeout(100); ok("a stage that was moved up and down again keeps its amount", stage(3).get_by_label("Lowest price").input_value() == "20,000,000" and btn(m, "Save changes").count() == 0)
     # moving a stage by its handle: with the mouse, a finger and the keyboard

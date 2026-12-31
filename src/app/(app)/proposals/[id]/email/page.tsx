@@ -19,7 +19,7 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
   const [sections, deliveries, approvals, client] = await Promise.all([getSections(id), getDeliveries(id), getApprovals(id), clientCheck(proposal.client_email, proposal.company_name)])
   const names = await namesOf(approvals.map((a) => a.decided_by))
-  const { mine, decides } = onProposal(me, proposal), deciding = Boolean((await approvalState(id))?.can.includes(me.id))
+  const { mine, decides } = onProposal(me, proposal), deciding = Boolean((await approvalState(id))?.mine)
   const delivery = deliveries[0] ?? null
   const live = proposal.status !== "draft" && proposal.status !== "in_review"
   const approval = live ? approvals.find((a) => a.id === delivery?.approval_id) : undefined

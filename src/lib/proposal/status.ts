@@ -10,8 +10,8 @@ export const STATUS: Record<Status, { label: string; tone: "neutral" | "warning"
 }
 
 /** "Ngozi Eze", "Ngozi Eze or Femi Cole", "Ngozi Eze, Femi Cole or 3 others". Empty when there is nobody. */
-export function anyOf(names: string[]): string {
-  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names
+export function anyOf(names: string[], total = names.length): string {
+  const shown = total > 3 ? [...names.slice(0, 2), `${total - 2} others`] : names
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} or ${shown.at(-1)}`
 }
 

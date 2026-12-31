@@ -8,7 +8,7 @@ import { AIError, drillError } from "@/lib/ai/client"
 import { readNotes } from "@/lib/ai/notes"
 import { checkInputs, rewriteSection, writeDraft } from "@/lib/ai/write"
 import { actionUser, getMe } from "@/lib/auth"
-import { addressesInNotes, getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getSections } from "@/lib/data"
+import { addressesInNotes, getApprovals, getDeliveries, getDelivery, getMaterials, getProposal, getRoles, getSections } from "@/lib/data"
 import { alertFailure, createPdf, guarded, sendProposal } from "@/lib/delivery"
 import { askResend, type DeliveryCheck } from "@/lib/email/reports"
 import { again } from "@/lib/again"
@@ -19,11 +19,14 @@ import { checkedText, readFileText } from "@/lib/materials"
 import { buildFill, type Fill, type Source } from "@/lib/notes/fill"
 import { cleanText, FIELDS, intakeSchema, SECTION_KEYS, SECTION_TITLE, type SectionKey } from "@/lib/proposal/fields"
 import { renameIn } from "@/lib/proposal/names"
+import { CURRENCIES } from "@/lib/proposal/price"
 import { checkSections, pointsToCheck, sectionText } from "@/lib/proposal/review"
 import { refuse } from "@/lib/proposal/terms"
+import { forgetBrowser } from "@/lib/push"
 import { safePath } from "@/lib/safe-path"
 import { adminClient, rpc } from "@/lib/supabase/admin"
 import { userClient } from "@/lib/supabase/server"
+import { hashOf, mailLink, newToken, passwordProblem } from "@/lib/team"
 import { today } from "@/lib/today"
 
 /** Runs an action and turns any error into a message for the screen. */
@@ -60,13 +63,36 @@ export async function signIn(_: string | null, form: FormData): Promise<string |
         : error.status && error.status < 500 ? "That email and password do not match an account." : "Sign-in is not available right now. Try again in a minute."
     } else if (!(await getMe())) {
       await (await userClient()).auth.signOut()
-      failed = "This account has no role yet, so it cannot open anything. Ask whoever runs the app."
+      failed = "This account has no access. If you were just added, open the link in that email first. Otherwise ask whoever runs the app."
     }
   } catch (error) {
     failed = messageFor(error)
   }
   if (failed) return failed
   redirect(safePath(form.get("next")))
+}
+
+/** The password someone chooses from the link in their email. It proves that they read that address, so they are signed in at once. */
+export async function choosePassword(_: string | null, form: FormData): Promise<string | null> {
+  const password = String(form.get("password") ?? ""), hash = hashOf(String(form.get("token") ?? ""))
+  const problem = passwordProblem(password)
+  if (problem) return problem
+  let signedIn = false
+  try {
+    const person = await rpc<{ id: string; email: string } | null>("open_invite", { p_token_hash: hash })
+    if (!person) return "This link was already used, or it is too old. Ask for a new one."
+    // First the password, then the link is used up. If the second step fails, the same link works for another try.
+    const { error } = await adminClient().auth.admin.updateUserById(person.id, { password, email_confirm: true })
+    if (error?.code === "weak_password") return "This password is easy to guess. Choose another one."
+    if (error) throw new Error(`Saving the password failed: ${error.message}`)
+    await rpc("finish_invite", { p_token_hash: hash })
+    // Someone else may still be signed in here, and their notifications should not arrive for this person.
+    await forgetBrowser()
+    signedIn = !(await (await userClient()).auth.signInWithPassword({ email: person.email, password })).error
+  } catch (error) {
+    return messageFor(error)
+  }
+  redirect(signedIn ? "/dashboard" : "/sign-in")
 }
 
 // ---------- inputs ----------
@@ -384,7 +410,7 @@ export async function decideProposal(id: string, seen: z.infer<typeof seenSchema
   })
 }
 
-const flowSchema = z.array(z.object({ name: z.string().max(200), from: z.number().nullable(), people: z.array(z.string().uuid()).max(200).nullable() })).min(1, "The flow needs at least one stage.").max(MAX_STAGES, `The flow can have up to ${MAX_STAGES} stages.`)
+const flowSchema = z.array(z.object({ name: z.string().max(200), from: z.number().nullable(), also: z.partialRecord(z.enum(CURRENCIES.map((c) => c.code)), z.number()).optional(), people: z.array(z.string().uuid()).max(200).nullable() })).min(1, "The flow needs at least one stage.").max(MAX_STAGES, `The flow can have up to ${MAX_STAGES} stages.`)
 
 /** Saves the stages for every proposal that is sent from now on. The database checks names, amounts and people, and that it can work. */
 export async function saveApprovalFlow(stages: Stage[], version: number): Promise<Result> {
@@ -394,6 +420,65 @@ export async function saveApprovalFlow(stages: Stage[], version: number): Promis
     if (!parsed.success) throw new AppError(parsed.error.issues[0].message)
     await rpc("set_approval_flow", { p_actor: me.id, p_version: z.number().int().parse(version), p_stages: parsed.data.map((s) => ({ ...s, name: cleanText(s.name).replace(/\s+/g, " ") })) })
     refresh()
+  })
+}
+
+// ---------- the team ----------
+
+const personSchema = z.object({
+  name: z.string().transform((s) => cleanText(s).replace(/\s+/g, " ")).pipe(z.string().min(1, "Enter their name.").max(80, "The name can be up to 80 characters."))
+    .superRefine((v, ctx) => { const why = refuse("salesperson_name", v); if (why) ctx.addIssue(why) }),
+  email: z.string().refine((e) => e.trim(), { message: "Enter their email address.", abort: true }).pipe(intakeSchema.shape.client_email).transform((e) => e.toLowerCase()),
+  role: z.string().min(1, "Choose a role."),
+})
+const personId = z.string().uuid(), roleKey = z.string().nullable()
+
+/** Makes an account without a password and emails the person a link to choose one. `sent` is false if only the email failed. */
+export async function addPerson(input: unknown): Promise<Result<{ sent: boolean }>> {
+  return attempt(async () => {
+    const me = await actionUser("manage_team")
+    const parsed = personSchema.safeParse(input)
+    if (!parsed.success) throw new AppError(parsed.error.issues[0].message)
+    const { name, email, role } = parsed.data
+    // An account without a role is taken up again: someone who left, or one that was made here before this stopped halfway.
+    let id = await rpc<string | null>("begin_invite", { p_actor: me.id, p_email: email, p_role: role })
+    if (!id) {
+      const { data, error } = await adminClient().auth.admin.createUser({ email, user_metadata: { full_name: name } })
+      if (error?.code === "email_exists") throw new AppError("Someone else added this address just now. Reload the page.")
+      if (error && error.status && error.status < 500 && error.status !== 429) throw new AppError("This email address was not accepted. Check it for typing mistakes.")
+      if (error || !data.user) throw new Error(`Making the account failed: ${error?.message}`)
+      id = data.user.id
+    }
+    const token = newToken()
+    await rpc("save_invite", { p_actor: me.id, p_person: id, p_name: name, p_role: role, p_token_hash: hashOf(token) })
+    const roleName = (await getRoles()).find((r) => r.key === role)?.name ?? role
+    const sent = await mailLink({ person: id, actor: me, token, email, name, role: roleName, invited: true })
+    refresh()
+    return { sent }
+  })
+}
+
+/** Sends a new link. The one before it stops working. */
+export async function sendNewLink(id: string, was: string | null): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("manage_team"), person = personId.parse(id), token = newToken()
+    const to = await rpc<{ email: string; name: string; role: string; invited: boolean }>("renew_link", { p_actor: me.id, p_person: person, p_was: roleKey.parse(was), p_token_hash: hashOf(token) })
+    const sent = await mailLink({ person, actor: me, token, ...to })
+    refresh()
+    if (!sent) throw new AppError("The email did not go out. Try again in a minute. The reason is in Activity.")
+  })
+}
+
+/** Changes what someone may do, or takes their access away (`role` null). `short` says that too few people are left to approve. */
+export async function changeRole(id: string, was: string | null, role: string | null): Promise<Result<{ short: boolean }>> {
+  return attempt(async () => {
+    const me = await actionUser("manage_team"), person = personId.parse(id)
+    const { tell, drop, short } = await rpc<{ tell: string[]; drop: boolean; short: boolean }>("set_role", { p_actor: me.id, p_person: person, p_was: roleKey.parse(was), p_role: roleKey.parse(role) })
+    // They never joined, so nothing refers to the account. If it stays, it has no access, and adding the address again takes it up.
+    if (drop) await adminClient().auth.admin.deleteUser(person).then(({ error }) => { if (error) console.error("[team]", error.message) })
+    tell.forEach(notifyLater)
+    refresh()
+    return { short }
   })
 }
 

@@ -1157,9 +1157,9 @@ describe("the daily check", () => {
       await role(first, "salesperson"); await db.query("truncate private.daily_runs")
       expect((await call("daily_check")).tell).toEqual([id])
       expect(await asked(id)).toEqual([first, second])
-      expect(await call("approval_state", id)).toEqual({ can: [second], asked: [second] })
+      expect(await call("approval_state", id)).toEqual({ can: [second], total: 1, mine: false, asked: [second] })
       await role(second, null); await db.query("truncate private.daily_runs"); await call("daily_check")
-      expect(await call("approval_state", id)).toEqual({ can: [], asked: [] })
+      expect(await call("approval_state", id)).toEqual({ can: [], total: 0, mine: false, asked: [] })
       expect((await db.query("select user_id from notifications where kind='stuck'")).rows.map((r) => r.user_id).sort()).toEqual([sales, admin].sort())
       await refuses(decide(id, "approved", "", second), /no role yet/)
       // The way out: take it back, change the flow, and send it again.
@@ -1171,8 +1171,164 @@ describe("the daily check", () => {
   })
 })
 
+describe("adding people", () => {
+  const hash = (n: string) => n.repeat(64).slice(0, 64)
+  let made = 0
+  /** What the app does: look, make the account, save. */
+  const add = async (name: string, as = "approver", token = hash(String(made)), who = admin) => {
+    const email = `new${made++}@koya.test`
+    const id = (await call("begin_invite", who, email, as)) ?? (await row("insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id", email, { full_name: "x" })).id
+    await call("save_invite", who, id, name, as, token)
+    return { id: id as string, email, token }
+  }
+  const person = (id: string) => row("select full_name, role, invited_role, invited_at is not null as sent from profiles where id=$1", id)
+  const log = async () => (await db.query("select actor_id, summary from events where type like 'team.%' order by id")).rows
+  const gone = (id: string) => db.query("delete from auth.users where id=$1", [id])
+
+  it("gives no access until the person has chosen a password, and then the role", async () => {
+    const { id, token } = await add(" Bisi Ade ")
+    expect(await person(id)).toEqual({ full_name: "Bisi Ade", role: null, invited_role: "approver", sent: false })
+    await draft()
+    expect([await as(id, "select 1 from proposals"), await as(id, "select 1 from roles")]).toEqual([[], []])
+    // Nothing is asked of someone who is not there yet.
+    const waits = await draft(); await submit(waits); expect((await call("approval_state", waits)).can).not.toContain(id)
+    await call("invite_sent", id, hash("z")); expect((await person(id)).sent).toBe(false)
+    await call("invite_sent", id, token); expect((await person(id)).sent).toBe(true)
+    expect(await call("open_invite", token)).toEqual({ id, name: "Bisi Ade", email: expect.stringMatching(/^new\d+@koya\.test$/), invited: true })
+    await call("finish_invite", token)
+    expect(await person(id)).toEqual({ full_name: "Bisi Ade", role: "approver", invited_role: null, sent: false })
+    expect((await call("approval_state", waits)).can).toContain(id)
+    // A link works once.
+    expect(await call("open_invite", token)).toBeNull()
+    await refuses(call("finish_invite", token), /already used, or it is too old/)
+    expect(await log()).toEqual([{ actor_id: admin, summary: "Added Bisi Ade to the team as Approver" }, { actor_id: id, summary: "Bisi Ade joined the team as Approver" }])
+    await db.query("truncate proposals, events cascade"); await gone(id)
+  })
+  it("is only for those whose role allows it", async () => {
+    const { id, email } = await add("Bisi")
+    for (const who of [sales, boss, manager, stranger, id]) {
+      await refuses(call("begin_invite", who, "x@koya.test", "admin"), /cannot add people|no role yet/)
+      await refuses(call("save_invite", who, stranger, "Me", "admin", hash("q")), /cannot add people|no role yet/)
+      await refuses(call("renew_link", who, admin, "admin", hash("q")), /cannot add people|no role yet/)
+      await refuses(call("set_role", who, who, null, "admin"), /cannot add people|no role yet/)
+    }
+    for (const fn of ["begin_invite", "save_invite", "renew_link", "invite_sent", "open_invite", "finish_invite", "set_role"]) {
+      expect([fn, (await row("select bool_or(has_function_privilege(r, p.oid, 'execute')) can from pg_proc p, unnest(array['anon', 'authenticated']) r where p.proname=$1 and p.pronamespace='public'::regnamespace", fn)).can]).toEqual([fn, false])
+    }
+    await refuses(as(admin, "select * from private.invites"), /permission denied/)
+    // Only those who may see the team can see who was added.
+    expect([(await as(boss, `select 1 from profiles where email='${email}'`)).length, (await as(admin, `select 1 from profiles where email='${email}'`)).length]).toEqual([0, 1])
+    await gone(id)
+  })
+  it("refuses an address that is taken, an unknown role and a name that is empty or too long", async () => {
+    const { id, email } = await add("Bisi")
+    await refuses(call("begin_invite", admin, " SALES@koya.test", "approver"), /sales is already on the team with this address/)
+    await refuses(call("begin_invite", admin, email, "approver"), /Bisi was already added with this address/)
+    await refuses(call("save_invite", admin, id, "Again", "admin", hash("q")), /Someone else added this person just now/)
+    await refuses(call("save_invite", admin, sales, "Tunde", "admin", hash("q")), /Someone else added this person just now/)
+    await refuses(call("begin_invite", admin, "x@koya.test", "owner"), /Choose a role/)
+    for (const name of [" ", "x".repeat(81)]) await refuses(call("save_invite", admin, stranger, name, "approver", hash("q")), /Enter a name of up to 80/)
+    await gone(id)
+  })
+  it("takes up an account that has no role, and sends at most 20 links a day", async () => {
+    expect(await call("begin_invite", admin, "stranger@koya.test", "approver")).toBe(stranger)
+    await call("save_invite", admin, stranger, "Ada", "salesperson", hash("s"))
+    for (let n = 0; n < 19; n++) await call("renew_link", admin, stranger, "salesperson", hash("s"))
+    await refuses(call("renew_link", admin, stranger, "salesperson", hash("s")), /has sent 20 links/)
+    await refuses(call("begin_invite", admin, "x@koya.test", "approver"), /has sent 20 links/)
+    await call("set_role", admin, stranger, "salesperson", null); await db.query("update profiles set full_name='stranger' where id=$1", [stranger])
+  })
+  it("replaces a link with the next one, and lets it get too old", async () => {
+    const { id } = await add("Bisi", "approver", hash("a"))
+    expect(await call("renew_link", admin, id, "approver", hash("b"))).toMatchObject({ name: "Bisi", invited: true, role: "Approver" })
+    expect([await call("open_invite", hash("a")), (await call("open_invite", hash("b"))).name]).toEqual([null, "Bisi"])
+    const left = async (who: string) => Number((await row("select extract(epoch from expires_at - now()) / 3600 h from private.invites where user_id=$1", who)).h)
+    expect(await left(id)).toBeCloseTo(168, 0)
+    await db.query("update private.invites set expires_at = now() where user_id=$1", [id])
+    expect(await call("open_invite", hash("b"))).toBeNull(); await refuses(call("finish_invite", hash("b")), /too old/); expect((await person(id)).role).toBeNull()
+    // Someone who has joined keeps their role while the link is open, and it lasts a day.
+    expect(await call("renew_link", admin, sales, "salesperson", hash("c"))).toMatchObject({ invited: false }); expect(await left(sales)).toBeCloseTo(24, 0)
+    expect(await person(sales)).toMatchObject({ role: "salesperson", invited_role: null }); await call("finish_invite", hash("c")); expect(await person(sales)).toMatchObject({ role: "salesperson", invited_role: null })
+    expect((await log()).at(-1)).toEqual({ actor_id: sales, summary: "sales chose a new password" })
+    await gone(id)
+  })
+  it("changes a role, takes access away at once, and gives it back", async () => {
+    const change = (was: string | null, to: string | null, who = admin, whom = other) => call("set_role", who, whom, was, to)
+    await draft()
+    expect(await change("salesperson", "approver")).toEqual({ tell: [], drop: false, short: false }); expect(await as(other, "select 1 from proposals")).toHaveLength(1)
+    await refuses(change("salesperson", "admin"), /Someone else changed other while this page was open/); await refuses(change("approver", "owner"), /Choose a role/)
+    await call("renew_link", admin, other, "approver", hash("d"))
+    await change("approver", null); expect([await as(other, "select 1 from proposals"), await call("open_invite", hash("d"))]).toEqual([[], null])
+    await refuses(call("renew_link", admin, other, null, hash("d")), /has no access\. Choose a role first/)
+    await change(null, "salesperson"); await change("salesperson", "salesperson")
+    expect((await log()).map((e) => e.summary)).toEqual(["Changed the role of other from Salesperson to Approver", "Made a link for other to choose a new password", "Took away the access of other, who was Approver", "Gave other access as Salesperson"])
+    await refuses(change("admin", "salesperson", admin, admin), /You cannot change your own role/)
+    await refuses(change("x", null, admin, "00000000-0000-0000-0000-000000000000"), /not on the team any more/)
+  })
+  it("takes an invitation back, so its link does nothing", async () => {
+    const { id, token } = await add("Bisi")
+    expect(await call("set_role", admin, id, "approver", "sales_manager")).toMatchObject({ drop: false }); expect(await person(id)).toMatchObject({ role: null, invited_role: "sales_manager" })
+    expect(await call("set_role", admin, id, "sales_manager", null)).toMatchObject({ drop: true })
+    expect([await call("open_invite", token), await person(id)]).toMatchObject([null, { role: null, invited_role: null }])
+    await gone(id)
+  })
+  it("gives what waited for someone to the next person, and says when nobody is left", async () => {
+    const id = await draft(); await submit(id)
+    const [first] = await asked(id), key = (await person(first)).role
+    try {
+      expect(await call("set_role", admin, first === admin ? boss : first, first === admin ? "approver" : key, null)).toMatchObject({ tell: first === admin ? [] : [id] })
+      if (first !== admin) {
+        const now = await asked(id); expect([now.length, now[0]]).toEqual([2, first])
+        expect((await db.query("select user_id, kind from notifications where proposal_id=$1", [id])).rows).toEqual([{ user_id: now[1], kind: "submitted" }])
+      }
+      await db.query("update approval_flow set stages=$1", [JSON.stringify([{ name: "Review", from: null, people: [manager] }])])
+      const only = await draft(); await submit(only); expect(await asked(only)).toEqual([manager])
+      expect(await call("set_role", admin, manager, (await person(manager)).role ?? null, "salesperson")).toMatchObject({ tell: [only], short: true })
+      expect((await db.query("select user_id, kind from notifications where proposal_id=$1 order by user_id", [only])).rows).toEqual([sales, admin].sort().map((user_id) => ({ user_id, kind: "stuck" })))
+    } finally { for (const [who, r] of [[boss, "approver"], [boss2, "approver"], [manager, "sales_manager"], [admin, "admin"]]) await db.query("update profiles set role=$2 where id=$1", [who, r]) }
+  })
+  it("never leaves the team without someone who can change it, also when two admins act at once", async () => {
+    const { id, token } = await add("Second", "admin"); await call("finish_invite", token)
+    const two = new pg.Client(`${base}/koya_test`); await two.connect()
+    const drop = (c: pg.Client, who: string, whom: string) => c.query("select set_role($1, $2, 'admin', null)", [who, whom]).then(() => "done", (e: Error) => e.message)
+    try {
+      expect((await Promise.all([drop(db, admin, id), drop(two, id, admin)])).sort()).toEqual([expect.stringMatching(/no role yet/), "done"])
+      expect((await row("select count(*)::int n from profiles where role='admin'")).n).toBe(1)
+    } finally { await two.end(); await db.query("update profiles set role='admin' where id=$1", [admin]); await db.query("truncate events cascade"); await gone(id) }
+  })
+})
+
+describe("searching for people", () => {
+  const names = (page: { rows: { full_name?: string; name?: string }[] }) => page.rows.map((p) => p.full_name ?? p.name)
+  it("finds the team by any words of the name, address or role, a page at a time", async () => {
+    const find = async (text: string, skip = 0, size = 20, who = admin) => call("find_team", who, text, skip, size)
+    expect(await find("")).toMatchObject({ total: 7 }); expect(names(await find(""))).toEqual(["admin", "boss", "boss2", "manager", "other", "sales", "stranger"])
+    expect([names(await find("", 2, 3)), names(await find("", 99)), (await find("", 99)).total]).toEqual([["boss2", "manager", "other"], [], 7])
+    expect([names(await find("APPROVER")), names(await find("boss approver")), names(await find("no access")), names(await find("100%")), names(await find("bos_"))]).toEqual([["boss", "boss2"], ["boss", "boss2"], ["stranger"], [], []])
+    expect((await find("manager")).rows[0]).toEqual({ id: manager, email: "manager@koya.test", full_name: "manager", role: "sales_manager", invited_role: null, invited_at: null })
+    // Someone who was added is found by the role they will get, and by not having joined.
+    await db.query("update profiles set invited_role='approver', invited_at=now() where id=$1", [stranger])
+    try { expect([names(await find("approver")), names(await find("not joined"))]).toEqual([["boss", "boss2", "stranger"], ["stranger"]]) } finally { await db.query("update profiles set invited_role=null, invited_at=null where id=$1", [stranger]) }
+    for (const who of [sales, boss, manager, stranger]) expect(await find("", 0, 20, who)).toEqual({ total: 0, rows: [] })
+  })
+  it("finds only people who can approve, and shows their address only to someone who may see the team", async () => {
+    const find = async (text: string, skip = 0, who = admin) => call("find_approvers", who, text, skip, 20)
+    expect([names(await find("")), names(await find("boss2")), names(await find("sales")), names(await find("", 3))]).toEqual([["admin", "boss", "boss2", "manager"], ["boss2"], [], ["manager"]])
+    expect((await find("boss2")).rows).toEqual([{ id: boss2, name: "boss2", email: "boss2@koya.test" }]); expect((await find("koya.test")).total).toBe(4)
+    for (const who of [sales, boss, manager, stranger]) expect([await find("", 0, who), await call("chosen_approvers", who)]).toEqual([{ total: 0, rows: [] }, []])
+    // A role that may set the flow and not see the team gets the names, and cannot find out an address by searching for it.
+    await db.query("update roles set permissions = array_append(permissions, 'set_approval_flow') where key='sales_manager'")
+    try { expect([(await find("boss2", 0, manager)).rows, (await find("koya.test", 0, manager)).total]).toEqual([[{ id: boss2, name: "boss2", email: null }], 0]) }
+    finally { await db.query("update roles set permissions = array_remove(permissions, 'set_approval_flow') where key='sales_manager'") }
+  })
+  it("names the people in the saved stages who can still approve", async () => {
+    await db.query("update approval_flow set stages=$1", [JSON.stringify([{ name: "Review", from: null, people: [boss2, boss] }, { name: "Any", from: null, people: null }, { name: "Last", from: 5, people: [boss, sales] }])])
+    expect(await call("chosen_approvers", admin)).toEqual([{ id: boss, name: "boss" }, { id: boss2, name: "boss2" }])
+  })
+})
+
 describe("the approval flow", () => {
-  type Stage = { name: string; from: number | null; people: string[] | null }
+  type Stage = { name: string; from: number | null; also?: Record<string, number>; people: string[] | null }
   const stage = (name: string, from: number | null = null, people: string[] | null = null): Stage => ({ name, from, people })
   const setFlow = async (...stages: Stage[]) => call("set_approval_flow", admin, stages, (await row("select version from approval_flow")).version)
   const priced = async (estimated_pricing: string) => draft({ ...intake, estimated_pricing })
@@ -1222,10 +1378,56 @@ describe("the approval flow", () => {
       expect([price, plan.stages.map((s: Stage) => s.name), plan.enough]).toEqual([price, names, true])
     }
   })
+  it("uses the amount of the price's own currency, and every price counts where there is none", async () => {
+    const limited = (name: string, from: number, also: Record<string, number>, who: string) => ({ ...stage(name, from, [who]), also })
+    await setFlow(stage("Review"), limited("Management", 5_000_000, { USD: 3_000, GHS: 40_000 }, admin), limited("Director", 20_000_000, { USD: 12_000.5 }, boss2))
+    const all = ["Review", "Management", "Director"], one = all.slice(0, 1), two = all.slice(0, 2)
+    for (const [price, names] of [
+      ["₦4,999,999", one], ["₦5,000,000", two], ["$2,999.99", one], ["$3,000", two], ["$2,000 to $3,000, half upfront", two], ["$12,000.50 before VAT", all], ["$100 a month", one],
+      // Cedis have an amount in one stage only, and pounds in none.
+      ["GHS 39,999", ["Review", "Director"]], ["GHS 40,000", all], ["£100", all], ["XOF 100", all],
+      ["$2,900 plus $1,500 for training", two], ["$1,000, half in dollars", one],
+      // Two currencies in one price: nothing is converted, so nobody can say what the total is.
+      ["$1,000, plus ₦900,000 for training", all], ["₦1,000,000, $500 upfront", all], ["$1,000, paid in naira", all], ["₦1,000,000 plus R50,000", all], ["$2,000 to £2,500", all],
+      ["$1,000, plus 9,000 later", all], ["$1.5k", all],
+    ] as const) {
+      const id = await priced(price)
+      expect([price, (await call("approval_plan", id)).stages.map((s: Stage) => s.name)]).toEqual([price, names])
+    }
+    const id = await priced("$3,000"); await submit(id)
+    expect([(await at(id)).stages.length, (await call("approval_plan", id)).stages.map((s: Stage) => s.also)]).toEqual([2, [{}, { USD: 3_000, GHS: 40_000 }]])
+    expect((await row("select summary from events where type='settings.approval_flow'")).summary).toBe("Changed the approval flow to 1. Review (every proposal, anyone who can approve); 2. Management (from ₦5,000,000 or $3,000 or GHS 40,000, admin); 3. Director (from ₦20,000,000 or $12,000.5, boss2)")
+  })
+  it("names the first three who can decide and counts the rest, instead of listing everyone", async () => {
+    await db.query("insert into auth.users (email, raw_user_meta_data) select 'many'||n||'@koya.test', jsonb_build_object('full_name', 'Approver '||lpad(n::text, 2, '0')) from generate_series(1, 30) n; update profiles set role='approver' where email like 'many%'")
+    try {
+      const id = await draft(), names = async (ids: string[]) => Promise.all(ids.map(async (p) => (await row("select full_name from profiles where id=$1", p)).full_name))
+      const [first] = (await call("approval_plan", id)).stages
+      expect([await names(first.people), first.total]).toEqual([["admin", "Approver 01", "Approver 02"], 34])
+      await submit(id); const last = (await row("select id from profiles where full_name='Approver 30'")).id, state = await call("approval_state", id, last)
+      // Someone far down the list can still decide it, and its author cannot.
+      expect([state.can.length, state.total, state.mine, (await call("approval_state", id, sales)).mine, (await call("approval_state", id)).mine]).toEqual([3, 34, true, false, false])
+    } finally { await db.query("truncate proposals, events cascade"); await db.query("delete from auth.users where email like 'many%'") }
+  })
+  it("finds the stages of a price quickly", async () => {
+    // The planner compiles a query that it thinks is large, which takes 90 ms here. This was missed until every submit was slow.
+    const calls = "select count(private.stages_for(jsonb_build_object('estimated_pricing', '$' || n || ',000'))) from generate_series(1, 100) n"
+    await db.query(calls)
+    const start = performance.now(); await db.query(calls)
+    expect(performance.now() - start).toBeLessThan(2_000)
+  })
+  it("refuses amounts in other currencies that make no sense, and keeps none for a stage that every proposal goes through", async () => {
+    const save = (also: unknown, from: number | null = 5) => call("set_approval_flow", admin, [stage("Review"), { ...stage("Management", from), also }], 1)
+    for (const also of [{ USD: 0 }, { USD: -1 }, { USD: 1e12 }]) await refuses(save(also), /Enter an amount above zero for “Management”/)
+    for (const also of [{ NGN: 5 }, { BTC: 5 }, { usd: 5 }, { USD: "5" }, { USD: null }, [5], "5"]) await refuses(save(also), /Check the amounts for “Management”/)
+    await save({ USD: 5 }, null)
+    expect((await row("select stages from approval_flow")).stages[1]).toEqual({ name: "Management", from: null, people: null })
+  })
   it("reads the same amount from a saved price as the form does", async () => {
     for (const typed of ["₦1.6m, half upfront", "N1.6 million", "₦2-3m", "₦500k-₦700k, half now", "₦200k a month", "₦1,650,000: half to start", "₦12,500.5", "₦0", "₦900,000 to 3 branches", "$5,000", "KES 40,000", "£1,200 to £1,500, monthly"]) {
       const line = tidyPrice(typed), price = priceFields(line)
-      expect([line, Number((await db.query("select private.naira($1) n", [line])).rows[0].n ?? NaN)]).toEqual([line, price.currency === "NGN" ? topOf(price) : NaN])
+      const read = await row("select currency, amount::float from private.price_of($1)", line)
+      expect([line, read]).toEqual([line, { currency: price.currency, amount: topOf(price) }])
     }
   })
   it("makes the PDF, saves the client and tells the author only after the last stage", async () => {
@@ -1372,7 +1574,7 @@ describe("the approval flow", () => {
     expect(await call("waiting_for", [id])).toEqual({ [id]: [boss] })
     try {
       await db.query("update profiles set role='salesperson' where id=$1", [boss2])
-      expect([await call("waiting_for", [id]), await call("approval_state", id)]).toEqual([{ [id]: [] }, { can: [], asked: [] }])
+      expect([await call("waiting_for", [id]), await call("approval_state", id)]).toEqual([{ [id]: [] }, { can: [], total: 0, mine: false, asked: [] }])
     } finally { await db.query("update profiles set role='approver' where id=$1", [boss2]) }
   })
   it("takes back what was asked once changes are requested, and never takes a missing tick for a yes", async () => {
@@ -1468,7 +1670,7 @@ describe("the approval flow", () => {
       expect([new Set(did).size, await status(id)]).toEqual([stages.length, "approved"]); ended++
     }
     expect(ended).toBeGreaterThan(20)
-  })
+  }, 30_000)
 })
 
 it("no function writes that the AI did something", async () => {

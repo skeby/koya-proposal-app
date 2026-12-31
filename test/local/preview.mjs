@@ -39,7 +39,7 @@ const next = "node_modules/next/dist/bin/next"
 const built = spawnSync(process.execPath, [next, "build"], { env, encoding: "utf8" })
 if (built.status) { console.error(built.stdout, built.stderr); await stop(1) }
 console.log("3 of 3  Starting it")
-running.push(spawn(process.execPath, ["test/local/stand-in.mjs"], { env, stdio: "ignore" }), spawn(process.execPath, [next, "start", "-p", "3000"], { env, stdio: "ignore" }))
+running.push(spawn(process.execPath, ["test/local/stand-in.mjs"], { env: { ...env, SHOW_EMAILS: "1" }, stdio: ["ignore", "inherit", "ignore"] }), spawn(process.execPath, [next, "start", "-p", "3000"], { env, stdio: "ignore" }))
 while (!(await busy(3000)) || !(await busy(54400))) await new Promise((r) => setTimeout(r, 300))
 console.log(`
 Open http://localhost:3000
@@ -49,4 +49,5 @@ Open http://localhost:3000
   Sales manager  manager@koya.test     manager-local
   Admin          admin@koya.test       admin-local
 
-Everything here is made up, the texts are fixed, and no email is sent. Ctrl+C stops it.`)
+Everything here is made up, the texts are fixed, and it starts afresh each time. No email is sent: each one is shown
+below with its link, so you can open an invitation for someone you add. Use a private window for that. Ctrl+C stops it.`)

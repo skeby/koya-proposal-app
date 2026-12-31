@@ -1,5 +1,7 @@
 /** How many rows a page of a list holds. */
 export const PAGE_SIZE = 20
+/** Shorter on the Team page, where what each role can do stands under the list. */
+export const TEAM_PAGE_SIZE = 10
 
 /** The page number in the address. Anything that is not a whole number from 1 up means the first page. */
 export function pageNumber(value: string | string[] | undefined): number {

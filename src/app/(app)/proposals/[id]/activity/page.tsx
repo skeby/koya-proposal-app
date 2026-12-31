@@ -17,7 +17,7 @@ export default async function ProposalActivityPage({ params, searchParams }: { p
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
   const [events, sections, spend] = await Promise.all([getEvents({ page, proposal: id }), getSections(id), getSpend(id)])
   if (!events) redirect(path)
-  const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.can.includes(me.id))
+  const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.mine)
   return (
     <ProposalShell proposal={proposal} tab="activity"
       actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="activity" />}>
