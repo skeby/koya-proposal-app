@@ -19,7 +19,7 @@ import { can, onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
 import { tidyPrice } from "@/lib/proposal/price"
-import { approvedIn, checkSections, currentCheck, inWords, pointsToCheck } from "@/lib/proposal/review"
+import { allByHand, approvedIn, checkSections, currentCheck, inWords, pointsToCheck } from "@/lib/proposal/review"
 import { anyOf, runIsLive, runProblem } from "@/lib/proposal/status"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -51,7 +51,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
 
   const shell = (children: React.ReactNode, actions?: React.ReactNode) => (
     <ProposalShell proposal={proposal} tab="proposal"
-      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={written} page="proposal">{actions ?? <></>}</ProposalActions>}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={written} byHand={allByHand(sections)} page="proposal">{actions ?? <></>}</ProposalActions>}>
       {mine && problem && (
         <Alert variant="destructive" className="mb-6"><OctagonXIcon /><AlertTitle>The last run failed</AlertTitle>
           <AlertDescription><p>{problem}</p>{!written && <div className="mt-2 flex flex-wrap gap-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /><ByHandButton id={id} /></div>}</AlertDescription></Alert>

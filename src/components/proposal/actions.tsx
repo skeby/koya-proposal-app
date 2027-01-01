@@ -44,9 +44,10 @@ export function GenerateButton({ proposal, anyway = false, label = "Generate pro
 /** Starts the sections with the words of the form, so a proposal never has to wait until writing is available. */
 export function ByHandButton({ id }: { id: string }) {
   const { busy, run } = useAction()
+  const router = useRouter()
   const unsaved = useUnsavedStop(id)
   return (
-    <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (!unsaved()) run(() => startByHand(id)) }}>
+    <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (!unsaved()) run(() => startByHand(id), { then: () => router.push(`/proposals/${id}`) }) }}>
       {busy ? <Spinner /> : <PencilLineIcon />}Write it yourself
     </Button>
   )
@@ -86,8 +87,10 @@ export function EditButton({ proposal }: { proposal: Proposal }) {
 }
 
 /** The main action in the navbar, which depends on where the proposal is and who is looking. */
-export function ProposalActions({ proposal, mine, decides, written, page, children }: {
-  proposal: Proposal; mine: boolean; decides: boolean; written: boolean; page: "proposal" | "inputs" | "email" | "activity"; children?: React.ReactNode
+export function ProposalActions({ proposal, mine, decides, written, byHand, page, children }: {
+  proposal: Proposal; mine: boolean; decides: boolean; written: boolean
+  /** All six sections are written by hand. */
+  byHand: boolean; page: "proposal" | "inputs" | "email" | "activity"; children?: React.ReactNode
 }) {
   const { busy, error, run } = useAction()
   const base = `/proposals/${proposal.id}`
@@ -101,9 +104,16 @@ export function ProposalActions({ proposal, mine, decides, written, page, childr
 
   switch (proposal.status) {
     case "draft":
-      if (!written) return <GenerateButton proposal={proposal} />
+      if (!written) return <><ByHandButton id={proposal.id} /><GenerateButton proposal={proposal} /></>
       // On the proposal page the editor puts "Send for approval" here, because it knows about unsaved text.
-      return page === "proposal" ? <div id="page-action" className="hidden lg:block" /> : <Button asChild size="sm"><Link href={base}>Open the proposal</Link></Button>
+      return (
+        <>
+          {byHand && (
+            <GenerateButton proposal={proposal} anyway variant="outline" confirm="All six sections are written from the form and the notes. The text you have now stays in each section's history." />
+          )}
+          {page === "proposal" ? <div id="page-action" className="hidden lg:block" /> : <Button asChild size="sm"><Link href={base}>Open the proposal</Link></Button>}
+        </>
+      )
     case "in_review":
       return (
         <Confirm busy={busy} error={error} title="Withdraw from approval?" action="Withdraw" description="It goes back to Draft so you can edit it. You will need to send it for approval again."

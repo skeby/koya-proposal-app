@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { pageUser } from "@/lib/auth"
 import { approvalState, clientCheck, colleagueHasOne, getMaterials, getProposal, getSections } from "@/lib/data"
 import { onProposal } from "@/lib/permissions"
-import { currentCheck } from "@/lib/proposal/review"
+import { allByHand, currentCheck } from "@/lib/proposal/review"
 import { runIsLive, runProblem } from "@/lib/proposal/status"
 import { today } from "@/lib/today"
 
@@ -23,7 +23,7 @@ export default async function InputsPage({ params }: { params: Promise<{ id: str
   const readOnly = !mine || proposal.status !== "draft" || runIsLive(proposal)
   return (
     <ProposalShell proposal={proposal} tab="inputs"
-      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="inputs" />}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} byHand={allByHand(sections)} page="inputs" />}>
       {mine && proposal.status !== "draft" && (
         <p className="text-muted-foreground mb-6 text-sm">
           {proposal.status === "in_review" ? "These inputs are locked while the approver reads the proposal. Withdraw it to make changes." : "These inputs belong to the approved version. Choose Edit proposal to change them; it will need approval again."}

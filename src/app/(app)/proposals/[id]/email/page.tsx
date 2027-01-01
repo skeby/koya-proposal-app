@@ -10,7 +10,7 @@ import { buildClientEmail, clientLink } from "@/lib/delivery"
 import { emailFingerprint } from "@/lib/email/render"
 import { cannotPrint } from "@/lib/pdf/letters"
 import { can, onProposal } from "@/lib/permissions"
-import { approvedIn, inWords } from "@/lib/proposal/review"
+import { allByHand, approvedIn, inWords } from "@/lib/proposal/review"
 
 export const metadata: Metadata = { title: "Email" }
 
@@ -32,7 +32,7 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
   const tooOld = delivery?.outcome === "unknown" && delivery.first_attempt_at !== null && since(delivery.first_attempt_at) > 23 * 3600_000
   return (
     <ProposalShell proposal={proposal} tab="email"
-      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={Object.keys(sections).length === 6} page="email" />}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={Object.keys(sections).length === 6} byHand={allByHand(sections)} page="email" />}>
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <EmailPreview email={email} note={approval ? "This is the email the client gets."
           : "This is how the email will look. The link is added once the proposal is approved."} />

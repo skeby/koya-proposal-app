@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 1 January 2027: 529 database, approval, text, email, log, notes, price, alert, push, dashboard, PDF and file tests, 533 browser checks and 8 webhook checks, all passing.
+Results on the current version, 1 January 2027: 530 database, approval, text, email, log, notes, price, alert, push, dashboard, PDF and file tests, 535 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -605,8 +605,11 @@ The six sections only existed once Claude had written a draft. So while Claude w
 | The form is written for colleagues, and its words could reach the client unread | Sections that nobody edited are a point to check, for the salesperson and the approver |
 | A section had an empty line after its heading, which the editor takes out, so opening it would have counted as a change | It is written the way the editor writes it |
 | After a failed run the page had the same two buttons twice | Once, in the message that says what failed |
+| **Write it yourself** was only on the Proposal tab, and after saving the form people are on Inputs (found by the first person who tried it) | It is in the navbar on every tab. A proposal written by hand keeps **Generate proposal** there until it goes for approval |
+| Activity said that nothing had been written for a proposal that was written by hand | It says that writing it cost nothing |
+| On a phone, the navbar left out a second button beside Send for approval | It shows it |
 
-After it: 529 code tests and 533 browser checks, all passing.
+After it: 530 code tests and 535 browser checks, all passing.
 
 ## Known limits
 

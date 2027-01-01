@@ -8,6 +8,7 @@ import { pageUser } from "@/lib/auth"
 import { approvalState, getEvents, getProposal, getSections, getSpend } from "@/lib/data"
 import { pageNumber } from "@/lib/pages"
 import { can, onProposal } from "@/lib/permissions"
+import { allByHand } from "@/lib/proposal/review"
 
 export const metadata: Metadata = { title: "Activity" }
 
@@ -20,10 +21,10 @@ export default async function ProposalActivityPage({ params, searchParams }: { p
   const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.mine)
   return (
     <ProposalShell proposal={proposal} tab="activity"
-      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} page="activity" />}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} byHand={allByHand(sections)} page="activity" />}>
       <div className="grid gap-4">
         <p className="text-muted-foreground text-sm">
-          {spend.calls ? `Writing this proposal cost ${spend.cost < 0.01 ? "less than $0.01" : `$${spend.cost.toFixed(2)}`}.` : "Nothing has been written for this proposal yet."}
+          {spend.calls ? `Writing this proposal cost ${spend.cost < 0.01 ? "less than $0.01" : `$${spend.cost.toFixed(2)}`}.` : Object.keys(sections).length ? "Writing this proposal cost nothing." : "Nothing has been written for this proposal yet."}
         </p>
         <EventList events={events.rows} technical={can(me, "run_drills")} />
         <Pager page={page} total={events.total} path={path} />

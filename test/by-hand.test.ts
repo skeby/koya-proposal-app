@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { sectionsFromForm } from "@/lib/proposal/by-hand"
 import { buildDocument } from "@/lib/proposal/document"
 import { EMPTY_INTAKE, SECTION_KEYS } from "@/lib/proposal/fields"
-import { checkSections, pointsToCheck, straightFromForm, type CurrentSections } from "@/lib/proposal/review"
+import { allByHand, checkSections, pointsToCheck, straightFromForm, type CurrentSections } from "@/lib/proposal/review"
 import { fromEditor, toEditor } from "@/lib/proposal/rich"
 import type { Intake, SectionVersion } from "@/lib/types"
 
@@ -45,5 +45,11 @@ describe("a proposal from the form, without the AI", () => {
     expect(straightFromForm(sections)).toEqual(["introduction", "proposed_solution", "deliverables"])
     expect(points(form, sections)).toEqual(["Introduction, Proposed solution and Deliverables: taken straight from the form and not edited yet. Read it the way the client will."])
     expect(points(form, versions(form, "edit"))).toEqual([])
+  })
+  it("can still be generated while all of it is by hand", () => {
+    const sections = versions(form, "edit")
+    expect(allByHand(sections)).toBe(true)
+    expect(allByHand({ ...sections, pricing: { ...sections.pricing!, author_kind: "ai" } })).toBe(false)
+    expect(allByHand({})).toBe(false)
   })
 })

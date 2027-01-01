@@ -110,6 +110,12 @@ export const oddInputs = (intake: Intake): (Warning & { field: FieldKey })[] =>
     return reason ? [{ field, text: field === "date_of_call" ? formatDate(intake[field]) : intake[field].trim().slice(0, 80), reason }] : []
   })
 
+/** True while none of the text is generated, so the page goes on offering to do that. */
+export const allByHand = (sections: CurrentSections) => {
+  const all = Object.values(sections)
+  return all.length === 6 && all.every((v) => v.author_kind === "person")
+}
+
 /** Sections that still hold the words of the form, which nobody wrote for the client. The other three start with Koya's standard text. */
 export const straightFromForm = (sections: CurrentSections): SectionKey[] =>
   (["introduction", "proposed_solution", "deliverables"] as const).filter((key) => sections[key]?.source === "form")

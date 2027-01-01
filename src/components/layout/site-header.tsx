@@ -11,7 +11,7 @@ export function SiteHeader({ title, status, extra, children }: { title: React.Re
         <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
         <h1 className="min-w-0 flex-1 truncate text-base font-medium sm:flex-none">{title}</h1>
         {status}
-        <div className="order-last flex w-full items-center gap-2 max-sm:empty:hidden max-sm:has-[#page-action]:hidden sm:order-none sm:ml-auto sm:w-auto sm:shrink-0">{children}</div>
+        <div className="order-last flex w-full items-center gap-2 max-sm:empty:hidden max-sm:flex-wrap max-sm:has-[#page-action:only-child]:hidden sm:order-none sm:ml-auto sm:w-auto sm:shrink-0">{children}</div>
         {extra}
         <Bell />
       </div>
