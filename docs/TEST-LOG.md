@@ -605,7 +605,7 @@ The six sections only existed once Claude had written a draft. So while Claude w
 | The form is written for colleagues, and its words could reach the client unread | Sections that nobody edited are a point to check, for the salesperson and the approver |
 | A section had an empty line after its heading, which the editor takes out, so opening it would have counted as a change | It is written the way the editor writes it |
 | After a failed run the page had the same two buttons twice | Once, in the message that says what failed |
-| **Write it yourself** was only on the Proposal tab, and after saving the form people are on Inputs (found by the first person who tried it) | It is in the navbar on every tab. A proposal written by hand keeps **Generate proposal** there until it goes for approval |
+| **Write it yourself** was only on the Proposal tab, and after saving the form people are on Inputs (found by the first person who tried it) | It is in the navbar on every tab. A proposal started by hand keeps **Generate proposal** there, also after one section was rewritten, until a full draft was generated or it goes for approval |
 | Activity said that nothing had been written for a proposal that was written by hand | It says that writing it cost nothing |
 | On a phone, the navbar left out a second button beside Send for approval | It shows it |
 

@@ -13,13 +13,13 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pageUser } from "@/lib/auth"
-import { addressesInNotes, approvalPlan, approvalState, clientCheck, contentOf, getApprovalFlow, getApprovals, getMaterials, getProposal, getSections, getVersions, namesOf } from "@/lib/data"
+import { addressesInNotes, approvalPlan, approvalState, clientCheck, contentOf, getApprovalFlow, getApprovals, getMaterials, getProposal, getSections, getStarts, getVersions, namesOf } from "@/lib/data"
 import { isPerPart } from "@/lib/approval"
 import { can, onProposal } from "@/lib/permissions"
 import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, NEEDED_TO_WRITE, isBlank } from "@/lib/proposal/fields"
 import { tidyPrice } from "@/lib/proposal/price"
-import { allByHand, approvedIn, checkSections, currentCheck, inWords, pointsToCheck } from "@/lib/proposal/review"
+import { approvedIn, checkSections, currentCheck, inWords, neverGenerated, pointsToCheck } from "@/lib/proposal/review"
 import { anyOf, runIsLive, runProblem } from "@/lib/proposal/status"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ProposalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [sections, materials, versions, approvals, state] = await Promise.all([getSections(id), getMaterials(id), getVersions(id), getApprovals(id), approvalState(id)])
+  const [sections, materials, versions, approvals, state, starts] = await Promise.all([getSections(id), getMaterials(id), getVersions(id), getApprovals(id), approvalState(id), getStarts(id)])
   // Only the people this page can show.
   const writers = [...Object.values(sections), ...versions].map((v) => v.author_id)
   const names = await namesOf([...writers, ...approvals.map((a) => a.decided_by), ...(state?.can ?? []), ...(state?.asked ?? [])])
@@ -51,7 +51,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
 
   const shell = (children: React.ReactNode, actions?: React.ReactNode) => (
     <ProposalShell proposal={proposal} tab="proposal"
-      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={written} byHand={allByHand(sections)} page="proposal">{actions ?? <></>}</ProposalActions>}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={written} byHand={neverGenerated(starts)} page="proposal">{actions ?? <></>}</ProposalActions>}>
       {mine && problem && (
         <Alert variant="destructive" className="mb-6"><OctagonXIcon /><AlertTitle>The last run failed</AlertTitle>
           <AlertDescription><p>{problem}</p>{!written && <div className="mt-2 flex flex-wrap gap-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /><ByHandButton id={id} /></div>}</AlertDescription></Alert>

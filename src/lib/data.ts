@@ -110,6 +110,12 @@ export async function getSections(id: string): Promise<CurrentSections> {
   return Object.fromEntries(rows.map((r) => [r.section, r]))
 }
 
+/** The two ways in which a proposal gets its first text. */
+export async function getStarts(id: string): Promise<Pick<SectionVersion, "source">[]> {
+  const db = await userClient()
+  return must(await db.from("section_versions").select("source").eq("proposal_id", id).in("source", ["form", "draft"]).limit(300)) as Pick<SectionVersion, "source">[]
+}
+
 export async function getVersions(id: string): Promise<SectionVersion[]> {
   const db = await userClient()
   return must(await db.from("section_versions").select("*").eq("proposal_id", id)

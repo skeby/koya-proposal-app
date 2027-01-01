@@ -6,9 +6,9 @@ import { ProposalActions } from "@/components/proposal/actions"
 import { ProposalShell } from "@/components/proposal/shell"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { pageUser } from "@/lib/auth"
-import { approvalState, clientCheck, colleagueHasOne, getMaterials, getProposal, getSections } from "@/lib/data"
+import { approvalState, clientCheck, colleagueHasOne, getMaterials, getProposal, getSections, getStarts } from "@/lib/data"
 import { onProposal } from "@/lib/permissions"
-import { allByHand, currentCheck } from "@/lib/proposal/review"
+import { currentCheck, neverGenerated } from "@/lib/proposal/review"
 import { runIsLive, runProblem } from "@/lib/proposal/status"
 import { today } from "@/lib/today"
 
@@ -17,13 +17,13 @@ export const metadata: Metadata = { title: "Inputs" }
 export default async function InputsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [materials, check, sections, shared] = await Promise.all([getMaterials(id), clientCheck(proposal.client_email, proposal.company_name, id), getSections(id), colleagueHasOne(id)])
+  const [materials, check, sections, shared, starts] = await Promise.all([getMaterials(id), clientCheck(proposal.client_email, proposal.company_name, id), getSections(id), colleagueHasOne(id), getStarts(id)])
   const { mine } = onProposal(me, proposal), decides = Boolean((await approvalState(id))?.mine)
   const problem = runProblem(proposal)
   const readOnly = !mine || proposal.status !== "draft" || runIsLive(proposal)
   return (
     <ProposalShell proposal={proposal} tab="inputs"
-      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} byHand={allByHand(sections)} page="inputs" />}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={decides} written={Object.keys(sections).length === 6} byHand={neverGenerated(starts)} page="inputs" />}>
       {mine && proposal.status !== "draft" && (
         <p className="text-muted-foreground mb-6 text-sm">
           {proposal.status === "in_review" ? "These inputs are locked while the approver reads the proposal. Withdraw it to make changes." : "These inputs belong to the approved version. Choose Edit proposal to change them; it will need approval again."}

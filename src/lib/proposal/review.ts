@@ -110,11 +110,9 @@ export const oddInputs = (intake: Intake): (Warning & { field: FieldKey })[] =>
     return reason ? [{ field, text: field === "date_of_call" ? formatDate(intake[field]) : intake[field].trim().slice(0, 80), reason }] : []
   })
 
-/** True while none of the text is generated, so the page goes on offering to do that. */
-export const allByHand = (sections: CurrentSections) => {
-  const all = Object.values(sections)
-  return all.length === 6 && all.every((v) => v.author_kind === "person")
-}
+/** Started by hand and never generated as a whole, so the page goes on offering that, also after one section was rewritten. */
+export const neverGenerated = (versions: Pick<SectionVersion, "source">[]) =>
+  versions.some((v) => v.source === "form") && !versions.some((v) => v.source === "draft")
 
 /** Sections that still hold the words of the form, which nobody wrote for the client. The other three start with Koya's standard text. */
 export const straightFromForm = (sections: CurrentSections): SectionKey[] =>

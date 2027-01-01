@@ -89,7 +89,7 @@ export function EditButton({ proposal }: { proposal: Proposal }) {
 /** The main action in the navbar, which depends on where the proposal is and who is looking. */
 export function ProposalActions({ proposal, mine, decides, written, byHand, page, children }: {
   proposal: Proposal; mine: boolean; decides: boolean; written: boolean
-  /** All six sections are written by hand. */
+  /** It was started by hand, and nobody had the whole proposal generated since. */
   byHand: boolean; page: "proposal" | "inputs" | "email" | "activity"; children?: React.ReactNode
 }) {
   const { busy, error, run } = useAction()

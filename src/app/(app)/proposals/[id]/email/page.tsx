@@ -5,19 +5,19 @@ import { SendPanel } from "@/components/proposal/send-panel"
 import { shownOf } from "@/lib/proposal/shown"
 import { ProposalShell } from "@/components/proposal/shell"
 import { pageUser } from "@/lib/auth"
-import { approvalState, clientCheck, contentOf, getApprovals, getDeliveries, getProposal, getSections, namesOf } from "@/lib/data"
+import { approvalState, clientCheck, contentOf, getApprovals, getDeliveries, getProposal, getSections, getStarts, namesOf } from "@/lib/data"
 import { buildClientEmail, clientLink } from "@/lib/delivery"
 import { emailFingerprint } from "@/lib/email/render"
 import { cannotPrint } from "@/lib/pdf/letters"
 import { can, onProposal } from "@/lib/permissions"
-import { allByHand, approvedIn, inWords } from "@/lib/proposal/review"
+import { approvedIn, inWords, neverGenerated } from "@/lib/proposal/review"
 
 export const metadata: Metadata = { title: "Email" }
 
 export default async function EmailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [me, proposal] = await Promise.all([pageUser(), getProposal(id)])
-  const [sections, deliveries, approvals, client] = await Promise.all([getSections(id), getDeliveries(id), getApprovals(id), clientCheck(proposal.client_email, proposal.company_name)])
+  const [sections, deliveries, approvals, client, starts] = await Promise.all([getSections(id), getDeliveries(id), getApprovals(id), clientCheck(proposal.client_email, proposal.company_name), getStarts(id)])
   const names = await namesOf(approvals.map((a) => a.decided_by))
   const { mine, decides } = onProposal(me, proposal), deciding = Boolean((await approvalState(id))?.mine)
   const delivery = deliveries[0] ?? null
@@ -32,7 +32,7 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
   const tooOld = delivery?.outcome === "unknown" && delivery.first_attempt_at !== null && since(delivery.first_attempt_at) > 23 * 3600_000
   return (
     <ProposalShell proposal={proposal} tab="email"
-      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={Object.keys(sections).length === 6} byHand={allByHand(sections)} page="email" />}>
+      actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={Object.keys(sections).length === 6} byHand={neverGenerated(starts)} page="email" />}>
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <EmailPreview email={email} note={approval ? "This is the email the client gets."
           : "This is how the email will look. The link is added once the proposal is approved."} />
