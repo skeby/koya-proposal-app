@@ -218,6 +218,8 @@ http.createServer(async (req, res) => {
     if (state.lookup === "restricted") return reply(res, 401, { statusCode: 401, name: "restricted_api_key", message: "This API key is restricted to only send emails" })
     return reply(res, 200, { object: "email", id: asked[1], last_event: state.lookup ?? "sent" })
   }
+  // Anything else a browser asks for, such as the icon of a page with an email.
+  if (req.method === "GET") { res.writeHead(204); return res.end() }
   const key = req.headers["idempotency-key"]
   if (state.resend === "down") return req.socket.destroy()
   if (state.resend === "hang") return

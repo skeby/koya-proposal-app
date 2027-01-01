@@ -242,7 +242,7 @@ Must = in the build for Friday. Later = named in the one-pager as future work.
 | Text changes while the approver is reading | Proposal is locked in review; the salesperson withdraws it to edit | Must |
 | Two approvers act at once | First decision counts; the second sees what happened | Must |
 | The decision cannot be saved, for example because the database is down | The dialog says so and stays open with the comment and tick. The proposal stays in review, the reason is in Activity, an alert goes out, and the same button tries again | Must |
-| Approver never responds | They get a reminder each working day, and one more person is asked each time. The list and the page say who has it and for how long | Must |
+| Approver never responds | They get one reminder each working day for everything that waits for them, by email and as a push, and one more person is asked each time. The list and the page say who has it and for how long | Must |
 | Nobody else can approve | The app says so, and does not let it be sent for approval into nothing | Must |
 | Reminder to the approver | A check runs every working morning. What has waited for more than a day is under the bell of whoever was asked, and in one email | Must |
 | The daily check does not run for two days | Whoever runs the app gets an alert email, once a day. No page mentions the check, because nobody who works on proposals can do anything about it | Must |

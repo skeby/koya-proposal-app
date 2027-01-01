@@ -3,14 +3,16 @@ import { cookies } from "next/headers"
 import { generateRequestDetails } from "web-push"
 import { appUrl } from "@/lib/env"
 import { logError } from "@/lib/log"
-import { wording } from "@/lib/notifications"
 import { rpc } from "@/lib/supabase/admin"
 import { cookieOptions } from "@/lib/supabase/cookies"
 import type { NotificationKind } from "@/lib/types"
 
 /** What a browser hands over when a person turns notifications on. */
 export type PushBrowser = { endpoint: string; p256dh: string; auth: string }
-type Due = { id: number; kind: NotificationKind; note: string | null; actor: string | null; company: string; proposal_id: string; browsers: (PushBrowser & { id: string })[] }
+export type Browsers = (PushBrowser & { id: string })[]
+type Due = { id: number; kind: NotificationKind; note: string | null; actor: string | null; company: string; proposal_id: string; browsers: Browsers }
+/** One message and where it goes. A browser shows one message for each tag. */
+export type Push = { title: string; body: string; href: string; tag: string; browsers: Browsers }
 
 /** The app's key pair. The browser gets the public half. Without both, nobody is offered it and an open tab does the work. */
 const keys = () => {
@@ -59,15 +61,15 @@ async function send(to: PushBrowser, message: string, pair: { publicKey: string;
 /** What still has to go to browsers about one proposal. The database hands each notification out once. */
 export const takePushes = async (proposal: string): Promise<Due[]> => (keys() ? rpc<Due[]>("take_pushes", { p_proposal: proposal }) : [])
 
-/** Sends them to the browsers of whoever they are for. */
-export async function sendPushes(proposal: string, due: Due[]): Promise<void> {
+/** Sends messages to the browsers of whoever they are for. `proposal` is where a failure is noted: null if it is about several. */
+export async function sendPushes(proposal: string | null, pushes: Push[]): Promise<void> {
   const pair = keys()
   if (!pair) return
   const gone: string[] = [], problems: string[] = []
-  await Promise.all(due.flatMap((n) => n.browsers.map(async (b) => {
+  await Promise.all(pushes.flatMap(({ browsers, ...message }) => browsers.map(async (b) => {
     if (!isPushAddress(b.endpoint)) return
     try {
-      const status = await send(b, JSON.stringify({ ...wording(n), tag: `koya-${n.id}` }), pair)
+      const status = await send(b, JSON.stringify(message), pair)
       // The person blocked it, or removed the browser. Not a failure.
       if (status === 404 || status === 410) gone.push(b.id)
       else if (status >= 300) problems.push(`${new URL(b.endpoint).host} answered ${status}`)
@@ -75,7 +77,7 @@ export async function sendPushes(proposal: string, due: Due[]): Promise<void> {
   })))
   if (gone.length) await rpc("drop_push", { p_ids: gone })
   if (problems.length) await rpc("log_note", {
-    p_id: proposal, p_actor: null, p_type: "notification.failed", p_summary: "A notification about this proposal could not be sent to a colleague. They still see it in the app.",
+    p_id: proposal, p_actor: null, p_type: "notification.failed", p_summary: `A notification about ${proposal ? "this proposal" : "several proposals"} could not be sent to a colleague. They still see it in the app.`,
     p_detail: { step: "push", raw: problems.join("; ").slice(0, 500) }, p_level: "error",
   })
 }

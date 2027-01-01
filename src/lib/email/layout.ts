@@ -14,6 +14,11 @@ export type Letter = {
   /** What someone wrote, kept apart from the app's own words. */
   quote?: string | null
   facts?: [label: string, value: string][]
+  /** Several proposals in one email, each with its own link. `more` says what was left out. */
+  items?: { title: string; side: string; detail: string; link: string }[]
+  more?: string
+  /** The line that an inbox shows after the subject, if it is not the first paragraph. */
+  preview?: string
   /** The technical reason of a failure. */
   reason?: string
   button: { label: string; link: string }
@@ -77,21 +82,26 @@ export function letterPage(l: Letter): string {
   const top = table("margin:0 0 14px", `<tr><td width="38"><img src="${escape(home)}/icon-192.png" width="28" height="28" alt="" style="display:block;border:0;border-radius:7px"></td><td style="font-size:15px;font-weight:600">Koya Proposals</td>${status}</tr>`)
   const fact = ([label, value]: [string, string]) =>
     `<tr><td valign="top" width="96" style="padding:10px 12px 10px 0;border-top:1px solid ${LINE};font-size:14px;color:${SOFT}">${escape(label)}</td><td dir="auto" valign="top" style="padding:10px 0;border-top:1px solid ${LINE};font-size:14px;font-weight:600">${escape(value)}</td></tr>`
+  const item = (i: NonNullable<Letter["items"]>[number]) =>
+    `<tr><td valign="top" style="padding:12px 12px 12px 0;border-top:1px solid ${LINE};font-size:14px;line-height:1.5"><a dir="auto" href="${escape(i.link)}" style="color:${INK};font-size:15px;font-weight:600;text-decoration:underline">${escape(i.title)}</a><br><span dir="auto" style="color:${SOFT}">${escape(i.detail)}</span></td><td align="right" valign="top" style="padding:12px 0;border-top:1px solid ${LINE};font-size:14px;line-height:1.6;white-space:nowrap">${escape(i.side)}</td></tr>`
   const body = [
     `<h1 dir="auto" style="margin:0 0 12px;font-size:22px;line-height:1.3;font-weight:600">${escape(l.title)}</h1>`,
     ...l.paragraphs.map((p) => paragraph(p)),
     l.quote && table("margin:4px 0 20px", `<tr><td dir="auto" bgcolor="#ffffff" style="background:#ffffff;border-radius:8px;padding:14px 16px;white-space:pre-line">${escape(l.quote)}</td></tr>`),
     l.facts?.length && table(`margin:8px 0 20px;border-bottom:1px solid ${LINE}`, l.facts.map(fact).join("")),
+    l.items?.length && table(`margin:8px 0 ${l.more ? 12 : 20}px;border-bottom:1px solid ${LINE}`, l.items.map(item).join("")),
+    l.more && paragraph(l.more),
     l.reason && `<p style="margin:0 0 6px;font-size:14px;color:${SOFT}">Technical reason</p>${table("margin:0 0 24px", `<tr><td bgcolor="#ffffff" style="background:#ffffff;border-radius:8px;padding:12px 14px;font-family:Consolas,Menlo,monospace;font-size:13px;line-height:1.5">${escape(l.reason)}</td></tr>`)}`,
     `<div style="padding:8px 0 0">${button(l.button.label, l.button.link)}</div>`,
     l.note && `<p style="margin:20px 0 0;font-size:13px;line-height:1.5;color:${SOFT}">${escape(l.note)}</p>`,
   ].filter(Boolean).join("\n")
   const sheet = table("", `<tr><td class="side" bgcolor="${PANEL}" style="background:${PANEL};border-radius:14px;padding:32px 36px 36px">${body}</td></tr>`)
-  return page(l.paragraphs.find((p) => !/^Hi .{0,100},$/.test(p)) ?? l.title, `${top}\n${sheet}\n<div style="padding:18px 12px 0;font-size:12px;line-height:1.5;color:${SOFT}"><p style="margin:0 0 8px">${escape(l.footer)}</p><p style="margin:0">${plainLink(l.button.link)}</p></div>`)
+  return page(l.preview ?? l.paragraphs.find((p) => !/^Hi .{0,100},$/.test(p)) ?? l.title, `${top}\n${sheet}\n<div style="padding:18px 12px 0;font-size:12px;line-height:1.5;color:${SOFT}"><p style="margin:0 0 8px">${escape(l.footer)}</p><p style="margin:0">${plainLink(l.button.link)}</p></div>`)
 }
 
 /** The same email as plain text, for programs that show only that. */
 export const letterText = (l: Letter) => [
   l.title, ...l.paragraphs, l.quote && `“${l.quote}”`, l.facts?.map(([label, value]) => `${label}: ${value}`).join("\n"),
+  ...(l.items ?? []).map((i) => `${i.title} (${i.side})\n${i.detail}\n${i.link}`), l.more,
   l.reason && `Technical reason: ${l.reason}`, `${l.button.label}: ${l.button.link}`, l.note, l.footer,
 ].filter(Boolean).join("\n\n")

@@ -121,7 +121,7 @@ If Claude, the approval, the PDF, the email or the logging fails, the page says 
 | `RESEND_WEBHOOK_SECRET` | No | For faster delivery reports: the signing secret of a Resend webhook to `/api/resend/webhook`, for the delivered, delivery delayed, bounced, complained, failed and suppressed events |
 | `LOG_FILE` | No | Another place for the log |
 
-**The daily check.** Vercel calls `/api/daily` once a day (`vercel.json`, between 08:00 and 09:00 in Lagos) with the text in `CRON_SECRET`. It reminds whoever was asked of proposals that have waited for more than a day, and asks one more person. It also reads the database every day, which keeps Supabase's free plan from pausing the project. If it has not run for two days, whoever runs the app gets an alert email.
+**The daily check.** Vercel calls `/api/daily` once a day (`vercel.json`, between 08:00 and 09:00 in Lagos) with the text in `CRON_SECRET`. It reminds whoever was asked of proposals that have waited for more than a day, and asks one more person. Each person gets one email and one push for everything that waits for them. It also reads the database every day, which keeps Supabase's free plan from pausing the project. If it has not run for two days, whoever runs the app gets an alert email.
 
 ### Accounts
 

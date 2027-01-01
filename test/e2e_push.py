@@ -68,6 +68,22 @@ with sync_playwright() as pw:
     ok("after signing out nothing is sent to that browser, and the email still is", known() == "" and len(state()["pushed"]) == sent and len(state()["emails"]) > mails, known())
     sign_in(a, "admin"); ok("the next person who signs in there gets their own", known() == "admin@koya.test laptop", known())
 
+    # ---------- the morning round ----------
+    if sql("select extract(isodow from now() at time zone 'Africa/Lagos') < 6") == "t":
+        daily = lambda: json.load(urllib.request.urlopen(urllib.request.Request(B + "/api/daily", headers={"authorization": "Bearer local-daily-check-secret"})))
+        desk = device("desk"); g = page(desk); sign_in(g, "approver"); g.goto("about:blank")
+        for n in range(1, 12): ask(f"Morning {n} Ltd")
+        sql("update proposals set stage_since = now() - interval '30 hours' - (substring(company_name from '[0-9]+')::int * interval '1 day') where company_name like 'Morning %'")
+        waiting = int(sql("select count(*) from proposals where status = 'in_review' and stage_since < now() - interval '1 day'")); mails, pushed = len(state()["emails"]), len(state()["pushed"]); answer = daily(); new, got = state()["emails"][mails:], [x for x in state()["pushed"][pushed:] if x["to"] == "desk"]
+        ok("eleven proposals that wait for one person give one email and one push", waiting == 11 and answer["emails"] == 1 and len(new) == 1 and len(got) == 1, str((waiting, answer, [e["subject"] for e in new], got)))
+        ok("both say how many, and name the longest waits", new[0]["subject"] == got[0]["title"] == "11 proposals are waiting for your decision" and got[0]["body"] == "Morning 11 Ltd, Morning 10 Ltd and 9 more" and got[0]["href"] == "/proposals?show=in_review", str(got))
+        look = page(desk); look.goto(f"http://localhost:54402/look/{new[0]['id']}"); links = [x.get_attribute("href") for x in look.locator("a").all()]; body = look.locator("body").inner_text(); look.screenshot(path=S + "p3-morning.png", full_page=True); look.set_viewport_size({"width": 375, "height": 700}); look.screenshot(path=S + "p3-morning-phone.png", full_page=True)
+        ok("the email lists ten of them, each with its own link, and counts the rest", sum("/proposals/" in x for x in links) == 10 and "And 1 more." in body and "12 days" in body and body.index("Morning 11 Ltd") < body.index("Morning 2 Ltd") and "Morning 1 Ltd" not in body, body[:600]); ok("it fits on a phone", look.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0)
+        g.goto(B + "/dashboard"); g.get_by_role("button", name=re.compile("^Notifications")).click(); g.wait_for_timeout(500); ok("the bell still has each of them", g.get_by_text(re.compile(r"^Morning \d+ Ltd is still waiting")).count() >= 5, str(g.get_by_text(re.compile("still waiting")).count())); g.keyboard.press("Escape")
+        again_ = daily(); ok("a second run on the same day sends nothing", again_["emails"] == 0 and not again_["reminded"] and len(state()["emails"]) == mails + 1, str((again_, [e["subject"] for e in state()["emails"][mails:]])))
+        sql("update proposals set status = 'draft' where company_name like 'Morning %' and company_name <> 'Morning 4 Ltd'"); sql("truncate private.daily_runs"); mails = len(state()["emails"]); daily(); ok("one proposal alone is told as before", [e["subject"] for e in state()["emails"][mails:]] == ["Morning 4 Ltd is still waiting for your decision"] and "Price" in state()["emails"][-1]["html"], str([e["subject"] for e in state()["emails"][mails:]])); sql("update proposals set status = 'draft' where company_name = 'Morning 4 Ltd'")
+        g.goto(B + "/settings"); g.get_by_role("switch", name="Push notifications").click(); g.wait_for_timeout(500); look.close(); g.close()
+
     # ---------- what goes wrong ----------
     phone = device("phone"); f = page(phone); sign_in(f, "approver"); ok("one person can have several browsers, each on its own", known() == "admin@koya.test laptop, approver@koya.test phone", known())
     state(push="down"); mails = len(state()["emails"]); three = ask("Down Ltd"); notes = sql(f"select count(*) from events where proposal_id='{three}' and type='notification.failed'"); ok("a service that is down is tried twice and noted once, and the email still goes out", state().get("refused") == 2 and notes == "1" and len(state()["emails"]) > mails, str((state().get("refused"), notes)))

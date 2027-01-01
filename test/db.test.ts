@@ -1147,6 +1147,59 @@ describe("the daily check", () => {
     // Never more than one reminder for each person, however long it takes.
     expect((await told()).filter((t) => t.kind === "reminder")).toHaveLength(4)
   })
+  it("tells each person once in the morning, however many proposals wait, with the longest wait first", async () => {
+    if (!(await isWorkday())) return
+    await db.query("truncate private.notification_emails; delete from private.push_browsers")
+    await call("set_approval_flow", admin, [{ name: "Review", from: null, people: [boss] }], 1)
+    const ids: string[] = []
+    for (const [n, company] of ["One", "Two", "Three"].entries()) {
+      const id = await draft({ ...intake, company_name: company }); await submit(id); ids.push(id)
+      await db.query("update proposals set stage_since = now() - make_interval(hours => $2) where id=$1", [id, 30 + n * 24])
+    }
+    await call("save_push", boss, "https://fcm.googleapis.com/one", "B".repeat(87), "a".repeat(22))
+    const { tell } = await call("daily_check"), round = await call("take_reminders", tell)
+    expect(round).toHaveLength(1)
+    expect(round[0].items.map((i: { company: string; kind: string }) => [i.company, i.kind])).toEqual([["Three", "reminder"], ["Two", "reminder"], ["One", "reminder"]])
+    expect(round[0]).toMatchObject({ to: expect.stringContaining("@"), browsers: [{ endpoint: "https://fcm.googleapis.com/one" }], items: [{ client: intake.client_name, price: intake.estimated_pricing }, {}, {}] })
+    // One email of the day's 40, and nothing is handed out a second time, by this or by what sends at other times of the day.
+    expect((await row("select count(*)::int n from private.notification_emails")).n).toBe(1)
+    expect([await call("take_reminders", tell), await call("take_notification_emails", ids[0]), await call("take_pushes", ids[0])]).toEqual([[], [], []])
+    // The bell still has each of them.
+    expect((await row("select count(*)::int n from notifications where user_id=$1 and kind='reminder' and read_at is null", boss)).n).toBe(3)
+  })
+  it("leaves out the email for someone who switched it off or when the day's emails are used up, and the person without any way", async () => {
+    if (!(await isWorkday())) return
+    await db.query("truncate private.notification_emails; delete from private.push_browsers")
+    await call("set_approval_flow", admin, [{ name: "Review", from: null, people: [boss] }], 1)
+    const id = await draft(); await submit(id)
+    const morning = async () => { await nextDay(id); return call("take_reminders", [id]) }
+    await db.query("update profiles set notify_by_email = false where id=$1", [boss])
+    try {
+      expect(await morning()).toEqual([])
+      await call("save_push", boss, "https://fcm.googleapis.com/one", "B".repeat(87), "a".repeat(22))
+      expect(await morning()).toMatchObject([{ to: null, browsers: [{}], items: [{}] }])
+    } finally { await db.query("update profiles set notify_by_email = true where id=$1", [boss]) }
+    await db.query("insert into private.notification_emails select now() from generate_series(1, 40)")
+    expect(await morning()).toMatchObject([{ to: null, browsers: [{}] }])
+    await db.query("truncate private.notification_emails; delete from private.push_browsers")
+    expect(await morning()).toMatchObject([{ to: expect.any(String), browsers: [] }])
+    await refuses(as(boss, `select take_reminders('["${id}"]')`), /permission denied/)
+  })
+  it("puts what nobody can decide in a message of its own", async () => {
+    if (!(await isWorkday())) return
+    await db.query("truncate private.notification_emails; delete from private.push_browsers")
+    await call("set_approval_flow", admin, [{ name: "Review", from: null, people: [boss] }], 1)
+    const [a, b] = [await draft(), await draft({ ...intake, company_name: "Second" })]
+    await submit(a); await submit(b)
+    await db.query("update profiles set role = null where id=$1", [boss])
+    try {
+      await db.query("truncate private.daily_runs"); const { tell } = await call("daily_check")
+      const round = await call("take_reminders", tell)
+      // The author and the admin, each once about both.
+      expect(round).toHaveLength(2)
+      for (const one of round) expect(one.items.map((i: { kind: string }) => i.kind)).toEqual(["stuck", "stuck"])
+    } finally { await db.query("update profiles set role = 'approver' where id=$1", [boss]) }
+  })
   it("asks someone else at once when whoever was asked can no longer approve, and tells the author and the admins when nobody can", async () => {
     if (!(await isWorkday())) return
     await call("set_approval_flow", admin, [{ name: "Review", from: null, people: [boss, boss2] }], 1)

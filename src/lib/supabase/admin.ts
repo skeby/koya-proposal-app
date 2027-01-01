@@ -19,7 +19,7 @@ const storable = (args: Record<string, unknown>) =>
   JSON.parse(JSON.stringify(args, (_, v) => (typeof v === "string" ? v.toWellFormed().replaceAll("\0", "") : v))) as Record<string, unknown>
 
 /** These change nothing a person did, and some are called for every open page each minute. In the log, only if they fail. */
-const QUIET = /^(find|list)_|^(approval_plan|approval_state|chosen_approvers|client_check|client_page|colleague_has_one|daily_check_missed|dashboard|day_spend|flow_has_people|log_ai_call|open_invite|proposal_spend|pulse|read_notifications|take_delivery_checks|take_notification_emails|take_pushes|waiting_count)$/
+const QUIET = /^(find|list)_|^(approval_plan|approval_state|chosen_approvers|client_check|client_page|colleague_has_one|daily_check_missed|dashboard|day_spend|flow_has_people|log_ai_call|open_invite|proposal_spend|pulse|read_notifications|take_delivery_checks|take_notification_emails|take_pushes|take_reminders|waiting_count)$/
 /** These save how a step ended. The step itself already has a line, with the reason if it failed. */
 const ENDS = /^(fail_run|finish_fill|finish_send|set_pdf)$/
 

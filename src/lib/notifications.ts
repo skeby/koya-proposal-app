@@ -18,6 +18,21 @@ export function wording(n: { kind: NotificationKind; company: string; actor: str
   }
 }
 
+/** Several proposals in one message: what waits for one person, or what nobody can decide. The bell still has each of them. */
+export function together(items: { kind: NotificationKind; company: string }[]): Pick<Notice, "title" | "body" | "href"> & { explain: string } {
+  const n = items.length, names = items.slice(0, n > 3 ? 2 : 3).map((i) => i.company), rest = n - names.length
+  const body = `${rest ? names.join(", ") : names.slice(0, -1).join(", ")} and ${rest ? `${rest} more` : names.at(-1)}`
+  return items[0].kind === "stuck"
+    ? { title: `Nobody can decide on ${n} proposals now`, body, href: "/proposals?show=in_review", explain: "Everyone who could has left or may no longer approve. An admin has to choose someone else. Then the salesperson withdraws each one and sends it again." }
+    : { title: `${n} proposals are waiting for your decision`, body, href: "/proposals?show=in_review", explain: "The one that has waited longest comes first." }
+}
+
+/** How long something has waited, in whole days. */
+export function waited(since: string, now = Date.now()): string {
+  const days = Math.floor((now - Date.parse(since)) / 86_400_000)
+  return days < 1 ? "Less than a day" : days === 1 ? "1 day" : `${days} days`
+}
+
 /** What an email adds to those words: where the proposal stands, and what its button says. */
 export const IN_EMAIL: Record<NotificationKind, { status: NonNullable<Letter["status"]>; button: string }> = {
   submitted: { status: { text: "Waiting for you", tone: "wait" }, button: "Review the proposal" },

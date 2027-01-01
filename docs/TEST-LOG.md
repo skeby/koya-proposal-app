@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 31 December 2026: 515 database, approval, text, email, log, notes, price, alert, push, dashboard, PDF and file tests, 523 browser checks and 8 webhook checks, all passing.
+Results on the current version, 1 January 2027: 521 database, approval, text, email, log, notes, price, alert, push, dashboard, PDF and file tests, 530 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -584,6 +584,17 @@ Tofunmi asked everyone for an app that writes its log to a file, with a README t
 The README was followed word for word from a fresh copy by another user of the computer, up to the running app. This was on Linux. The script has run on a Mac before; Windows was not tried, so the README says to use WSL there.
 
 After it: 515 code tests and 523 browser checks, all passing.
+
+## One reminder a morning, 1 January
+
+Each proposal that waited sent its own reminder, so on 1 January the demo approver got two emails and two pushes at 08:24. With ten proposals it would have been ten of each, and a quarter of the 40 notification emails a day. Now each person gets one email and one push for everything that waits for them, with the longest wait first. What nobody can decide is a message of its own. The bell still has each proposal. New: migration 0028 (`take_reminders`).
+
+| What was wrong first | Fix |
+|---|---|
+| Someone who was asked less than an hour before the morning round had the same proposal in the list twice | One line for each proposal |
+| The stand-in for Resend counted the browser's request for a page icon as an email, so a test saw one too many | It counts only what is sent |
+
+After it: 521 code tests and 530 browser checks, all passing.
 
 ## Known limits
 

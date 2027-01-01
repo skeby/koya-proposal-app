@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { letterPage, letterText, type Letter } from "@/lib/email/layout"
 import { renderClientEmail } from "@/lib/email/render"
-import { IN_EMAIL } from "@/lib/notifications"
+import { IN_EMAIL, together, waited } from "@/lib/notifications"
 import { EMPTY_INTAKE } from "@/lib/proposal/fields"
 
 const letter: Letter = {
@@ -34,6 +34,29 @@ describe("emails to colleagues", () => {
   })
   it("every kind has its own status and button", () => {
     for (const k of Object.values(IN_EMAIL)) { expect(k.status.text).toBeTruthy(); expect(k.button).toBeTruthy() }
+  })
+})
+
+describe("several proposals in one email", () => {
+  const items = ["Bluewave & Co", "Palmgrove", "Kora", "Adire", "Sahel"].map((company) => ({ kind: "reminder" as const, company }))
+  it("says how many and names the first ones", () => {
+    expect(together(items.slice(0, 2))).toMatchObject({ title: "2 proposals are waiting for your decision", body: "Bluewave & Co and Palmgrove", href: "/proposals?show=in_review" })
+    expect(together(items.slice(0, 3)).body).toBe("Bluewave & Co, Palmgrove and Kora")
+    expect(together(items)).toMatchObject({ title: "5 proposals are waiting for your decision", body: "Bluewave & Co, Palmgrove and 3 more" })
+    expect(together([{ kind: "stuck", company: "A" }, { kind: "stuck", company: "B" }]).title).toBe("Nobody can decide on 2 proposals now")
+  })
+  it("says how long each has waited", () => {
+    const now = Date.parse("2027-01-04T07:24:00Z"), ago = (hours: number) => waited(new Date(now - hours * 3_600_000).toISOString(), now)
+    expect([ago(5), ago(24), ago(47), ago(48), ago(24 * 12)]).toEqual(["Less than a day", "1 day", "1 day", "2 days", "12 days"])
+  })
+  it("lists each with its own link, with and without the design", () => {
+    const many: Letter = { title: "2 proposals are waiting", paragraphs: ["The one that has waited longest comes first."], preview: "Bluewave & Co and <Palmgrove>", button: letter.button, footer: "F", more: "And 3 more. All of them are in the app.",
+      items: [{ title: "Bluewave & Co", side: "3 days", detail: "Ada, ₦6,400,000. Stage 2 of 2, Management", link: "https://x.test/proposals/1" }, { title: "<Palmgrove>", side: "1 day", detail: "Bo", link: "https://x.test/proposals/2" }] }
+    const html = letterPage(many), seen = read(html), text = letterText(many)
+    for (const part of ["Bluewave & Co", "3 days", "Ada, ₦6,400,000. Stage 2 of 2, Management", "<Palmgrove>", "1 day", "And 3 more. All of them are in the app."]) { expect(seen).toContain(part); expect(text).toContain(part) }
+    for (const n of [1, 2]) { expect(html).toContain(`href="https://x.test/proposals/${n}"`); expect(text).toContain(`https://x.test/proposals/${n}`) }
+    expect(html).not.toContain("<Palmgrove>"); expect(/display:none[^>]*>([^<]*)</.exec(html)?.[1]).toBe("Bluewave &amp; Co and &lt;Palmgrove&gt;")
+    expect(html).not.toMatch(/display:\s*(flex|grid|inline-flex)|var\(/); expect(html.match(/<table(?! role="presentation")/g)).toBeNull()
   })
 })
 
