@@ -18,6 +18,7 @@ import { MAX_FILE_BYTES, MAX_NOTES_CHARS } from "@/lib/limits"
 import { log, logError, short } from "@/lib/log"
 import { checkedText, readFileText } from "@/lib/materials"
 import { buildFill, type Fill, type Source } from "@/lib/notes/fill"
+import { sectionsFromForm } from "@/lib/proposal/by-hand"
 import { cleanText, FIELDS, intakeSchema, SECTION_KEYS, SECTION_TITLE, type SectionKey } from "@/lib/proposal/fields"
 import { renameIn } from "@/lib/proposal/names"
 import { CURRENCIES } from "@/lib/proposal/price"
@@ -309,6 +310,16 @@ export async function generateProposal(id: string, anyway: boolean): Promise<Res
       return "written"
     })
   )
+}
+
+/** Fills the six sections from the form, without the AI, so the salesperson can write them by hand. */
+export async function startByHand(id: string): Promise<Result> {
+  return attempt(async () => {
+    const me = await actionUser("write_proposals")
+    const proposal = await getProposal(id)
+    await rpc("start_by_hand", { p_actor: me.id, p_id: id, p_revision: proposal.revision, p_sections: sectionsFromForm(proposal.intake) })
+    refresh()
+  })
 }
 
 /** Runs only the check, for when it failed during a draft or the inputs changed since. */

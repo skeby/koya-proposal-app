@@ -25,7 +25,7 @@ import { buildDocument, missingFields } from "@/lib/proposal/document"
 import { FIELD_LABEL, SECTION_NEEDS, SECTIONS, type SectionKey } from "@/lib/proposal/fields"
 import { sourceOf } from "@/lib/proposal/quote"
 import { tidy } from "@/lib/proposal/rich"
-import { changesInWords, checkSections, currentCheck, inWords, oddInputs, pointsToCheck, sectionText, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
+import { changesInWords, checkSections, currentCheck, inWords, oddInputs, pointsToCheck, sectionText, straightFromForm, type CurrentSections, type SectionCheck } from "@/lib/proposal/review"
 import type { Material, Proposal, Sections, SectionVersion } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -48,7 +48,7 @@ type Props = {
 /** Typed text, and the version it was typed on. If someone saves a newer one meanwhile, it is not overwritten without asking. */
 type Edit = { text: string; base: number }
 
-const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored", rename: "Name updated" }
+const SOURCE = { draft: "Full draft", regenerate: "Regenerated", edit: "Edited", restore: "Restored", rename: "Name updated", form: "From the form" }
 
 export function Editor({ proposal, sections, versions, materials, addresses, names, me, feedback, plan, others }: Props) {
   const [open, setOpen] = useState<SectionKey | null>(null)
@@ -113,7 +113,7 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
               <p className="whitespace-pre-line">{feedback.comment}</p>
             </AlertDescription></Alert>
           )}
-          <Attention missing={missing} check={current} checks={shown} proposal={proposal} texts={sectionText(live)} addresses={addresses} materials={materials} onOpen={show} />
+          <Attention missing={missing} check={current} raw={straightFromForm(sections)} checks={shown} proposal={proposal} texts={sectionText(live)} addresses={addresses} materials={materials} onOpen={show} />
           <ol className="divide-y rounded-lg border">
             {SECTIONS.map(({ key, title }, i) => (
               <SectionRow key={key} number={i + 1} title={title} sectionKey={key} proposal={proposal}
@@ -132,15 +132,15 @@ export function Editor({ proposal, sections, versions, materials, addresses, nam
   )
 }
 
-function Attention({ missing, check, checks, proposal, texts, addresses, materials, onOpen }: {
-  texts: Sections; addresses: string[]; materials: Material[]
+function Attention({ missing, check, raw, checks, proposal, texts, addresses, materials, onOpen }: {
+  texts: Sections; addresses: string[]; materials: Material[]; raw: SectionKey[]
   missing: ReturnType<typeof missingFields>; check: Proposal["input_check"]; checks: SectionCheck[]; proposal: Proposal; onOpen: (k: SectionKey) => void
 }) {
   const flagged = checks.filter((c) => c.warnings.length)
   const changes = changesInWords(checks), stale = checks.filter((c) => c.changed.length)
   const strange = oddInputs(proposal.intake)
   const holes = cannotPrint({ intake: proposal.intake, sections: texts })
-  const count = missing.length + flagged.length + changes.length + strange.length + (check?.conflicts.length ?? 0) + holes.length + addresses.length
+  const count = raw.length + missing.length + flagged.length + changes.length + strange.length + (check?.conflicts.length ?? 0) + holes.length + addresses.length
   const link = (key: SectionKey) => <button type="button" className="underline underline-offset-4" onClick={() => onOpen(key)}>{SECTIONS.find((s) => s.key === key)!.title}</button>
   const questions = check?.questions ?? []
   if (check && !count && !questions.length && !check.instructions_in_material) {
@@ -154,6 +154,10 @@ function Attention({ missing, check, checks, proposal, texts, addresses, materia
         <div className="grid justify-items-start gap-2"><div><h3 className="text-warning font-medium">The form and the notes have not been compared yet</h3>
           <p>Check them now to see where they disagree.</p></div>
           <CheckButton id={proposal.id} /></div>
+      )}
+      {raw.length > 0 && (
+        <div><h3 className="text-warning font-medium">Not edited yet</h3>
+          <p>{raw.map((key, i) => <span key={key}>{i > 0 && ", "}{link(key)}</span>)}. This text comes straight from the form. Read it the way the client will, and change what does not fit.</p></div>
       )}
       {missing.length > 0 && (
         <div><h3 className="text-warning font-medium">To confirm with the client</h3>
@@ -217,11 +221,11 @@ function SectionRow({ number, title, sectionKey, proposal, saved, edit, check, g
   const text = edit?.text
   const changed = text !== undefined
   const behind = edit && edit.base !== saved.version
-  const stale = check.changed.length > 0, terms = check.terms[0]
-  const attention = check.warnings.length > 0 || stale || terms
+  const stale = check.changed.length > 0, terms = check.terms[0], raw = straightFromForm({ [sectionKey]: saved }).length > 0
+  const attention = check.warnings.length > 0 || stale || terms || raw
   const by = saved.author_kind !== "person" ? "Drafted" : saved.author_id === me ? "You" : names[saved.author_id] ?? "Someone"
   const state = gap.length ? { Icon: CircleDashedIcon, tone: "text-warning", label: `To confirm: ${gap.join(", ").toLowerCase()}` }
-    : attention ? { Icon: TriangleAlertIcon, tone: "text-warning", label: terms ? `Check the ${FIELD_LABEL[terms.field].toLowerCase()}` : stale ? `${changedLabel(check.changed)} changed` : "Check the text" }
+    : attention ? { Icon: TriangleAlertIcon, tone: "text-warning", label: terms ? `Check the ${FIELD_LABEL[terms.field].toLowerCase()}` : stale ? `${changedLabel(check.changed)} changed` : check.warnings.length || !raw ? "Check the text" : "From the form, not edited yet" }
     : { Icon: CircleCheckIcon, tone: "text-success", label: "Ready" }
 
   const rewrite = (close?: () => void) =>

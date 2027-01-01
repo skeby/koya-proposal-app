@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect } from "react"
 import { toast } from "sonner"
-import { checkProposalInputs, generateProposal, reopenProposal, withdrawProposal } from "@/app/actions"
+import { checkProposalInputs, generateProposal, reopenProposal, startByHand, withdrawProposal } from "@/app/actions"
 import { Confirm } from "@/components/confirm"
 import { inputsKey, sectionsKey, useHasKept } from "@/components/unsaved"
 import { useAction } from "@/components/use-action"
@@ -14,18 +14,23 @@ import { Spinner } from "@/components/ui/spinner"
 import { runIsLive } from "@/lib/proposal/status"
 import type { Proposal } from "@/lib/types"
 
+/** Says so, and returns true, if something typed on this proposal is not saved yet. The sections would be written without it. */
+function useUnsavedStop(id: string) {
+  const inputs = useHasKept(inputsKey(id)), sections = useHasKept(sectionsKey(id))
+  return () => {
+    if (inputs || sections) toast.error(`You have ${inputs ? "changes in Inputs" : "text in a section"} that ${inputs ? "are" : "is"} not saved. Save or discard ${inputs ? "them" : "it"} first.`, { duration: 8000 })
+    return inputs || sections
+  }
+}
+
 export function GenerateButton({ proposal, anyway = false, label = "Generate proposal", variant = "default", confirm }: {
   proposal: Pick<Proposal, "id">; anyway?: boolean; label?: string; variant?: "default" | "outline"; confirm?: string
 }) {
   const { busy, run } = useAction()
   const router = useRouter()
-  const inputs = useHasKept(inputsKey(proposal.id))
-  const sections = useHasKept(sectionsKey(proposal.id))
+  const unsaved = useUnsavedStop(proposal.id)
   const start = (close?: () => void) => {
-    if (inputs || sections) {
-      close?.()
-      return toast.error(`You have ${inputs ? "changes in Inputs" : "text in a section"} that ${inputs ? "are" : "is"} not saved. Save or discard ${inputs ? "them" : "it"} first.`, { duration: 8000 })
-    }
+    if (unsaved()) return close?.()
     run(() => generateProposal(proposal.id, anyway), { then: () => { close?.(); router.push(`/proposals/${proposal.id}`) }, failed: close })
   }
   const button = (
@@ -34,6 +39,17 @@ export function GenerateButton({ proposal, anyway = false, label = "Generate pro
     </Button>
   )
   return confirm ? <Confirm busy={busy} title={`${label}?`} action={label} description={confirm} trigger={button} onConfirm={start} /> : button
+}
+
+/** Starts the sections with the words of the form, so a proposal never has to wait until writing is available. */
+export function ByHandButton({ id }: { id: string }) {
+  const { busy, run } = useAction()
+  const unsaved = useUnsavedStop(id)
+  return (
+    <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (!unsaved()) run(() => startByHand(id)) }}>
+      {busy ? <Spinner /> : <PencilLineIcon />}Write it yourself
+    </Button>
+  )
 }
 
 export function CheckButton({ id }: { id: string }) {

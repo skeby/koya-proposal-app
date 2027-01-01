@@ -110,10 +110,15 @@ export const oddInputs = (intake: Intake): (Warning & { field: FieldKey })[] =>
     return reason ? [{ field, text: field === "date_of_call" ? formatDate(intake[field]) : intake[field].trim().slice(0, 80), reason }] : []
   })
 
+/** Sections that still hold the words of the form, which nobody wrote for the client. The other three start with Koya's standard text. */
+export const straightFromForm = (sections: CurrentSections): SectionKey[] =>
+  (["introduction", "proposed_solution", "deliverables"] as const).filter((key) => sections[key]?.source === "form")
+
 /** Everything a person must have looked at before asking for approval, one line each. The approver sees the same list. `addresses` comes from addressesInNotes. */
 export function pointsToCheck(p: Pick<Proposal, "intake" | "input_check" | "inputs_hash">, sections: CurrentSections, checks: SectionCheck[], addresses: string[], materials: Pick<Material, "id" | "name" | "content">[]): string[] {
-  const check = currentCheck(p)
+  const check = currentCheck(p), raw = straightFromForm(sections)
   return [
+    ...(raw.length ? [`${inWords(raw.map((key) => SECTION_TITLE[key]))}: taken straight from the form and not edited yet. Read it the way the client will.`] : []),
     ...(addresses.length ? [`Client email: the form says ${p.intake.client_email}, the notes say ${addresses.join(", ")}. A wrong address sends the proposal to someone else.`] : []),
     ...oddInputs(p.intake).map((o) => `${FIELD_LABEL[o.field]}: “${o.text}”. ${o.reason}`),
     ...checks.flatMap((c) => c.warnings.map((w) => `${SECTION_TITLE[c.key]}: “${w.text}”. ${w.reason}`)),

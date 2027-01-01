@@ -89,8 +89,8 @@ export type SectionVersion = {
   content: string
   author_kind: "ai" | "person"
   author_id: string
-  /** "rename": code swapped a name that changed in the form. */
-  source: "draft" | "regenerate" | "edit" | "restore" | "rename"
+  /** "rename": code swapped a name that changed in the form. "form": the words of the form, to write on by hand. */
+  source: "draft" | "regenerate" | "edit" | "restore" | "rename" | "form"
   instruction: string | null
   inputs_hash: string
   /** The form this text was written from, and which files. Null for text from before this was kept. */

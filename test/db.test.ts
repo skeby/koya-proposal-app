@@ -488,6 +488,51 @@ describe("sends that end badly or late", () => {
   })
 })
 
+describe("writing by hand, without a draft", () => {
+  const start = async (id: string, who = sales, sections: object = SIX) => call("start_by_hand", who, id, await rev(id), sections)
+  it("fills all six sections once, as the salesperson's own text, and goes on like any other proposal", async () => {
+    const id = await call("create_proposal", sales, intake)
+    await refuses(submit(id), /all six sections/)
+    await start(id)
+    const made = (await db.query("select section, version, author_kind, source, inputs_hash, inputs is not null as kept from section_versions where proposal_id=$1", [id])).rows
+    const { inputs_hash } = await row("select inputs_hash from proposals where id=$1", id)
+    expect(made).toHaveLength(6)
+    expect(made.every((v) => v.version === 1 && v.author_kind === "person" && v.source === "form" && v.inputs_hash === inputs_hash && v.kept)).toBe(true)
+    expect((await row("select summary from events where proposal_id=$1 order by id desc limit 1", id)).summary).toBe("Filled the sections from the form, to write them by hand")
+    await refuses(start(id), /has its sections already/)
+    await call("edit_section", sales, id, "introduction", 1, "My own words")
+    const run = await call("begin_run", sales, id, "pricing")
+    await call("save_run", sales, id, run, { pricing: "written again" }, null)
+    await submit(id)
+    await decide(id)
+    expect(await status(id)).toBe("approved")
+  })
+  it("clears a run that failed or was cut off, and a late answer changes nothing", async () => {
+    const id = await call("create_proposal", sales, intake)
+    const run = await call("begin_run", sales, id, "draft")
+    await refuses(start(id), /being written/)
+    await call("fail_run", sales, id, run, "ai", "Writing is not available", "529")
+    await start(id)
+    expect(await row("select last_error, run_id from proposals where id=$1", id)).toEqual({ last_error: null, run_id: null })
+    const cut = await call("create_proposal", sales, intake)
+    const old = await call("begin_run", sales, cut, "draft")
+    await db.query("update proposals set run_started_at = now() - interval '10 minutes' where id=$1", [cut])
+    await start(cut)
+    await refuses(call("save_run", sales, cut, old, SIX, null), /newer draft|stopped|not/i)
+    expect((await row("select count(*)::int as n from section_versions where proposal_id=$1", cut)).n).toBe(6)
+  })
+  it("is refused to others, for an old page, without the client's needs and for anything but six filled sections", async () => {
+    const id = await call("create_proposal", sales, intake)
+    await refuses(start(id, other), /belongs to someone else/)
+    await refuses(start(id, boss), /cannot write or send/)
+    await refuses(call("start_by_hand", sales, id, (await rev(id)) - 1, SIX), /changed a moment ago/)
+    for (const wrong of [{}, { ...SIX, pricing: " " }, { ...SIX, extra: "x" }, { ...SIX, pricing: "x".repeat(12_001) }, { introduction: "a" }]) await refuses(start(id, sales, wrong), /could not be filled in/)
+    const bare = await call("create_proposal", sales, { ...intake, client_needs_summary: "" })
+    await refuses(start(bare), /summary of their needs/)
+    expect((await row("select count(*)::int as n from section_versions where proposal_id = any($1)", [id, bare])).n).toBe(0)
+  })
+})
+
 describe("rules that are easy to lose", () => {
   it("lets nobody change another salesperson's proposal, whatever the function", async () => {
     const id = await draft()

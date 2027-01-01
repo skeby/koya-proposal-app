@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { OctagonXIcon, WandSparklesIcon } from "lucide-react"
-import { GenerateButton, ProposalActions } from "@/components/proposal/actions"
+import { ByHandButton, GenerateButton, ProposalActions } from "@/components/proposal/actions"
 import { Decision } from "@/components/proposal/decision"
 import { Editor } from "@/components/proposal/editor"
 import { Paper } from "@/components/proposal/paper"
@@ -54,7 +54,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
       actions={<ProposalActions proposal={proposal} mine={mine} decides={deciding} written={written} page="proposal">{actions ?? <></>}</ProposalActions>}>
       {mine && problem && (
         <Alert variant="destructive" className="mb-6"><OctagonXIcon /><AlertTitle>The last run failed</AlertTitle>
-          <AlertDescription><p>{problem}</p>{!written && <div className="mt-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /></div>}</AlertDescription></Alert>
+          <AlertDescription><p>{problem}</p>{!written && <div className="mt-2 flex flex-wrap gap-2"><GenerateButton proposal={proposal} label="Try again" variant="outline" /><ByHandButton id={id} /></div>}</AlertDescription></Alert>
       )}
       {children}
     </ProposalShell>
@@ -79,7 +79,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           <h2 className="text-lg font-semibold">These notes are too thin to write from</h2>
           <p className="text-muted-foreground text-sm">The rest would have to be made up. Answer what you can, or ask the client:</p>
           <ul className="list-disc space-y-2 rounded-lg border py-4 pr-4 pl-8 text-sm">{check.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ul>
-          <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`${base}/inputs`}>Add the answers</Link></Button><GenerateButton proposal={proposal} anyway label="Write it anyway" variant="outline" /></div>
+          <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`${base}/inputs`}>Add the answers</Link></Button><GenerateButton proposal={proposal} anyway label="Write it anyway" variant="outline" /><ByHandButton id={id} /></div>
         </section>
       )
     }
@@ -87,8 +87,8 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
       <Empty className="border">
         <EmptyHeader><EmptyMedia variant="icon"><WandSparklesIcon /></EmptyMedia><EmptyTitle>No draft yet</EmptyTitle>
           <EmptyDescription>{!mine ? "The salesperson has not generated this proposal yet."
-            : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "Your inputs become six sections. You can edit every one of them."}</EmptyDescription></EmptyHeader>
-        {mine && <EmptyContent>{needed.length ? <Button asChild size="sm"><Link href={`${base}/inputs`}>Go to Inputs</Link></Button> : <GenerateButton proposal={proposal} />}</EmptyContent>}
+            : needed.length ? `Add ${needed.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} first.` : "Your inputs become six sections. You can edit every one of them. If you write it yourself, they start with what you typed in the form."}</EmptyDescription></EmptyHeader>
+        {mine && (needed.length > 0 || !problem) && <EmptyContent>{needed.length ? <Button asChild size="sm"><Link href={`${base}/inputs`}>Go to Inputs</Link></Button> : <div className="flex flex-wrap justify-center gap-2"><GenerateButton proposal={proposal} /><ByHandButton id={id} /></div>}</EmptyContent>}
       </Empty>
     )
   }

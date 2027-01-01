@@ -2,7 +2,7 @@
 
 The first runs were on 28 December 2026 against local stand-ins for Supabase, Claude and Resend, with a real Postgres database. **The stand-in for Claude returns fixed text.** So the results below prove that the app handles inputs, approval, sending and failures correctly. They do not show how well Claude writes, spots vague notes or finds disagreements. Cases 1 to 4 must be run again with the live services before they go in the evidence table.
 
-Results on the current version, 1 January 2027: 521 database, approval, text, email, log, notes, price, alert, push, dashboard, PDF and file tests, 530 browser checks and 8 webhook checks, all passing.
+Results on the current version, 1 January 2027: 529 database, approval, text, email, log, notes, price, alert, push, dashboard, PDF and file tests, 533 browser checks and 8 webhook checks, all passing.
 
 ## First live run
 
@@ -595,6 +595,18 @@ Each proposal that waited sent its own reminder, so on 1 January the demo approv
 | The stand-in for Resend counted the browser's request for a page icon as an email, so a test saw one too many | It counts only what is sent |
 
 After it: 521 code tests and 530 browser checks, all passing.
+
+## A proposal without Claude, 1 January
+
+The six sections only existed once Claude had written a draft. So while Claude was not available, a new proposal could not go on, although everything after the draft works without it. **Write it yourself** now fills the sections from the form, with the sentences of Koya's template around it, and the salesperson goes on in the same editor. New: migration 0029 (`start_by_hand`) and `src/lib/proposal/by-hand.ts`. A browser test keeps Claude down the whole time and takes a proposal to the client.
+
+| What was wrong first | Fix |
+|---|---|
+| The form is written for colleagues, and its words could reach the client unread | Sections that nobody edited are a point to check, for the salesperson and the approver |
+| A section had an empty line after its heading, which the editor takes out, so opening it would have counted as a change | It is written the way the editor writes it |
+| After a failed run the page had the same two buttons twice | Once, in the message that says what failed |
+
+After it: 529 code tests and 533 browser checks, all passing.
 
 ## Known limits
 
